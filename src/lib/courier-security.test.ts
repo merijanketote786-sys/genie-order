@@ -4,7 +4,7 @@ import { credentialAad, CredentialCryptoError, decryptCredentials, encryptCreden
 import { checkHeaders, checkOutboundUrl, isBlockedIp } from "./outbound-guard";
 import { safeFetch, OutboundError } from "./safe-fetch.server";
 import { capabilitiesFor, emptyCustomConfig, getPath, importOpenApi, renderTemplate, splitCredentials, validateCustomConfig, type CustomCourierConfig } from "./courier-config";
-import { credentialSummary, migratePlaintext, readSecrets, writeSecrets, type SecretRow, type VaultAccount, type VaultStore } from "./courier-vault";
+import { credentialSummary, migratePlaintext, readSecrets, verifyAccount, writeSecrets, type SecretRow, type VaultAccount, type VaultStore } from "./courier-vault";
 import { adapterFor, customAuthHeaders, UnsupportedOperation, verifyHmacSignature } from "./courier-adapters.server";
 import { hmacHex } from "./courier-booking.server";
 
@@ -239,4 +239,65 @@ test("the browser summary lists field names only, never values", () => {
   assert.ok(!out.includes(SECRET));
   assert.match(out, /"key":"apiKey","saved":true/);
   assert.deepEqual(splitCredentials("leopards", { apiKey: "k", apiPassword: "p", originCity: "LHE" }), { secret: { apiKey: "k", apiPassword: "p" }, plain: { originCity: "LHE" } });
+});
+
+/* ---------- Phase C hardening ---------- */
+
+test("OpenAPI YAML is imported as plain data; code tags and alias floods are refused", () => {
+  const yaml = [
+    "openapi: 3.0.1",
+    "info: { title: Swift Courier }",
+    "servers:",
+    "  - url: https://api.swift.example/v1",
+    "  - url: http://169.254.169.254/latest",
+    "components:",
+    "  securitySchemes:",
+    "    bearerAuth: { type: http, scheme: bearer }",
+    "paths:",
+    "  /orders: { post: { summary: Book } }",
+    "  /orders/{tracking}: { get: { summary: Track } }",
+  ].join("\n");
+  const r = importOpenApi(yaml);
+  assert.equal(r.error, null);
+  assert.equal(r.spec?.title, "Swift Courier");
+  assert.deepEqual(r.spec?.servers, ["https://api.swift.example/v1"]);
+  assert.deepEqual(r.spec?.auth, { type: "bearer" });
+  assert.equal(r.spec?.operations.length, 2);
+  assert.match(importOpenApi("openapi: 3.0.0\nx: !!js/function 'function(){ return 1 }'\npaths: {}").error ?? "", /could not be read/);
+  const flood = ["a: &a [x, x, x, x, x, x, x, x, x, x]", ...Array.from({ length: 80 }, (_, i) => `k${i}: *a`)].join("\n");
+  assert.match(importOpenApi(`openapi: 3.0.0\n${flood}\npaths: {}`).error ?? "", /could not be read/);
+});
+
+test("a flagged account holding only empty key fields is cleaned up instead of staying flagged", async () => {
+  const m = memStore();
+  const r = await migratePlaintext(m.store, ring, account({ token: "", pickupAddressCode: "LHE-1" }));
+  assert.deepEqual(r, { status: "nothing", fields: [] });
+  assert.deepEqual(m.accounts.get(ACC), { credentials: { pickupAddressCode: "LHE-1" }, credentials_status: "none" });
+});
+
+test("verification reports leftover plaintext, wrong-firm envelopes and old keys without revealing values", async () => {
+  const m = memStore();
+  const acc = account({});
+  await writeSecrets(m.store, ring, acc, { token: SECRET });
+  const good = await verifyAccount(m.store, ring, acc);
+  assert.deepEqual(good, { plaintextFields: [], encrypted: true, decrypts: true, fieldsMatch: true, currentKey: true, missing: [], ok: true });
+  const leftover = await verifyAccount(m.store, ring, account({ token: SECRET, pickupAddressCode: "x" }));
+  assert.deepEqual(leftover.plaintextFields, ["token"]);
+  assert.equal(leftover.ok, false);
+  assert.ok(!JSON.stringify(leftover).includes(SECRET));
+  // The same envelope presented as another firm's account must not open.
+  const moved = { ...acc, workspace_id: WS2 };
+  m.secrets.set(`${WS2}/${ACC}`, m.secrets.get(`${WS1}/${ACC}`)!);
+  const wrong = await verifyAccount(m.store, ring, moved);
+  assert.equal(wrong.decrypts, false);
+  assert.equal(wrong.ok, false);
+  const rotated: Keyring = { current: { id: "k2", secret: KEY_B }, previous: { id: "k1", secret: KEY_A } };
+  const old = await verifyAccount(m.store, rotated, acc);
+  assert.equal(old.currentKey, false);
+  assert.equal(old.ok, true);
+  const unkeyed = await verifyAccount(m.store, { current: { id: "k9", secret: KEY_B } }, acc);
+  assert.equal(unkeyed.decrypts, false);
+  const none = await verifyAccount(memStore().store, ring, account({}));
+  assert.deepEqual(none.missing, ["token"]);
+  assert.equal(none.ok, true);
 });
