@@ -20,3 +20,20 @@ test("PostEx merchant addresses are read into code, address, city and type", () 
   ]);
   assert.deepEqual(parsePostexAddresses(null), []);
 });
+
+test("PostEx cancel sends PUT cancel-order with the tracking number", async () => {
+  const orig = globalThis.fetch;
+  let seen: { url: string; method?: string; body?: string } | null = null;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (String(url).includes("dns-query")) return new Response(JSON.stringify({ Answer: [{ type: 1, data: "104.21.1.1" }] }));
+    seen = { url: String(url), method: init.method, body: String(init.body) };
+    return new Response(JSON.stringify({ statusCode: "200", statusMessage: "ORDER HAS BEEN CANCELLED" }));
+  }) as typeof fetch;
+  try {
+    const { cancelPostex } = await import("./courier-booking.server");
+    await cancelPostex({ token: "t" }, "28708660000211");
+    assert.equal(seen!.url, "https://api.postex.pk/services/integration/api/order/v1/cancel-order");
+    assert.equal(seen!.method, "PUT");
+    assert.deepEqual(JSON.parse(seen!.body!), { trackingNumber: "28708660000211" });
+  } finally { globalThis.fetch = orig; }
+});
