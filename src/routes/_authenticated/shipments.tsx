@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { RefreshCw, Settings2, Send, Search, Copy, Trash2, KeyRound, MessageCircle, Plus, Download, Columns3, ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CourierBookingDialog } from "@/components/courier-booking-dialog";
+import { CourierSettings } from "@/components/courier-settings";
 import { BOOKING_FILTERS, DELIVERY_FILTERS, PAYMENT_FILTERS, type BookingFilter, type DeliveryFilter } from "@/lib/shipment-rules";
 import { csvSafe } from "@/lib/csv-safe";
 import { AppShell } from "@/components/app-shell";
@@ -256,7 +257,7 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
   const events = q.data?.events ?? [];
   const act = (p: Promise<unknown>, ok: string) => run(p, ok).then(() => qc.invalidateQueries({ queryKey: ["shipment-detail", id] }));
   const link = r ? `${typeof window !== "undefined" ? window.location.origin : ""}/confirm/${r.confirm_token}` : "";
-  const canBook = r && !r.tracking_number && !["manual", "confirmflow"].includes(r.courier) && r.confirmation !== "cancelled" && r.confirmation !== "pending";
+  const canBook = r && !r.tracking_number && !["manual", "confirmflow", "custom"].includes(r.courier) && r.confirmation !== "cancelled" && r.confirmation !== "pending";
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -320,105 +321,5 @@ function Stat({ label, value, onClick, danger }: { label: string; value: number 
     <button type="button" onClick={onClick} disabled={!onClick} className="rounded-xl border border-border bg-card p-3 text-left enabled:hover:border-primary">
       <div className="text-xs text-muted-foreground">{label}</div><div className={`text-lg font-bold ${danger && value ? "text-destructive" : ""}`}>{value ?? "—"}</div>
     </button>
-  );
-}
-
-type Acc = Awaited<ReturnType<typeof listCourierAccounts>>["accounts"][number];
-
-function CourierSettings({ onClose }: { onClose: () => void }) {
-  const qc = useQueryClient();
-  const list = useServerFn(listCourierAccounts);
-  const save = useServerFn(saveCourierAccount);
-  const del = useServerFn(deleteCourierAccount);
-  const rotate = useServerFn(rotateWebhookToken);
-  const q = useQuery({ queryKey: ["courier-accounts"], queryFn: () => list() });
-  const [edit, setEdit] = useState<Partial<Acc> & { courier: string } | null>(null);
-  const reload = () => qc.invalidateQueries({ queryKey: ["courier-accounts"] });
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-
-  async function submit() {
-    if (!edit) return;
-    try {
-      await save({ data: {
-        id: edit.id, courier: edit.courier as any, label: edit.label || COURIER_NAMES[edit.courier] || edit.courier,
-        credentials: (edit.credentials ?? {}) as Record<string, string>,
-        settings: { autoBookOnConfirm: !!edit.settings?.["autoBookOnConfirm"], requireConfirmation: edit.settings?.["requireConfirmation"] !== false },
-        isActive: edit.isActive ?? true, isDefault: !!edit.isDefault,
-      } });
-      toast.success("Courier account saved"); setEdit(null); reload();
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Save failed"); }
-  }
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
-        <DialogHeader><DialogTitle>Courier Settings</DialogTitle><DialogDescription>Connect your courier accounts. Keys are stored securely and only admins can see this.</DialogDescription></DialogHeader>
-        {!edit ? (
-          <div className="space-y-2">
-            {(q.data?.accounts ?? []).map((a) => (
-              <div key={a.id} className="rounded-lg border border-border p-3 text-sm">
-                <div className="flex items-center gap-2"><b>{a.label}</b><span className="text-xs text-muted-foreground">{COURIER_NAMES[a.courier]}</span>{a.isDefault ? <span className="rounded bg-primary/15 px-1.5 text-xs">Default</span> : null}{!a.isActive ? <span className="text-xs text-destructive">Off</span> : null}
-                  <div className="ml-auto flex gap-1"><Button size="sm" variant="outline" onClick={() => setEdit({ ...a })}>Edit</Button><Button size="sm" variant="outline" aria-label="Delete" onClick={() => void del({ data: { id: a.id } }).then(reload)}><Trash2 className="size-4" /></Button></div>
-                </div>
-                {a.courier === "confirmflow" && a.webhookToken ? (
-                  <div className="mt-2 space-y-1 rounded bg-muted p-2 text-xs">
-                    <div>Webhook URL — give this to the ConfirmFlow developer:</div>
-                    <div className="flex items-center gap-1"><code className="flex-1 break-all">{origin}/api/public/confirmflow/{a.webhookToken}</code>
-                      <Button size="sm" variant="outline" aria-label="Copy webhook URL" onClick={() => { void navigator.clipboard.writeText(`${origin}/api/public/confirmflow/${a.webhookToken}`); toast.success("Copied"); }}><Copy className="size-3" /></Button>
-                      <Button size="sm" variant="outline" aria-label="New webhook URL" title="Generate new URL" onClick={() => void rotate({ data: { id: a.id } }).then(reload)}><KeyRound className="size-3" /></Button></div>
-                  </div>
-                ) : null}
-              </div>
-            ))}
-            <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-3">
-              {Object.keys(COURIER_NAMES).map((c) => <Button key={c} variant="outline" size="sm" onClick={() => setEdit({ courier: c, label: COURIER_NAMES[c], credentials: {}, settings: { requireConfirmation: true }, isActive: true })}>+ {COURIER_NAMES[c]}</Button>)}
-            </div>
-            <ConfirmFlowDocs />
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="space-y-1"><Label className="text-xs">Name</Label><Input value={edit.label ?? ""} onChange={(e) => setEdit({ ...edit, label: e.target.value })} /></div>
-            {(COURIER_FIELDS[edit.courier] ?? []).map((fd) => (
-              <div key={fd.key} className="space-y-1"><Label className="text-xs">{fd.label}</Label>
-                <Input type={fd.secret ? "password" : "text"} value={(edit.credentials as any)?.[fd.key] ?? ""} onChange={(e) => setEdit({ ...edit, credentials: { ...(edit.credentials ?? {}), [fd.key]: e.target.value } })} />
-                {fd.help ? <p className="text-xs text-muted-foreground">{fd.help}</p> : null}
-              </div>
-            ))}
-            {edit.courier !== "confirmflow" ? <>
-              <Toggle label="Ask customer to confirm before booking (default)" checked={edit.settings?.["requireConfirmation"] !== false} onChange={(v) => setEdit({ ...edit, settings: { ...(edit.settings ?? {}), requireConfirmation: v } })} />
-              {edit.courier !== "manual" ? <Toggle label="Book automatically when customer confirms" checked={!!edit.settings?.["autoBookOnConfirm"]} onChange={(v) => setEdit({ ...edit, settings: { ...(edit.settings ?? {}), autoBookOnConfirm: v } })} /> : null}
-            </> : null}
-            <Toggle label="Default courier" checked={!!edit.isDefault} onChange={(v) => setEdit({ ...edit, isDefault: v })} />
-            <Toggle label="Active" checked={edit.isActive ?? true} onChange={(v) => setEdit({ ...edit, isActive: v })} />
-            <div className="flex gap-2"><Button variant="outline" onClick={() => setEdit(null)}>Back</Button><Button className="flex-1" onClick={() => void submit()}>Save</Button></div>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return <label className="flex items-center justify-between gap-3 rounded-lg border border-border p-2.5 text-sm"><span>{label}</span><Switch checked={checked} onCheckedChange={onChange} /></label>;
-}
-
-function ConfirmFlowDocs() {
-  return (
-    <details className="rounded-lg border border-border p-3 text-xs">
-      <summary className="cursor-pointer font-medium">ConfirmFlow developer documentation</summary>
-      <div className="mt-2 space-y-2">
-        <p><b>1. Webhook (ConfirmFlow → HB POS):</b> POST JSON to the Webhook URL above. Fields (any of these names work):</p>
-        <pre className="overflow-x-auto rounded bg-muted p-2">{`{
-  "order_ref": "INV-00054",        // HB POS invoice number (required)
-  "status": "confirmed",           // confirmed | cancelled | booked | in_transit | delivered | returned
-  "tracking_number": "CN123456",   // optional
-  "courier": "PostEx"              // optional
-}`}</pre>
-        <p>Optional security: if a Webhook secret is saved, send header <code>X-Signature</code> = hex HMAC-SHA256(secret, raw body). Reply is <code>{`{"ok":true}`}</code>.</p>
-        <p><b>2. Order push (HB POS → ConfirmFlow):</b> if an "order API URL" is saved, every new ConfirmFlow shipment is POSTed there with header <code>Authorization: Bearer &lt;API key&gt;</code>:</p>
-        <pre className="overflow-x-auto rounded bg-muted p-2">{`{ "order_ref", "customer_name", "customer_phone", "address",
-  "city", "cod_amount", "weight_kg", "pieces", "items", "remarks" }`}</pre>
-      </div>
-    </details>
   );
 }

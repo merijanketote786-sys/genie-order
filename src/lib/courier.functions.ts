@@ -337,7 +337,7 @@ export const createShipment = createServerFn({ method: "POST" })
         await a.from("pos_shipments").update({ status: st, history: core.pushHistory(row.history, { status: st, by: "system" }) }).eq("id", row.id);
         await core.logEvent(a, row, { status: st, by: "system" });
       } catch (e) { bookError = e instanceof Error ? e.message : String(e); await a.from("pos_shipments").update({ last_error: bookError }).eq("id", row.id); }
-    } else if (!data.requireConfirmation && acc.courier !== "manual") {
+    } else if (!data.requireConfirmation && acc.courier !== "manual" && acc.courier !== "custom") {
       try { await core.bookRow(a, row.id, "user"); } catch (e) { bookError = e instanceof Error ? e.message : String(e); }
     }
     return { shipment: await fresh(row.id), bookError, duplicate: false };

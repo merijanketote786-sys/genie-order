@@ -82,7 +82,7 @@ export async function applyConfirmation(sb: Admin, s: any, decision: "confirmed"
   await logEvent(sb, s, { status: decision, by });
   if (decision === "confirmed" && s.account_id) {
     const { data: acc } = await sb.from("pos_courier_accounts").select("courier, settings").eq("id", s.account_id).maybeSingle();
-    if (acc && acc.courier !== "manual" && acc.courier !== "confirmflow" && acc.settings?.autoBookOnConfirm) {
+    if (acc && !["manual", "confirmflow", "custom"].includes(acc.courier) && acc.settings?.autoBookOnConfirm) {
       try { await bookRow(sb, s.id, "auto"); } catch { /* error saved on the row */ }
     }
   }
