@@ -17,7 +17,10 @@ export const PLACEHOLDERS = [
   "shipment.shippingCharges", "shipment.tracking",
 ] as const;
 
-const httpsUrl = z.string().trim().max(500).refine((v) => checkOutboundUrl(v).ok, (v) => ({ message: checkOutboundUrl(v).ok ? "" : (checkOutboundUrl(v) as { reason: string }).reason }));
+const httpsUrl = z.string().trim().max(500).superRefine((v, ctx) => {
+  const c = checkOutboundUrl(v);
+  if (!c.ok) ctx.addIssue({ code: "custom", message: c.reason });
+});
 const optionalHttpsUrl = z.union([z.literal(""), httpsUrl]).optional();
 export const RESPONSE_PATH = /^[A-Za-z_$][\w$-]*(\.[\w$-]+|\[\d{1,3}\])*$/;
 const pathSchema = z.string().trim().max(200).regex(RESPONSE_PATH, "Use a dot path like data.tracking_number");
