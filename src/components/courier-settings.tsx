@@ -155,6 +155,9 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
                 ? <SecretInput key={fd.key} label={fd.label} help={fd.help} saved={!!edit.savedSecrets[fd.key]} value={edit.secretChanges[fd.key]} onChange={(v) => setEdit({ ...edit, secretChanges: { ...edit.secretChanges, [fd.key]: v } })} />
                 : <Field key={fd.key} label={fd.label} help={fd.help}><Input value={edit.credentialSettings[fd.key] ?? ""} onChange={(e) => setEdit({ ...edit, credentialSettings: { ...edit.credentialSettings, [fd.key]: e.target.value } })} /></Field>)
             )}
+            {edit.courier === "postex" ? (
+              <PostexAddressPicker accountId={edit.id} tokenSaved={!!edit.savedSecrets["token"]} onPick={(code) => setEdit({ ...edit, credentialSettings: { ...edit.credentialSettings, pickupAddressCode: code } })} />
+            ) : null}
             {edit.courier !== "confirmflow" ? <>
               <Toggle label="Ask customer to confirm before booking (default)" checked={edit.settings["requireConfirmation"] !== false} onChange={(v) => setEdit({ ...edit, settings: { ...edit.settings, requireConfirmation: v } })} />
               {!["manual", "custom"].includes(edit.courier) ? <Toggle label="Book automatically when customer confirms" checked={!!edit.settings["autoBookOnConfirm"]} onChange={(v) => setEdit({ ...edit, settings: { ...edit.settings, autoBookOnConfirm: v } })} /> : null}
