@@ -17,8 +17,8 @@ export interface ShipmentInput {
   remarks?: string | null;
 }
 
-export interface BookResult { tracking: string; raw: unknown }
-export interface TrackResult { status: string; detail: string; raw: unknown }
+export interface BookResult { tracking: string; courierStatus?: string; raw: unknown }
+export interface TrackResult { status: string; detail: string; note?: string; raw: unknown }
 
 type Creds = Record<string, string | undefined>;
 
@@ -36,17 +36,24 @@ function need(c: Creds, ...keys: string[]) {
   for (const k of keys) if (!c[k]) throw new Error(`Courier account is missing "${k}". Add it in Courier Settings.`);
 }
 
-/** Map any courier wording to our simple status set. */
+/** Map any courier wording to our simple status set. Returns "" when the wording is not recognised (keep the current status). */
 export function normalizeStatus(s: string): string {
-  const t = s.toLowerCase();
-  if (/deliver(ed)?\b|delivered to|successfully delivered/.test(t) && !/undeliver|not deliver/.test(t)) return "delivered";
+  const t = s.toLowerCase().trim();
+  if (!t) return "";
+  // PostEx: "Un-Assigned By Me" / "Booking Cancelled by Merchant" are merchant cancellations; "Expired" never moved.
+  if (/cancel|un-?assigned|expired/.test(t)) return "cancelled";
+  if (/deliver(ed)?\b|delivered to|successfully delivered/.test(t) && !/undeliver|not deliver|under review|out for deliver|waiting for deliver|enroute for deliver/.test(t)) return "delivered";
   if (/return|rto|refused/.test(t)) return "returned";
-  if (/cancel/.test(t)) return "cancelled";
-  if (/out for delivery/.test(t)) return "out_for_delivery";
-  if (/transit|arriv|dispatch|depart|hub|picked|en.?route/.test(t)) return "in_transit";
-  if (/book|unbooked|created|pending|awaiting/.test(t)) return "booked";
-  if (/fail|attempt|undeliver/.test(t)) return "attempted";
-  return "in_transit";
+  if (/under review|attempt|fail|undeliver/.test(t)) return "attempted";
+  if (/out for delivery|enroute for delivery|en-route for delivery/.test(t)) return "out_for_delivery";
+  if (/un-?booked|merchant'?s? warehouse|^booked|\bbooked\b|created|pending|awaiting/.test(t)) return "booked";
+  if (/transit|arriv|dispatch|depart|hub|picked|en.?route|warehouse|waiting for delivery|received/.test(t)) return "in_transit";
+  return "";
+}
+
+/** PostEx keeps API orders "Unbooked" until a pickup (load sheet) is requested for them. */
+export function isUnbookedStatus(s: string | null | undefined) {
+  return /un-?booked/i.test(String(s ?? ""));
 }
 
 export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInput): Promise<BookResult> {
@@ -75,7 +82,7 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
     }, c);
     const tn = r?.dist?.trackingNumber;
     if (!tn) throw new Error(r?.statusMessage || "PostEx did not return a tracking number");
-    return { tracking: String(tn), raw: r };
+    return { tracking: String(tn), courierStatus: String(r?.dist?.orderStatus ?? "Unbooked"), raw: r };
   }
   if (courier === "trax") {
     need(c, "apiKey", "pickupAddressId");
@@ -121,8 +128,7 @@ export async function trackShipment(courier: CourierId, c: Creds, tracking: stri
   if (courier === "postex") {
     need(c, "token");
     const r = await call(`https://api.postex.pk/services/integration/api/order/v1/track-order/${encodeURIComponent(tracking)}`, { headers: { token: c.token! } }, c);
-    const st = String(r?.dist?.transactionStatus ?? r?.dist?.transactionStatusHistory?.at?.(-1)?.transactionStatusMessage ?? "");
-    return { status: normalizeStatus(st), detail: st, raw: r };
+    return postexTrackResult(r);
   }
   if (courier === "trax") {
     need(c, "apiKey");
@@ -141,6 +147,44 @@ export async function trackShipment(courier: CourierId, c: Creds, tracking: stri
     return { status: normalizeStatus(st), detail: st, raw: r };
   }
   throw new Error("Live tracking is not available for this courier.");
+}
+
+/** Reads a PostEx track-order response: the exact portal status plus the latest journey message. */
+export function postexTrackResult(r: any): TrackResult {
+  const hist = Array.isArray(r?.dist?.transactionStatusHistory) ? r.dist.transactionStatusHistory : [];
+  const last = hist.length ? String(hist[hist.length - 1]?.transactionStatusMessage ?? "").trim() : "";
+  const st = String(r?.dist?.transactionStatus ?? "").trim() || last;
+  const status = normalizeStatus(st) || normalizeStatus(last);
+  return { status, detail: st, note: last && last !== st ? last : "", raw: r };
+}
+
+/** PostEx: cancels an order (only allowed before PostEx picks it up). */
+export async function cancelPostex(c: Creds, tracking: string): Promise<void> {
+  need(c, "token");
+  const r = await call("https://api.postex.pk/services/integration/api/order/v1/cancel-order", {
+    method: "PUT", headers: { token: c.token!, "Content-Type": "application/json" }, body: JSON.stringify({ trackingNumber: tracking }),
+  }, c);
+  const code = String(r?.statusCode ?? "200");
+  if (code !== "200") throw new Error(r?.statusMessage || "PostEx did not cancel this order");
+}
+
+/** PostEx: requests pickup for parcels by generating their load sheet. Returns the PDF as base64. */
+export async function postexLoadSheet(c: Creds, trackings: string[], pickupAddress?: string): Promise<string> {
+  need(c, "token");
+  const secrets = Object.values(c);
+  const res = await safeFetch("https://api.postex.pk/services/integration/api/order/v2/generate-load-sheet", {
+    method: "POST", headers: { token: c.token!, "Content-Type": "application/json" },
+    body: JSON.stringify({ trackingNumbers: trackings, ...(pickupAddress ? { pickupAddress } : {}) }),
+    secrets, allowHosts: BUILTIN_HOSTS, timeoutMs: 30000, maxBytes: 8_000_000, binary: true,
+  });
+  if (!res.ok) throw new Error(describeFailure(res, secrets));
+  const j = res.json as any;
+  if (j && typeof j === "object" && j.statusCode && String(j.statusCode) !== "200") throw new Error(j.statusMessage || "PostEx could not create the load sheet");
+  const b = res.bytes ?? new Uint8Array(0);
+  if (b.length < 5 || String.fromCharCode(...b.slice(0, 4)) !== "%PDF") throw new Error("PostEx did not return a load sheet PDF");
+  let bin = "";
+  for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 export interface CourierAddress { code: string; address: string; city: string; type: string }

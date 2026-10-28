@@ -33,6 +33,7 @@ export const STATUS_LABEL: Record<string, string> = {
   booked: "Booked", booking_failed: "Booking failed", in_transit: "In transit", out_for_delivery: "Out for delivery",
   delivered: "Delivered", returned: "Returned", attempted: "Delivery attempted",
   sent_to_confirmflow: "Sent to ConfirmFlow", awaiting_confirmflow: "Waiting for ConfirmFlow",
+  pickup_requested: "Pickup requested", cancel_requested: "Cancel requested", cancel_failed: "Cancel failed",
 };
 
 export function confirmMessage(business: string, doc: string, name: string, cod: number, link: string) {

@@ -6,3 +6,4 @@
 - All courier HTTP goes through safe-fetch.server.ts (HTTPS only, public-IP DNS check, same-host redirects, size/time limits, redaction) to block SSRF; adapters in courier-adapters.server.ts declare capabilities and throw UnsupportedOperation instead of simulating results.
 - API documents (OpenAPI/Swagger JSON or YAML) are parsed as data only: YAML uses the JSON schema with alias/depth limits, so imports can never execute code or exhaust memory.
 - ConfirmFlow posts to /api/public/confirmflow/$token (optional HMAC) and customers confirm at /confirm/$token.
+- Shipments keep the courier's exact status wording in courier_status (shown as-is) and map it to our status set only when recognised; unknown wording keeps the current status, so the POS never invents a state the courier portal does not show. PostEx cancel/pickup go through the courier API first and change nothing locally if PostEx refuses.

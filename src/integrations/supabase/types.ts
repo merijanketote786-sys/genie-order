@@ -1769,6 +1769,7 @@ export type Database = {
           consignee_phone: string
           consignment_number: string | null
           courier: string
+          courier_status: string | null
           created_at: string
           created_by: string | null
           doc_number: string
@@ -1779,6 +1780,7 @@ export type Database = {
           item_summary: string
           last_error: string | null
           length_cm: number | null
+          pickup_requested_at: string | null
           pieces: number
           postal_code: string | null
           remarks: string | null
@@ -1807,6 +1809,7 @@ export type Database = {
           consignee_phone?: string
           consignment_number?: string | null
           courier: string
+          courier_status?: string | null
           created_at?: string
           created_by?: string | null
           doc_number: string
@@ -1817,6 +1820,7 @@ export type Database = {
           item_summary?: string
           last_error?: string | null
           length_cm?: number | null
+          pickup_requested_at?: string | null
           pieces?: number
           postal_code?: string | null
           remarks?: string | null
@@ -1845,6 +1849,7 @@ export type Database = {
           consignee_phone?: string
           consignment_number?: string | null
           courier?: string
+          courier_status?: string | null
           created_at?: string
           created_by?: string | null
           doc_number?: string
@@ -1855,6 +1860,7 @@ export type Database = {
           item_summary?: string
           last_error?: string | null
           length_cm?: number | null
+          pickup_requested_at?: string | null
           pieces?: number
           postal_code?: string | null
           remarks?: string | null

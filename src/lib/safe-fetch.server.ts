@@ -24,6 +24,8 @@ export interface SafeFetchOptions {
   /** Injected for tests. */
   resolver?: (host: string) => Promise<string[]>;
   fetcher?: typeof fetch;
+  /** Keep the raw bytes (PDF downloads); the text/json fields are still filled. */
+  binary?: boolean;
 }
 
 /** Resolves A/AAAA records over DNS-over-HTTPS so private answers can be refused before connecting. */
@@ -51,10 +53,10 @@ export async function assertPublicDestination(raw: string, opts: Pick<SafeFetchO
   return c.url;
 }
 
-async function readLimited(res: Response, maxBytes: number): Promise<string> {
+async function readLimited(res: Response, maxBytes: number): Promise<Uint8Array> {
   const len = Number(res.headers.get("content-length") ?? 0);
   if (len > maxBytes) throw new OutboundError("The courier response was too large");
-  if (!res.body) return "";
+  if (!res.body) return new Uint8Array(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -68,10 +70,10 @@ async function readLimited(res: Response, maxBytes: number): Promise<string> {
   const buf = new Uint8Array(total);
   let o = 0;
   for (const c of chunks) { buf.set(c, o); o += c.byteLength; }
-  return new TextDecoder().decode(buf);
+  return buf;
 }
 
-export interface SafeResponse { status: number; ok: boolean; text: string; json: unknown }
+export interface SafeResponse { status: number; ok: boolean; text: string; json: unknown; bytes?: Uint8Array; contentType?: string }
 
 export async function safeFetch(url: string, o: SafeFetchOptions = {}): Promise<SafeResponse> {
   const method = (o.method ?? "GET").toUpperCase();
@@ -99,10 +101,11 @@ export async function safeFetch(url: string, o: SafeFetchOptions = {}): Promise<
         current = next.toString();
         continue;
       }
-      const text = await readLimited(res, o.maxBytes ?? 1_000_000);
+      const buf = await readLimited(res, o.maxBytes ?? 1_000_000);
+      const text = new TextDecoder().decode(buf);
       let json: unknown = null;
       try { json = JSON.parse(text); } catch { /* not JSON */ }
-      return { status: res.status, ok: res.ok, text, json };
+      return { status: res.status, ok: res.ok, text, json, ...(o.binary ? { bytes: buf, contentType: res.headers.get("content-type") ?? "" } : {}) };
     }
     throw new OutboundError("Too many redirects");
   } catch (e) {
