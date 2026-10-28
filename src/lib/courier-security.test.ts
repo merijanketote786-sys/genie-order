@@ -140,7 +140,8 @@ test("templates render typed values without evaluating anything", () => {
 });
 
 test("OpenAPI import reads data only and rejects invalid documents", () => {
-  assert.match(importOpenApi("not json").error ?? "", /Only JSON/);
+  assert.match(importOpenApi("not an api document").error ?? "", /not an OpenAPI/);
+  assert.match(importOpenApi("key: [unclosed").error ?? "", /could not be read/);
   assert.match(importOpenApi('{"hello":1}').error ?? "", /not an OpenAPI/);
   const doc = { openapi: "3.0.0", info: { title: "Fast Courier" }, servers: [{ url: "https://api.fast.example/v2" }, { url: "http://10.0.0.1" }],
     components: { securitySchemes: { k: { type: "apiKey", in: "header", name: "X-Fast-Key" } } }, paths: { "/shipments": { post: { summary: "Create" } }, "/track/{id}": { get: {} } } };
