@@ -16,8 +16,10 @@ async function guard(ctx: Ctx, perm: "view_pos" | "create_sale" | "admin") {
   if (!ok) throw new Error("You do not have permission for courier booking");
   const { admin } = await import("./courier-core.server");
   const a = await admin();
+  // Firm = the signed-in user's current workspace (same source as the database's current_workspace()).
   const { data } = await a.from("profiles").select("workspace_id").eq("id", ctx.userId).maybeSingle();
-  const ws = data?.workspace_id ?? ctx.userId;
+  const ws = data?.workspace_id as string | undefined;
+  if (!ws) throw new Error("No firm is selected for this account");
   return { a, ws };
 }
 
@@ -162,6 +164,37 @@ export const rotateWebhookToken = createServerFn({ method: "POST" })
     if (!up) throw new Error("Account not found");
     await audit(a, ws, context.userId, "courier_webhook_url_rotated", data.id, {});
     return { ok: true };
+  });
+
+/** Admin-only security check of every courier account in the firm: names and flags only, never values. */
+export const verifyCourierCredentials = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { a, ws } = await guard(context as Ctx, "admin");
+    const { migrateAccount, verifyStored } = await import("./courier-secrets.server");
+    let { data } = await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).order("created_at");
+    for (const r of (data ?? []).filter((x: any) => x.credentials_status === "needs_migration")) {
+      const res = await migrateAccount(a, r).catch(() => ({ status: "failed" as const }));
+      await audit(a, ws, context.userId, res.status === "failed" ? "courier_credentials_migration_failed" : "courier_credentials_migrated", r.id, res.status === "migrated" ? { fields: res.fields } : { status: res.status });
+    }
+    data = (await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).order("created_at")).data;
+    const results: { id: string; label: string; status: string; ok: boolean; problems: string[] }[] = [];
+    for (const r of (data ?? []) as any[]) {
+      const problems: string[] = [];
+      try {
+        const v = await verifyStored(a, r);
+        if (v.plaintextFields.length) problems.push(`Unencrypted keys still in the account: ${v.plaintextFields.join(", ")}`);
+        if (v.encrypted && !v.decrypts) problems.push("Saved keys cannot be unlocked with the current server key — re-enter them");
+        if (v.encrypted && v.decrypts && !v.fieldsMatch) problems.push("Saved key list does not match — re-save the account");
+        if (v.missing.length) problems.push(`Not saved yet: ${v.missing.join(", ")}`);
+        if (v.encrypted && v.decrypts && !v.currentKey) problems.push("Uses the previous server key; it moves to the new key on next use");
+        results.push({ id: r.id, label: r.label, status: r.credentials_status, ok: v.ok, problems });
+      } catch {
+        results.push({ id: r.id, label: r.label, status: r.credentials_status, ok: false, problems: ["The server encryption key is not available"] });
+      }
+    }
+    await audit(a, ws, context.userId, "courier_credentials_verified", null, { accounts: results.length, problems: results.filter((x) => !x.ok).length });
+    return { checkedAt: new Date().toISOString(), results };
   });
 
 export const testCourierConnection = createServerFn({ method: "POST" })
