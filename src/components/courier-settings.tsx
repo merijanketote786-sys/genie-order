@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { deleteCourierAccount, listCourierAccounts, rotateWebhookToken, saveCourierAccount, testCourierConnection, verifyCourierCredentials } from "@/lib/courier.functions";
+import { deleteCourierAccount, listCourierAccounts, rotateWebhookToken, saveCourierAccount, testCourierConnection, verifyCourierCredentials, fetchCourierAddresses } from "@/lib/courier.functions";
 import { COURIER_FIELDS, COURIER_NAMES } from "@/lib/courier-ui";
 import {
   AUTH_TYPES, OPERATIONS, PLACEHOLDERS, customSecretFields, emptyCustomConfig, importOpenApi, validateCustomConfig,
