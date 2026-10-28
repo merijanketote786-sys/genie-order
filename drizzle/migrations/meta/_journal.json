@@ -589,6 +589,13 @@
       "when": 1793201383663,
       "tag": "0083_pos_courier_booking",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1793205053860,
+      "tag": "0084_pos_shipments_phase_b",
+      "breakpoints": true
     }
   ]
 }
