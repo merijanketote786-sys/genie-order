@@ -2738,6 +2738,7 @@ export type Database = {
       }
       pos_close_doc: { Args: { _id: string }; Returns: undefined }
       pos_convert_purchase_order: { Args: { _p: Json }; Returns: Json }
+      pos_courier_has_plaintext: { Args: { _c: Json }; Returns: boolean }
       pos_create_firm: { Args: { _name: string }; Returns: string }
       pos_create_product: { Args: { _p: Json }; Returns: string }
       pos_default_store: { Args: { _ws: string }; Returns: string }
