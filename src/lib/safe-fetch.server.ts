@@ -1,0 +1,118 @@
+/**
+ * The only way courier code reaches the network. HTTPS only, public destinations only (checked on the
+ * literal host and on DNS answers), no automatic redirects (each hop is re-validated), timeouts,
+ * response-size limits and secret redaction in errors.
+ */
+import { checkHeaders, checkOutboundUrl, isBlockedIp } from "./outbound-guard";
+import { redactSecrets } from "./courier-crypto";
+
+export class OutboundError extends Error {
+  constructor(message: string, readonly status?: number) { super(message); this.name = "OutboundError"; }
+}
+
+export interface SafeFetchOptions {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+  maxBytes?: number;
+  maxRedirects?: number;
+  /** Secret values to scrub from any error text. */
+  secrets?: (string | undefined | null)[];
+  /** Optional hostname allowlist (built-in couriers pin their official API hosts). */
+  allowHosts?: string[];
+  /** Injected for tests. */
+  resolver?: (host: string) => Promise<string[]>;
+  fetcher?: typeof fetch;
+}
+
+/** Resolves A/AAAA records over DNS-over-HTTPS so private answers can be refused before connecting. */
+export async function resolveHost(host: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const type of ["A", "AAAA"]) {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=${type}`, { headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(4000) });
+    if (!r.ok) throw new OutboundError("Could not check the courier address");
+    const j = (await r.json()) as { Answer?: { type: number; data: string }[] };
+    for (const a of j.Answer ?? []) if (a.type === 1 || a.type === 28) out.push(a.data);
+  }
+  return out;
+}
+
+export async function assertPublicDestination(raw: string, opts: Pick<SafeFetchOptions, "resolver" | "allowHosts"> = {}): Promise<URL> {
+  const c = checkOutboundUrl(raw);
+  if (!c.ok) throw new OutboundError(c.reason);
+  const host = c.url.hostname.toLowerCase();
+  if (opts.allowHosts && !opts.allowHosts.includes(host)) throw new OutboundError("This courier address is not on the allowed list");
+  if (!/^[\d.]+$/.test(host) && !host.includes(":")) {
+    const ips = await (opts.resolver ?? resolveHost)(host);
+    if (!ips.length) throw new OutboundError("The courier address could not be found");
+    if (ips.some(isBlockedIp)) throw new OutboundError("The courier address points to a private network");
+  }
+  return c.url;
+}
+
+async function readLimited(res: Response, maxBytes: number): Promise<string> {
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > maxBytes) throw new OutboundError("The courier response was too large");
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) { await reader.cancel(); throw new OutboundError("The courier response was too large"); }
+    chunks.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) { buf.set(c, o); o += c.byteLength; }
+  return new TextDecoder().decode(buf);
+}
+
+export interface SafeResponse { status: number; ok: boolean; text: string; json: unknown }
+
+export async function safeFetch(url: string, o: SafeFetchOptions = {}): Promise<SafeResponse> {
+  const method = (o.method ?? "GET").toUpperCase();
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new OutboundError("HTTP method not allowed");
+  const headers = o.headers ?? {};
+  const hErr = checkHeaders(headers);
+  if (hErr) throw new OutboundError(hErr);
+  if (o.body && o.body.length > 256_000) throw new OutboundError("Request body is too large");
+  const doFetch = o.fetcher ?? fetch;
+  let current = url;
+  const redirects = o.maxRedirects ?? 3;
+  try {
+    for (let hop = 0; hop <= redirects; hop++) {
+      const target = await assertPublicDestination(current, o);
+      const res = await doFetch(target.toString(), {
+        method: hop === 0 ? method : "GET", headers: hop === 0 ? headers : {}, body: hop === 0 && method !== "GET" ? o.body : undefined,
+        redirect: "manual", signal: AbortSignal.timeout(o.timeoutMs ?? 15000),
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) throw new OutboundError("The courier sent a redirect without a destination");
+        const next = new URL(loc, target);
+        // Credentials are never forwarded to another host.
+        if (next.hostname !== target.hostname) throw new OutboundError("The courier redirected to a different address, which is not allowed");
+        current = next.toString();
+        continue;
+      }
+      const text = await readLimited(res, o.maxBytes ?? 1_000_000);
+      let json: unknown = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      return { status: res.status, ok: res.ok, text, json };
+    }
+    throw new OutboundError("Too many redirects");
+  } catch (e) {
+    if (e instanceof OutboundError) throw new OutboundError(redactSecrets(e.message, o.secrets ?? []), e.status);
+    const msg = e instanceof Error && e.name === "TimeoutError" ? "The courier did not respond in time" : "Could not reach the courier";
+    throw new OutboundError(msg);
+  }
+}
+
+/** Short, redacted description of a non-OK response, safe for the UI and logs. */
+export function describeFailure(r: SafeResponse, secrets: (string | undefined | null)[] = []) {
+  return redactSecrets(`Courier responded ${r.status}: ${r.text.replace(/\s+/g, " ").slice(0, 200)}`, secrets);
+}
