@@ -1,6 +1,6 @@
 /** Server-only wiring of the credential vault to the database and the server-side key. */
 import { CredentialCryptoError, type Keyring } from "./courier-crypto";
-import { migratePlaintext, readSecrets, writeSecrets, type VaultAccount, type VaultStore } from "./courier-vault";
+import { migratePlaintext, readSecrets, verifyAccount, writeSecrets, type VaultAccount, type VaultStore } from "./courier-vault";
 
 type Admin = any;
 
@@ -49,4 +49,9 @@ export async function saveSecrets(a: Admin, userId: string, acc: VaultAccount, c
 
 export async function migrateAccount(a: Admin, acc: VaultAccount) {
   return migratePlaintext(dbStore(a), serverKeyring(), acc);
+}
+
+/** Read-only verification (no re-encryption, no writes). */
+export async function verifyStored(a: Admin, acc: VaultAccount) {
+  return verifyAccount(dbStore(a), serverKeyring(), acc);
 }
