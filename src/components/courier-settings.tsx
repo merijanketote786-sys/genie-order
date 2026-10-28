@@ -358,3 +358,31 @@ function ConfirmFlowDocs() {
     </details>
   );
 }
+
+function PostexAddressPicker({ accountId, tokenSaved, onPick }: { accountId?: string; tokenSaved: boolean; onPick: (code: string) => void }) {
+  const fetchAddresses = useServerFn(fetchCourierAddresses);
+  const [busy, setBusy] = useState(false);
+  const [list, setList] = useState<{ code: string; address: string; city: string; type: string }[] | null>(null);
+  if (!accountId || !tokenSaved) return <p className="text-xs text-muted-foreground">Save the PostEx API token first, then open Edit again to fetch your pickup addresses.</p>;
+  async function load() {
+    setBusy(true);
+    try {
+      const r = await fetchAddresses({ data: { id: accountId! } });
+      setList(r.addresses);
+      if (!r.addresses.length) toast.error("PostEx returned no pickup addresses. Add one in the PostEx merchant portal first.");
+      else if (r.addresses.length === 1) { onPick(r.addresses[0]!.code); toast.success(`Pickup address ${r.addresses[0]!.code} selected — press Save`); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not fetch addresses"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-2.5">
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>{busy ? "Fetching…" : "Fetch from PostEx"}</Button>
+      {list?.length ? (
+        <select className={sel} defaultValue="" onChange={(e) => { if (e.target.value) { onPick(e.target.value); toast.success(`Pickup address ${e.target.value} selected — press Save`); } }}>
+          <option value="">Choose pickup address…</option>
+          {list.map((a) => <option key={a.code} value={a.code}>{a.code} — {[a.address, a.city, a.type].filter(Boolean).join(", ")}</option>)}
+        </select>
+      ) : null}
+    </div>
+  );
+}
