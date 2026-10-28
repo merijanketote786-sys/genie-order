@@ -167,6 +167,23 @@ export const rotateWebhookToken = createServerFn({ method: "POST" })
   });
 
 /** Admin-only security check of every courier account in the firm: names and flags only, never values. */
+/** Admin: list the courier's registered pickup addresses (PostEx) so the right code can be picked. */
+export const fetchCourierAddresses = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "admin");
+    const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
+    if (!acc) throw new Error("Account not found");
+    if (acc.courier !== "postex") throw new Error("Address lookup is available for PostEx only");
+    const { credentialsFor } = await import("./courier-secrets.server");
+    const { postexAddresses } = await import("./courier-booking.server");
+    const creds = await credentialsFor(a, acc);
+    if (!creds["token"]) throw new Error("Save the PostEx API token first");
+    const addresses = await postexAddresses(creds);
+    return { addresses };
+  });
+
 export const verifyCourierCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
