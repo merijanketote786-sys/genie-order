@@ -456,6 +456,25 @@ export const updateShipment = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const cancelShipmentNow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth]).inputValidator(idInput)
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "create_sale");
+    const s = await ownRow(a, ws, data.id);
+    const { cancelRow } = await import("./courier-core.server");
+    return await cancelRow(a, s, "staff", context.userId);
+  });
+
+export const requestCourierPickup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "create_sale");
+    const { data: rows } = await a.from("pos_shipments").select("*").eq("workspace_id", ws).in("id", data.ids);
+    const { requestPickup } = await import("./courier-core.server");
+    return await requestPickup(a, (rows ?? []) as any[], "staff", context.userId);
+  });
+
 /* ---------- Public customer confirmation page ---------- */
 
 const tokenInput = (d: unknown) => z.object({ token: z.string().regex(/^[a-f0-9]{48,80}$/) }).parse(d);
