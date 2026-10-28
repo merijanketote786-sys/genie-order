@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { deleteCourierAccount, listCourierAccounts, rotateWebhookToken, saveCourierAccount, testCourierConnection } from "@/lib/courier.functions";
+import { deleteCourierAccount, listCourierAccounts, rotateWebhookToken, saveCourierAccount, testCourierConnection, verifyCourierCredentials } from "@/lib/courier.functions";
 import { COURIER_FIELDS, COURIER_NAMES } from "@/lib/courier-ui";
 import {
   AUTH_TYPES, OPERATIONS, PLACEHOLDERS, customSecretFields, emptyCustomConfig, importOpenApi, validateCustomConfig,
@@ -39,11 +39,21 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
   const del = useServerFn(deleteCourierAccount);
   const rotate = useServerFn(rotateWebhookToken);
   const test = useServerFn(testCourierConnection);
+  const verify = useServerFn(verifyCourierCredentials);
   const q = useQuery({ queryKey: ["courier-accounts"], queryFn: () => list() });
   const [edit, setEdit] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [report, setReport] = useState<Awaited<ReturnType<typeof verifyCourierCredentials>> | null>(null);
   const reload = () => qc.invalidateQueries({ queryKey: ["courier-accounts"] });
+
+  async function runVerify() {
+    setChecking(true);
+    try { const r = await verify(); setReport(r); r.results.every((x) => x.ok) ? toast.success("All courier keys are encrypted and readable") : toast.error("Some courier keys need attention"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Check failed"); }
+    finally { setChecking(false); reload(); }
+  }
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   const startNew = (courier: string) => setEdit({ courier, label: COURIER_NAMES[courier] ?? courier, isActive: true, isDefault: false, settings: { requireConfirmation: true }, credentialSettings: {}, secretChanges: {}, savedSecrets: {}, config: emptyCustomConfig() });
@@ -116,6 +126,25 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
             <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-3">
               {Object.keys(COURIER_NAMES).map((c) => <Button key={c} variant="outline" size="sm" onClick={() => startNew(c)}>+ {COURIER_NAMES[c]}</Button>)}
             </div>
+            {q.data?.isAdmin && (q.data?.accounts.length ?? 0) > 0 ? (
+              <div className="rounded-lg border border-border p-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <b className="text-sm">Key security check</b>
+                  <Button size="sm" variant="outline" className="ml-auto" disabled={checking} onClick={() => void runVerify()}><ShieldCheck className="size-4" /> {checking ? "Checking…" : "Check now"}</Button>
+                </div>
+                {report ? (
+                  <ul className="mt-2 space-y-1">
+                    {report.results.map((r) => (
+                      <li key={r.id} className={r.ok ? "" : "text-destructive"}>
+                        <b>{r.label}</b>: {r.ok ? "keys encrypted, none left unprotected" : "needs attention"}
+                        {r.problems.length ? <span className="block text-muted-foreground">{r.problems.join(" · ")}</span> : null}
+                      </li>
+                    ))}
+                    <li className="text-muted-foreground">Checked {new Date(report.checkedAt).toLocaleString("en-GB")}</li>
+                  </ul>
+                ) : <p className="mt-1 text-muted-foreground">Confirms every saved key is encrypted, opens with the server key and no copy is left unprotected. Key values are never shown.</p>}
+              </div>
+            ) : null}
             <ConfirmFlowDocs />
           </div>
         ) : (
@@ -180,10 +209,10 @@ function CustomEditor({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) 
         <div className="mb-2 flex items-center gap-2"><b className="text-sm">API documentation import</b><Button size="sm" variant="outline" className="ml-auto" onClick={() => setShowImport(!showImport)}><Upload className="size-4" /> Import OpenAPI / Swagger</Button></div>
         {showImport ? (
           <div className="space-y-2">
-            <input type="file" accept=".json,application/json" className="text-xs" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 2_000_000) return toast.error("File is too large (max 2 MB)"); applyImport(await f.text()); }} />
-            <textarea className="min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder="…or paste the OpenAPI JSON here" value={specText} onChange={(e) => setSpecText(e.target.value)} />
+            <input type="file" accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml" className="text-xs" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 2_000_000) return toast.error("File is too large (max 2 MB)"); applyImport(await f.text()); }} />
+            <textarea className="min-h-24 w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder="…or paste the OpenAPI / Swagger document (JSON or YAML) here" value={specText} onChange={(e) => setSpecText(e.target.value)} />
             <Button size="sm" disabled={!specText.trim()} onClick={() => applyImport(specText)}>Read document</Button>
-            <p className="text-xs text-muted-foreground">Only JSON documents are read, and only as data. If the courier only has a web page or PDF, fill in the fields below by hand.</p>
+            <p className="text-xs text-muted-foreground">JSON and YAML documents are read only as data — nothing in them is run or fetched. If the courier only has a web page or PDF, fill in the fields below by hand.</p>
           </div>
         ) : <p className="text-xs text-muted-foreground">{spec ? `${spec.title}: ${spec.operations.length} operations available below.` : "Optional — or configure manually."}</p>}
       </div>

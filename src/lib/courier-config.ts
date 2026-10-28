@@ -4,6 +4,7 @@
  * fields are read, templates are JSON with {{placeholders}}, and nothing is ever executed.
  */
 import { z } from "zod";
+import { load as loadYaml, JSON_SCHEMA as YAML_JSON_SCHEMA } from "js-yaml";
 import { checkHeaders, checkOutboundUrl } from "./outbound-guard";
 import { COURIER_FIELDS } from "./courier-ui";
 
@@ -196,12 +197,24 @@ export interface ImportedSpec {
   operations: { method: EndpointConfig["method"]; path: string; summary: string }[];
 }
 
-/** Reads an OpenAPI 3 / Swagger 2 JSON document. Returns readable errors for anything else. */
+/**
+ * Parses JSON, or YAML restricted to the JSON schema (no custom tags, no code types), with alias and
+ * nesting limits so a hostile document cannot blow up memory. Returns null when it cannot be read.
+ */
+export function parseApiDocument(text: string): unknown {
+  const t = text.trim();
+  if (t.startsWith("{") || t.startsWith("[")) {
+    try { return JSON.parse(t); } catch { /* may still be YAML flow syntax */ }
+  }
+  try { return loadYaml(t, { schema: YAML_JSON_SCHEMA, maxAliases: 50, maxDepth: 64 }); } catch { return null; }
+}
+
+/** Reads an OpenAPI 3 / Swagger 2 document (JSON or YAML). Returns readable errors for anything else. */
 export function importOpenApi(text: string): { spec: ImportedSpec | null; error: string | null } {
   if (text.length > 2_000_000) return { spec: null, error: "The document is too large (max 2 MB)" };
-  let doc: any;
-  try { doc = JSON.parse(text); } catch { return { spec: null, error: "Only JSON OpenAPI/Swagger documents can be imported. For YAML or web pages, configure the courier manually." }; }
-  if (!doc || typeof doc !== "object" || (!doc.openapi && !doc.swagger)) return { spec: null, error: "This is not an OpenAPI or Swagger document" };
+  const doc: any = parseApiDocument(text);
+  if (doc === null || doc === undefined) return { spec: null, error: "The document could not be read. Use an OpenAPI/Swagger JSON or YAML file; for web pages or PDFs, configure the courier manually." };
+  if (typeof doc !== "object" || Array.isArray(doc) || (!doc.openapi && !doc.swagger)) return { spec: null, error: "This is not an OpenAPI or Swagger document" };
   if (!doc.paths || typeof doc.paths !== "object") return { spec: null, error: "The document has no API paths" };
   const servers: string[] = [];
   if (Array.isArray(doc.servers)) for (const s of doc.servers.slice(0, 10)) if (typeof s?.url === "string" && checkOutboundUrl(s.url).ok) servers.push(s.url.replace(/\/$/, ""));

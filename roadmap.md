@@ -12,5 +12,6 @@
 - [x] Phase A: inspection + plan.
 - [x] Phase B: invoice link, duplicate/idempotency guards, activity history, job tables, webhook dedupe; Create Shipment with preview; manual orders; dashboard with filters, sorting, paging, columns, selection, export, detail drawer.
 - [x] Phase C: encrypted courier secrets (existing PostEx key migrated and verified), custom courier configuration + OpenAPI import, outbound URL protection, adapter interface and capability registry.
+- [x] Phase C hardening: browser access removed from courier tables, database plaintext guard, admin key security check, YAML OpenAPI import, extra security tests.
 - [ ] Phase D: bulk book/track/labels/cancel with per-item results, scheduled refresh, uncertain-booking handling.
 - [ ] Phase E: remaining tests (failed API calls, retries, webhook signatures, partial bulk failures).
