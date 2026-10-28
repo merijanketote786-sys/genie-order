@@ -610,6 +610,13 @@
       "when": 1793208649079,
       "tag": "0086_pos_courier_least_privilege_and_plaintext_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1793211439045,
+      "tag": "0087_shipment_courier_status",
+      "breakpoints": true
     }
   ]
 }
