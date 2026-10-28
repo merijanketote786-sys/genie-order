@@ -71,7 +71,14 @@ export type MigrationResult = { status: "nothing" | "migrated"; fields: string[]
  */
 export async function migratePlaintext(store: VaultStore, ring: Keyring, a: VaultAccount): Promise<MigrationResult> {
   const { secret, plain } = splitCredentials(a.courier, strMap(a.credentials), cfgOf(a));
-  if (!Object.keys(secret).length) return { status: "nothing", fields: [] };
+  if (!Object.keys(secret).length) {
+    // Flagged but holding only empty secret fields: strip the leftovers so the flag clears.
+    if (a.credentials_status === "needs_migration" || plaintextSecretFields(a).length) {
+      const existing = await store.getSecret(a.id, a.workspace_id);
+      await store.updateAccount(a.id, a.workspace_id, { credentials: plain, credentials_status: existing ? "encrypted" : "none" });
+    }
+    return { status: "nothing", fields: [] };
+  }
   try {
     const existing = await readSecrets(store, ring, a).catch((e) => { if (e instanceof CredentialCryptoError) return {}; throw e; });
     const merged = { ...existing, ...secret };
@@ -88,6 +95,50 @@ export async function migratePlaintext(store: VaultStore, ring: Keyring, a: Vaul
     await store.updateAccount(a.id, a.workspace_id, { credentials_status: "error", is_active: false }).catch(() => undefined);
     return { status: "failed", reason: "Saved courier keys could not be secured. The courier was switched off — please re-enter its keys." };
   }
+}
+
+/** Secret field names still present (as keys, even if empty) in the plain account row. */
+export function plaintextSecretFields(a: VaultAccount): string[] {
+  const secretKeys = new Set(secretKeysFor(a.courier, cfgOf(a)));
+  return Object.keys(a.credentials ?? {}).filter((k) => secretKeys.has(k) || LEGACY_SECRET_KEYS.has(k) || k.startsWith("header:")).sort();
+}
+/** Names that were ever used for secrets; never valid as plain settings for any courier. */
+const LEGACY_SECRET_KEYS = new Set(["token", "apiKey", "apiPassword", "webhookSecret", "username", "password"]);
+
+export interface VerifyReport {
+  /** Secret names still sitting unencrypted in the account row (should be empty). */
+  plaintextFields: string[];
+  /** An encrypted envelope exists for this account. */
+  encrypted: boolean;
+  /** The envelope opens with the server key and is bound to this firm + account. */
+  decrypts: boolean;
+  /** Stored field names match the decrypted content. */
+  fieldsMatch: boolean;
+  /** Written with the current key (false = will be re-encrypted on next use). */
+  currentKey: boolean;
+  /** Secret fields this courier needs that are not saved. */
+  missing: string[];
+  ok: boolean;
+}
+
+/** Read-only security check of one account's credentials. Reports names and flags only, never values. */
+export async function verifyAccount(store: VaultStore, ring: Keyring, a: VaultAccount): Promise<VerifyReport> {
+  const plaintextFields = plaintextSecretFields(a);
+  const row = await store.getSecret(a.id, a.workspace_id);
+  let decrypts = false, fieldsMatch = false, names: string[] = [];
+  if (row) {
+    try {
+      const values = await decryptCredentials(ring, row.ciphertext, credentialAad(a.workspace_id, a.id));
+      decrypts = true;
+      names = Object.keys(values).sort();
+      fieldsMatch = JSON.stringify(names) === JSON.stringify([...row.field_names].sort());
+    } catch { /* reported as decrypts=false */ }
+  }
+  const missing = secretKeysFor(a.courier, cfgOf(a)).filter((k) => !names.includes(k));
+  const encrypted = !!row;
+  const currentKey = row ? !needsReencrypt(ring, row.ciphertext) : true;
+  const ok = !plaintextFields.length && (!encrypted || (decrypts && fieldsMatch));
+  return { plaintextFields, encrypted, decrypts, fieldsMatch, currentKey, missing, ok };
 }
 
 /** What the browser may see about credentials: field names and "saved" flags, never values. */
