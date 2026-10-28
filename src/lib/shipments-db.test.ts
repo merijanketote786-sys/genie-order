@@ -118,3 +118,41 @@ test("accounts that held plaintext keys before the upgrade are flagged for secur
   const r = await db.query<{ courier: string; credentials_status: string }>(`SELECT courier, credentials_status FROM public.pos_courier_accounts ORDER BY courier`);
   assert.deepEqual(r.rows, [{ courier: "manual", credentials_status: "none" }, { courier: "postex", credentials_status: "needs_migration" }]);
 });
+
+test("plaintext keys written into an account row are flagged for securing and cannot be marked secured", async () => {
+  const db = await setup();
+  const r = await db.query<{ credentials_status: string }>(`INSERT INTO public.pos_courier_accounts(workspace_id, courier, label, credentials, credentials_status) VALUES ('${wsA}','postex','P','{"token":"live-123"}','encrypted') RETURNING credentials_status`);
+  assert.equal(r.rows[0]!.credentials_status, "needs_migration");
+  const h = await db.query<{ credentials_status: string }>(`INSERT INTO public.pos_courier_accounts(workspace_id, courier, label, credentials) VALUES ('${wsA}','custom','C','{"header:X-Key":"abc"}') RETURNING credentials_status`);
+  assert.equal(h.rows[0]!.credentials_status, "needs_migration");
+  // A failed, switched-off migration keeps its "error" state; stripping the keys clears the guard.
+  await db.query(`UPDATE public.pos_courier_accounts SET credentials_status='error' WHERE label='P'`);
+  const e = await db.query<{ credentials_status: string }>(`SELECT credentials_status FROM public.pos_courier_accounts WHERE label='P'`);
+  assert.equal(e.rows[0]!.credentials_status, "error");
+  await db.query(`UPDATE public.pos_courier_accounts SET credentials='{"pickupAddressCode":"LHE"}', credentials_status='encrypted' WHERE label='P'`);
+  // Plain, non-secret settings never trigger the flag.
+  const ok = await db.query<{ credentials_status: string }>(`INSERT INTO public.pos_courier_accounts(workspace_id, courier, label, credentials) VALUES ('${wsA}','trax','T','{"pickupAddressId":"9","email":"a@b.pk"}') RETURNING credentials_status`);
+  assert.equal(ok.rows[0]!.credentials_status, "none");
+});
+
+test("even with platform default grants, browsers get no access to courier accounts or webhook payloads and cannot write shipments", async () => {
+  const db = new PGlite();
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth;
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$;
+    CREATE FUNCTION public.current_workspace() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$;
+    CREATE FUNCTION public.pos_can(text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+    CREATE FUNCTION public.pos_is_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+    CREATE TABLE public.pos_sales(id uuid PRIMARY KEY, workspace_id uuid NOT NULL);`);
+  for (const m of ["0083_pos_courier_booking", "0084_pos_shipments_phase_b", "0085_pos_courier_secrets"]) await db.exec(readFileSync(new URL(`../../drizzle/migrations/${m}.sql`, import.meta.url), "utf8"));
+  await db.exec(`GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;`);
+  await db.exec(readFileSync(new URL("../../drizzle/migrations/0086_pos_courier_least_privilege_and_plaintext_guard.sql", import.meta.url), "utf8"));
+  const r = await db.query<{ role: string; tbl: string; priv: string }>(`
+    SELECT r.role, t.tbl, p.priv FROM (VALUES ('anon'),('authenticated')) r(role),
+      (VALUES ('pos_courier_accounts'),('pos_courier_secrets'),('pos_courier_events'),('pos_shipments'),('pos_shipment_events')) t(tbl),
+      (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE')) p(priv)
+    WHERE has_table_privilege(r.role, 'public.' || t.tbl, p.priv) ORDER BY 1, 2, 3`);
+  assert.deepEqual(r.rows, [
+    { role: "authenticated", tbl: "pos_shipment_events", priv: "SELECT" },
+    { role: "authenticated", tbl: "pos_shipments", priv: "SELECT" },
+  ]);
+});
