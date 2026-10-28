@@ -1,5 +1,5 @@
 export const COURIER_NAMES: Record<string, string> = {
-  postex: "PostEx", trax: "Trax", leopards: "Leopards", manual: "Manual (TCS, M&P, other)", confirmflow: "ConfirmFlow",
+  postex: "PostEx", trax: "Trax", leopards: "Leopards", manual: "Manual (TCS, M&P, other)", confirmflow: "ConfirmFlow", custom: "Custom courier (API)",
 };
 
 /** Which credential fields each courier needs; secret fields are masked after saving. */
@@ -19,6 +19,7 @@ export const COURIER_FIELDS: Record<string, { key: string; label: string; secret
     { key: "originCity", label: "Origin city ID (optional, default self)" },
   ],
   manual: [],
+  custom: [],
   confirmflow: [
     { key: "outboundUrl", label: "ConfirmFlow order API URL (from their developer)" },
     { key: "apiKey", label: "ConfirmFlow API key (optional)", secret: true },

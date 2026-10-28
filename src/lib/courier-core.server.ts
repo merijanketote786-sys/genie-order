@@ -32,7 +32,8 @@ export async function bookRow(sb: Admin, shipmentId: string, by = "system") {
   const { data: acc } = s.account_id ? await sb.from("pos_courier_accounts").select("*").eq("id", s.account_id).eq("workspace_id", s.workspace_id).maybeSingle() : { data: null };
   if (!acc) throw new Error("Courier account not found");
   try {
-    const r = await bookShipment(acc.courier as CourierId, acc.credentials ?? {}, {
+    const { credentialsFor } = await import("./courier-secrets.server");
+    const r = await bookShipment(acc.courier as CourierId, await credentialsFor(sb, acc), {
       docNumber: s.doc_number, name: s.consignee_name, phone: s.consignee_phone, address: s.consignee_address,
       city: s.city, cityCode: s.city_code, cod: Number(s.cod_amount), weightKg: Number(s.weight_kg),
       pieces: Number(s.pieces), items: s.item_summary, remarks: s.remarks,
@@ -55,9 +56,10 @@ export async function bookRow(sb: Admin, shipmentId: string, by = "system") {
 export async function trackRow(sb: Admin, shipmentId: string) {
   const { data: s } = await sb.from("pos_shipments").select("*").eq("id", shipmentId).maybeSingle();
   if (!s?.tracking_number) throw new Error("Not booked yet");
-  const { data: acc } = await sb.from("pos_courier_accounts").select("*").eq("id", s.account_id).maybeSingle();
+  const { data: acc } = await sb.from("pos_courier_accounts").select("*").eq("id", s.account_id).eq("workspace_id", s.workspace_id).maybeSingle();
   if (!acc) throw new Error("Courier account not found");
-  const r = await trackShipment(acc.courier as CourierId, acc.credentials ?? {}, s.tracking_number);
+  const { credentialsFor } = await import("./courier-secrets.server");
+  const r = await trackShipment(acc.courier as CourierId, await credentialsFor(sb, acc), s.tracking_number);
   if (r.status !== s.status) {
     await sb.from("pos_shipments").update({ status: r.status, history: pushHistory(s.history, { status: r.status, note: r.detail, by: acc.courier }), updated_at: new Date().toISOString() }).eq("id", s.id);
     await logEvent(sb, s, { status: r.status, note: r.detail, by: acc.courier, kind: "tracking" });
@@ -80,7 +82,7 @@ export async function applyConfirmation(sb: Admin, s: any, decision: "confirmed"
   await logEvent(sb, s, { status: decision, by });
   if (decision === "confirmed" && s.account_id) {
     const { data: acc } = await sb.from("pos_courier_accounts").select("courier, settings").eq("id", s.account_id).maybeSingle();
-    if (acc && acc.courier !== "manual" && acc.courier !== "confirmflow" && acc.settings?.autoBookOnConfirm) {
+    if (acc && !["manual", "confirmflow", "custom"].includes(acc.courier) && acc.settings?.autoBookOnConfirm) {
       try { await bookRow(sb, s.id, "auto"); } catch { /* error saved on the row */ }
     }
   }

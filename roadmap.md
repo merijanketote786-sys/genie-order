@@ -11,6 +11,6 @@
 ## Shipments upgrade (phased)
 - [x] Phase A: inspection + plan.
 - [x] Phase B: invoice link, duplicate/idempotency guards, activity history, job tables, webhook dedupe; Create Shipment with preview; manual orders; dashboard with filters, sorting, paging, columns, selection, export, detail drawer.
-- [ ] Phase C: encrypted courier secrets, custom courier configuration, outbound URL protection, capability registry.
+- [x] Phase C: encrypted courier secrets (existing PostEx key migrated and verified), custom courier configuration + OpenAPI import, outbound URL protection, adapter interface and capability registry.
 - [ ] Phase D: bulk book/track/labels/cancel with per-item results, scheduled refresh, uncertain-booking handling.
 - [ ] Phase E: remaining tests (failed API calls, retries, webhook signatures, partial bulk failures).

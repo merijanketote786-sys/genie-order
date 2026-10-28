@@ -1,4 +1,5 @@
 /** Courier API adapters (server-only). Each returns a normalized booking / tracking result. */
+import { describeFailure, safeFetch } from "./safe-fetch.server";
 
 export type CourierId = "postex" | "trax" | "leopards" | "manual" | "confirmflow";
 
@@ -21,13 +22,14 @@ export interface TrackResult { status: string; detail: string; raw: unknown }
 
 type Creds = Record<string, string | undefined>;
 
-async function call(url: string, init: RequestInit): Promise<any> {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(20000) });
-  const text = await res.text();
-  let body: any = text;
-  try { body = JSON.parse(text); } catch { /* keep text */ }
-  if (!res.ok) throw new Error(`Courier responded ${res.status}: ${String(text).slice(0, 300)}`);
-  return body;
+/** Official API hosts of the built-in couriers; requests anywhere else are refused. */
+const BUILTIN_HOSTS = ["api.postex.pk", "sonic.pk", "merchantapi.leopardscourier.com"];
+
+async function call(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, c: Creds = {}, allowHosts: string[] | undefined = BUILTIN_HOSTS): Promise<any> {
+  const secrets = Object.values(c);
+  const r = await safeFetch(url, { ...init, secrets, allowHosts, timeoutMs: 20000 });
+  if (!r.ok) throw new Error(describeFailure(r, secrets));
+  return r.json ?? r.text;
 }
 
 function need(c: Creds, ...keys: string[]) {
@@ -66,7 +68,7 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
     };
     const r = await call("https://api.postex.pk/services/integration/api/order/v3/create-order", {
       method: "POST", headers: { token: c.token!, "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+    }, c);
     const tn = r?.dist?.trackingNumber;
     if (!tn) throw new Error(r?.statusMessage || "PostEx did not return a tracking number");
     return { tracking: String(tn), raw: r };
@@ -85,7 +87,7 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
     };
     const r = await call("https://sonic.pk/api/shipment/book", {
       method: "POST", headers: { Authorization: c.apiKey!, "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+    }, c);
     const tn = r?.tracking_number;
     if (!tn) throw new Error(r?.message || "Trax did not return a tracking number");
     return { tracking: String(tn), raw: r };
@@ -104,7 +106,7 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
     };
     const r = await call("https://merchantapi.leopardscourier.com/api/bookPacket/format/json/", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+    }, c);
     if (Number(r?.status) !== 1 || !r?.track_number) throw new Error(r?.error || "Leopards booking failed");
     return { tracking: String(r.track_number), raw: r };
   }
@@ -114,13 +116,13 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
 export async function trackShipment(courier: CourierId, c: Creds, tracking: string): Promise<TrackResult> {
   if (courier === "postex") {
     need(c, "token");
-    const r = await call(`https://api.postex.pk/services/integration/api/order/v1/track-order/${encodeURIComponent(tracking)}`, { headers: { token: c.token! } });
+    const r = await call(`https://api.postex.pk/services/integration/api/order/v1/track-order/${encodeURIComponent(tracking)}`, { headers: { token: c.token! } }, c);
     const st = String(r?.dist?.transactionStatus ?? r?.dist?.transactionStatusHistory?.at?.(-1)?.transactionStatusMessage ?? "");
     return { status: normalizeStatus(st), detail: st, raw: r };
   }
   if (courier === "trax") {
     need(c, "apiKey");
-    const r = await call(`https://sonic.pk/api/shipment/track?tracking_number=${encodeURIComponent(tracking)}&type=0`, { headers: { Authorization: c.apiKey! } });
+    const r = await call(`https://sonic.pk/api/shipment/track?tracking_number=${encodeURIComponent(tracking)}&type=0`, { headers: { Authorization: c.apiKey! } }, c);
     const list = r?.details?.tracking_history ?? [];
     const st = String(list[0]?.status ?? r?.details?.status ?? "");
     return { status: normalizeStatus(st), detail: st, raw: r };
@@ -130,7 +132,7 @@ export async function trackShipment(courier: CourierId, c: Creds, tracking: stri
     const r = await call("https://merchantapi.leopardscourier.com/api/trackBookedPacket/format/json/", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ api_key: c.apiKey, api_password: c.apiPassword, track_numbers: tracking }),
-    });
+    }, c);
     const st = String(r?.packet_list?.[0]?.booked_packet_status ?? "");
     return { status: normalizeStatus(st), detail: st, raw: r };
   }
@@ -148,7 +150,7 @@ export async function pushToConfirmFlow(c: Creds, s: ShipmentInput & { confirmUr
       order_ref: s.docNumber, customer_name: s.name, customer_phone: s.phone, address: s.address,
       city: s.city, cod_amount: s.cod, weight_kg: s.weightKg, pieces: s.pieces, items: s.items, remarks: s.remarks ?? "",
     }),
-  });
+  }, c, undefined);
 }
 
 export async function hmacHex(secret: string, body: string) {

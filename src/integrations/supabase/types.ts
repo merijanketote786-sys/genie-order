@@ -974,39 +974,54 @@ export type Database = {
       }
       pos_courier_accounts: {
         Row: {
+          config: Json
           courier: string
           created_at: string
           credentials: Json
+          credentials_status: string
           id: string
           is_active: boolean
           is_default: boolean
           label: string
+          last_test_at: string | null
+          last_test_result: string | null
+          last_validated_at: string | null
           settings: Json
           updated_at: string
           webhook_token: string | null
           workspace_id: string
         }
         Insert: {
+          config?: Json
           courier: string
           created_at?: string
           credentials?: Json
+          credentials_status?: string
           id?: string
           is_active?: boolean
           is_default?: boolean
           label?: string
+          last_test_at?: string | null
+          last_test_result?: string | null
+          last_validated_at?: string | null
           settings?: Json
           updated_at?: string
           webhook_token?: string | null
           workspace_id?: string
         }
         Update: {
+          config?: Json
           courier?: string
           created_at?: string
           credentials?: Json
+          credentials_status?: string
           id?: string
           is_active?: boolean
           is_default?: boolean
           label?: string
+          last_test_at?: string | null
+          last_test_result?: string | null
+          last_validated_at?: string | null
           settings?: Json
           updated_at?: string
           webhook_token?: string | null
@@ -1046,6 +1061,44 @@ export type Database = {
           workspace_id?: string | null
         }
         Relationships: []
+      }
+      pos_courier_secrets: {
+        Row: {
+          account_id: string
+          ciphertext: string
+          field_names: string[]
+          key_id: string
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          account_id: string
+          ciphertext: string
+          field_names?: string[]
+          key_id: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          account_id?: string
+          ciphertext?: string
+          field_names?: string[]
+          key_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_courier_secrets_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "pos_courier_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pos_firms: {
         Row: {

@@ -25,6 +25,7 @@ async function setup() {
   `);
   await db.exec(readFileSync(new URL("../../drizzle/migrations/0083_pos_courier_booking.sql", import.meta.url), "utf8"));
   await db.exec(readFileSync(new URL("../../drizzle/migrations/0084_pos_shipments_phase_b.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../../drizzle/migrations/0085_pos_courier_secrets.sql", import.meta.url), "utf8"));
   await db.exec(`INSERT INTO public.pos_courier_accounts(id, workspace_id, courier, label) VALUES ('${accA}','${wsA}','manual','A'), ('${accB}','${wsB}','manual','B');`);
   return db;
 }
@@ -81,4 +82,38 @@ test("the same webhook event is stored only once", async () => {
   const ins = `INSERT INTO public.pos_courier_events(workspace_id, source, payload, dedupe_key) VALUES ('${wsA}','confirmflow','{}','acc:evt-1')`;
   await db.query(ins);
   await assert.rejects(db.query(ins), /pos_courier_events_dedupe/);
+});
+
+test("encrypted courier keys are never readable or writable by signed-in users, even for their own firm", async () => {
+  const db = await setup();
+  await db.query(`INSERT INTO public.pos_courier_secrets(account_id, workspace_id, ciphertext, key_id) VALUES ('${accA}','${wsA}','v1.k1.aa.bb','k1')`);
+  await db.exec(`SET test.ws = '${wsA}'; SET ROLE authenticated;`);
+  await assert.rejects(db.query(`SELECT * FROM public.pos_courier_secrets`), /permission denied/);
+  await assert.rejects(db.query(`SELECT credentials FROM public.pos_courier_accounts`), /permission denied/);
+  await assert.rejects(db.query(`UPDATE public.pos_courier_accounts SET label='x'`), /permission denied/);
+  await assert.rejects(db.query(`INSERT INTO public.pos_courier_secrets(account_id, workspace_id, ciphertext, key_id) VALUES ('${accB}','${wsA}','v1.k1.aa.bb','k1')`), /permission denied/);
+});
+
+test("a firm's key envelope cannot be attached to another firm's courier account; only envelopes are stored", async () => {
+  const db = await setup();
+  await assert.rejects(db.query(`INSERT INTO public.pos_courier_secrets(account_id, workspace_id, ciphertext, key_id) VALUES ('${accB}','${wsA}','v1.k1.aa.bb','k1')`), /does not belong to this firm/);
+  await assert.rejects(db.query(`INSERT INTO public.pos_courier_secrets(account_id, workspace_id, ciphertext, key_id) VALUES ('${accA}','${wsA}','plain-token','k1')`), /check/i);
+  await db.query(`INSERT INTO public.pos_courier_accounts(workspace_id, courier, label) VALUES ('${wsA}','custom','My courier')`);
+  await assert.rejects(db.query(`INSERT INTO public.pos_courier_accounts(workspace_id, courier, label) VALUES ('${wsA}','unknown','x')`), /courier_check/);
+});
+
+test("accounts that held plaintext keys before the upgrade are flagged for securing", async () => {
+  const db = new PGlite();
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth;
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$;
+    CREATE FUNCTION public.current_workspace() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$;
+    CREATE FUNCTION public.pos_can(text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+    CREATE FUNCTION public.pos_is_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+    CREATE TABLE public.pos_sales(id uuid PRIMARY KEY, workspace_id uuid NOT NULL);`);
+  await db.exec(readFileSync(new URL("../../drizzle/migrations/0083_pos_courier_booking.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../../drizzle/migrations/0084_pos_shipments_phase_b.sql", import.meta.url), "utf8"));
+  await db.exec(`INSERT INTO public.pos_courier_accounts(workspace_id, courier, label, credentials) VALUES ('${wsA}','postex','P','{"token":"t"}'), ('${wsA}','manual','M','{}')`);
+  await db.exec(readFileSync(new URL("../../drizzle/migrations/0085_pos_courier_secrets.sql", import.meta.url), "utf8"));
+  const r = await db.query<{ courier: string; credentials_status: string }>(`SELECT courier, credentials_status FROM public.pos_courier_accounts ORDER BY courier`);
+  assert.deepEqual(r.rows, [{ courier: "manual", credentials_status: "none" }, { courier: "postex", credentials_status: "needs_migration" }]);
 });

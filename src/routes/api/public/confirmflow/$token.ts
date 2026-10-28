@@ -22,7 +22,9 @@ export const Route = createFileRoute("/api/public/confirmflow/$token")({
         const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("webhook_token", token).eq("courier", "confirmflow").maybeSingle();
         if (!acc || !acc.is_active) return new Response("Not found", { status: 404 });
 
-        const secret = acc.credentials?.webhookSecret as string | undefined;
+        let secret: string | undefined;
+        try { const { credentialsFor } = await import("@/lib/courier-secrets.server"); secret = (await credentialsFor(a, acc))["webhookSecret"]; }
+        catch { return new Response("Courier account needs attention", { status: 503 }); }
         if (secret) {
           const sig = (request.headers.get("x-signature") ?? request.headers.get("x-confirmflow-signature") ?? "").replace(/^sha256=/, "").toLowerCase();
           if (!sig || !safeEqual(sig, await hmacHex(secret, raw))) return new Response("Invalid signature", { status: 401 });
