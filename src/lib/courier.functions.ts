@@ -1,11 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { capabilitiesFor, splitCredentials, validateCustomConfig, type CustomCourierConfig } from "./courier-config";
+import { checkOutboundUrl } from "./outbound-guard";
+import { credentialSummary } from "./courier-vault";
 import { BOOKING_FILTERS, DELIVERY_FILTERS, PAYMENT_FILTERS, duplicateShipmentError, shipmentFieldErrors, statusesFor, summarize } from "./shipment-rules";
 
 type Ctx = { supabase: any; userId: string };
-
-const SECRET_KEYS = ["token", "apiKey", "apiPassword", "webhookSecret"];
 
 async function guard(ctx: Ctx, perm: "view_pos" | "create_sale" | "admin") {
   const sb = ctx.supabase;
@@ -28,30 +29,63 @@ function newToken() {
 
 /* ---------- Courier accounts (admin) ---------- */
 
+const COURIERS = ["postex", "trax", "leopards", "manual", "confirmflow", "custom"] as const;
+
+async function audit(a: any, ws: string, userId: string, action: string, id: string | null, details: Record<string, unknown>) {
+  // Field names and flags only — never credential values.
+  try { await a.from("audit_log").insert({ workspace_id: ws, action, entity: "pos_courier_accounts", entity_id: id, details, created_by: userId }); } catch { /* audit must not block */ }
+}
+
+/** Safe view of an account for the browser: no secret values, ever. */
+function toSafeAccount(r: any, secretRow: { field_names: string[] } | null, isAdmin: boolean) {
+  const summary = credentialSummary(r, secretRow);
+  const config = r.courier === "custom" ? (r.config as CustomCourierConfig) : null;
+  return {
+    id: r.id as string, courier: r.courier as string, label: r.label as string, isActive: r.is_active as boolean, isDefault: r.is_default as boolean,
+    settings: (r.settings ?? {}) as Record<string, boolean | string>,
+    capabilities: capabilitiesFor(r.courier, config),
+    ...(isAdmin ? {
+      credentialSettings: summary.settings, secretFields: summary.secretFields, credentialsStatus: r.credentials_status as string,
+      config, lastValidatedAt: (r.last_validated_at as string | null) ?? null, lastTestAt: (r.last_test_at as string | null) ?? null,
+      lastTestResult: (r.last_test_result as string | null) ?? null, webhookToken: (r.webhook_token as string | null) ?? null,
+    } : { credentialSettings: {}, secretFields: [], credentialsStatus: "", config: null, lastValidatedAt: null, lastTestAt: null, lastTestResult: null, webhookToken: null }),
+  };
+}
+
 export const listCourierAccounts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     const isAdmin = !!(await sb.rpc("pos_is_admin")).data;
     const { a, ws } = await guard(context as Ctx, "view_pos");
-    const { data } = await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).order("created_at");
-    return {
-      isAdmin,
-      accounts: ((data ?? []) as any[]).map((r: any) => {
-        const creds: Record<string, string> = {};
-        for (const [k, v] of Object.entries(r.credentials ?? {})) creds[k] = SECRET_KEYS.includes(k) ? (v ? "••••••" : "") : String(v ?? "");
-        return { id: r.id as string, courier: r.courier as string, label: r.label as string, isActive: r.is_active as boolean, isDefault: r.is_default as boolean, settings: (r.settings ?? {}) as Record<string, boolean | string>, credentials: isAdmin ? creds : {}, webhookToken: isAdmin ? (r.webhook_token as string | null) : null };
-      }),
-    };
+    let { data } = await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).order("created_at");
+    const notices: string[] = [];
+    if (isAdmin && (data ?? []).some((r: any) => r.credentials_status === "needs_migration")) {
+      const { migrateAccount } = await import("./courier-secrets.server");
+      for (const r of (data ?? []).filter((x: any) => x.credentials_status === "needs_migration")) {
+        const res = await migrateAccount(a, r).catch(() => ({ status: "failed" as const, reason: "Saved courier keys could not be secured." }));
+        await audit(a, ws, context.userId, res.status === "failed" ? "courier_credentials_migration_failed" : "courier_credentials_migrated", r.id, res.status === "migrated" ? { fields: res.fields } : { status: res.status });
+        if (res.status === "failed") notices.push(`${r.label}: ${res.reason}`);
+      }
+      data = (await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).order("created_at")).data;
+    }
+    const ids = (data ?? []).map((r: any) => r.id);
+    const { data: sec } = isAdmin && ids.length ? await a.from("pos_courier_secrets").select("account_id, field_names").eq("workspace_id", ws).in("account_id", ids) : { data: [] };
+    const byId = new Map(((sec ?? []) as any[]).map((x) => [x.account_id, x]));
+    return { isAdmin, notices, accounts: ((data ?? []) as any[]).map((r) => toSafeAccount(r, byId.get(r.id) ?? null, isAdmin)) };
   });
 
 export const saveCourierAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
     id: z.string().uuid().optional(),
-    courier: z.enum(["postex", "trax", "leopards", "manual", "confirmflow"]),
+    courier: z.enum(COURIERS),
     label: z.string().trim().min(1).max(60),
-    credentials: z.record(z.string().max(40), z.string().max(500)),
+    /** Non-secret settings (pickup codes, outbound URL…). */
+    credentialSettings: z.record(z.string().max(40), z.string().max(500)).default({}),
+    /** Secret changes only: a value replaces, "" removes, missing keeps the saved value. */
+    secretChanges: z.record(z.string().max(80), z.string().max(4000)).default({}),
+    config: z.unknown().optional(),
     settings: z.object({ autoBookOnConfirm: z.boolean().optional(), requireConfirmation: z.boolean().optional(), bookWithAccountId: z.string().max(40).optional() }),
     isActive: z.boolean(),
     isDefault: z.boolean(),
@@ -60,25 +94,50 @@ export const saveCourierAccount = createServerFn({ method: "POST" })
     const { a, ws } = await guard(context as Ctx, "admin");
     let prev: any = null;
     if (data.id) {
-      const r = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
-      prev = r.data;
+      prev = (await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle()).data;
       if (!prev) throw new Error("Account not found");
+      if (prev.courier !== data.courier) throw new Error("The courier type of an account cannot be changed");
     }
-    const creds: Record<string, string> = { ...(prev?.credentials ?? {}) };
-    for (const [k, v] of Object.entries(data.credentials)) {
-      if (v === "••••••") continue; // unchanged secret
-      if (v === "") delete creds[k]; else creds[k] = v.trim();
+    let config: CustomCourierConfig | Record<string, never> = {};
+    if (data.courier === "custom") {
+      const v = validateCustomConfig(data.config);
+      if (!v.config) throw new Error(v.errors[0] ?? "Courier configuration is not valid");
+      config = v.config;
+    }
+    // Secret fields are never accepted through the plain settings channel.
+    const { plain, secret: misplaced } = splitCredentials(data.courier, data.credentialSettings, data.courier === "custom" ? (config as CustomCourierConfig) : null);
+    if (data.courier === "confirmflow" && plain["outboundUrl"]) {
+      const c = checkOutboundUrl(plain["outboundUrl"]);
+      if (!c.ok) throw new Error(`ConfirmFlow URL: ${c.reason}`);
     }
     if (data.isDefault) await a.from("pos_courier_accounts").update({ is_default: false }).eq("workspace_id", ws);
     const row = {
-      workspace_id: ws, courier: data.courier, label: data.label, credentials: creds, settings: data.settings,
+      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, settings: data.settings, config,
       is_active: data.isActive, is_default: data.isDefault, updated_at: new Date().toISOString(),
       webhook_token: prev?.webhook_token ?? (data.courier === "confirmflow" ? newToken() : null),
     };
-    const q = data.id ? a.from("pos_courier_accounts").update(row).eq("id", data.id) : a.from("pos_courier_accounts").insert(row);
-    const { error } = await q;
-    if (error) throw new Error(error.message);
-    return { ok: true };
+    const { data: saved, error } = data.id
+      ? await a.from("pos_courier_accounts").update(row).eq("id", data.id).eq("workspace_id", ws).select("*").single()
+      : await a.from("pos_courier_accounts").insert(row).select("*").single();
+    if (error || !saved) throw new Error("Could not save the courier account");
+    const changes = { ...misplaced, ...data.secretChanges };
+    const { saveSecrets } = await import("./courier-secrets.server");
+    let fields: string[] = [];
+    try {
+      // Always re-run so fields the new configuration no longer uses are dropped.
+      fields = await saveSecrets(a, context.userId, saved, changes);
+    } catch {
+      if (!data.id) await a.from("pos_courier_accounts").delete().eq("id", saved.id).eq("workspace_id", ws);
+      throw new Error("Credentials could not be saved securely. Nothing was stored; please try again.");
+    }
+    const changedSecrets = Object.keys(changes).filter((k) => changes[k] !== undefined);
+    await audit(a, ws, context.userId, data.id ? "courier_account_updated" : "courier_account_created", saved.id, {
+      courier: data.courier, label: data.label, active: data.isActive, default: data.isDefault,
+      ...(prev && prev.is_active !== data.isActive ? { toggled: data.isActive ? "enabled" : "disabled" } : {}),
+      ...(changedSecrets.length ? { credentials_changed: changedSecrets.sort() } : {}), credential_fields: fields,
+      ...(data.courier === "custom" ? { config_changed: JSON.stringify(prev?.config ?? {}) !== JSON.stringify(config) } : {}),
+    });
+    return { ok: true, id: saved.id as string };
   });
 
 export const deleteCourierAccount = createServerFn({ method: "POST" })
@@ -86,8 +145,11 @@ export const deleteCourierAccount = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
+    const { data: prev } = await a.from("pos_courier_accounts").select("id, courier, label").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
+    if (!prev) throw new Error("Account not found");
     const { error } = await a.from("pos_courier_accounts").delete().eq("id", data.id).eq("workspace_id", ws);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error("Could not delete the courier account");
+    await audit(a, ws, context.userId, "courier_account_deleted", data.id, { courier: prev.courier, label: prev.label });
     return { ok: true };
   });
 
@@ -96,8 +158,35 @@ export const rotateWebhookToken = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
-    await a.from("pos_courier_accounts").update({ webhook_token: newToken() }).eq("id", data.id).eq("workspace_id", ws);
+    const { data: up } = await a.from("pos_courier_accounts").update({ webhook_token: newToken() }).eq("id", data.id).eq("workspace_id", ws).select("id").maybeSingle();
+    if (!up) throw new Error("Account not found");
+    await audit(a, ws, context.userId, "courier_webhook_url_rotated", data.id, {});
     return { ok: true };
+  });
+
+export const testCourierConnection = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "admin");
+    const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
+    if (!acc) throw new Error("Account not found");
+    if (acc.last_test_at && Date.now() - new Date(acc.last_test_at).getTime() < 10_000) throw new Error("Please wait a few seconds before testing again");
+    await a.from("pos_courier_accounts").update({ last_test_at: new Date().toISOString() }).eq("id", acc.id).eq("workspace_id", ws);
+    const { adapterFor } = await import("./courier-adapters.server");
+    const { credentialsFor } = await import("./courier-secrets.server");
+    const adapter = adapterFor(acc.courier);
+    let result: { ok: boolean; message: string };
+    try {
+      const ctx = { creds: await credentialsFor(a, acc), config: acc.courier === "custom" ? (acc.config as CustomCourierConfig) : null };
+      const problems = adapter.validateCredentials(ctx);
+      result = problems.length ? { ok: false, message: problems[0]! } : adapter.capabilities(ctx.config).testConnection === "available" ? await adapter.testConnection(ctx) : { ok: true, message: "All required credentials are saved. This courier has no test endpoint, so the keys were not checked with the courier." };
+    } catch (e) {
+      result = { ok: false, message: e instanceof Error ? e.message.slice(0, 200) : "Test failed" };
+    }
+    await a.from("pos_courier_accounts").update({ last_test_result: result.message.slice(0, 300), ...(result.ok ? { last_validated_at: new Date().toISOString() } : {}) }).eq("id", acc.id).eq("workspace_id", ws);
+    await audit(a, ws, context.userId, "courier_connection_tested", acc.id, { ok: result.ok });
+    return result;
   });
 
 /* ---------- Shipments ---------- */
@@ -242,7 +331,8 @@ export const createShipment = createServerFn({ method: "POST" })
     if (acc.courier === "confirmflow") {
       try {
         const { pushToConfirmFlow } = await import("./courier-booking.server");
-        const r = await pushToConfirmFlow(acc.credentials ?? {}, { docNumber, name: data.name, phone: data.phone, address: data.address, city: data.city, cod: data.cod, weightKg: data.weightKg, pieces: data.pieces, items: data.items, remarks: data.remarks, confirmUrl: "" });
+        const { credentialsFor } = await import("./courier-secrets.server");
+        const r = await pushToConfirmFlow(await credentialsFor(a, acc), { docNumber, name: data.name, phone: data.phone, address: data.address, city: data.city, cod: data.cod, weightKg: data.weightKg, pieces: data.pieces, items: data.items, remarks: data.remarks, confirmUrl: "" });
         const st = r ? "sent_to_confirmflow" : "awaiting_confirmflow";
         await a.from("pos_shipments").update({ status: st, history: core.pushHistory(row.history, { status: st, by: "system" }) }).eq("id", row.id);
         await core.logEvent(a, row, { status: st, by: "system" });
