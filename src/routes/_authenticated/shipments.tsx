@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { RefreshCw, Settings2, Send, Search, Copy, Trash2, KeyRound, MessageCircle, Plus, Download, Columns3, ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { RefreshCw, Settings2, Send, Search, Copy, MessageCircle, Plus, Download, Columns3, ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CourierBookingDialog } from "@/components/courier-booking-dialog";
 import { CourierSettings } from "@/components/courier-settings";
@@ -13,15 +13,14 @@ import { AppShell } from "@/components/app-shell";
 import { PosSubnav, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePosAccess } from "@/components/pos-access";
 import {
-  bookShipmentNow, deleteCourierAccount, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
-  rotateWebhookToken, saveCourierAccount, trackShipmentNow, updateShipment,
+  bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
+  trackShipmentNow, updateShipment,
 } from "@/lib/courier.functions";
-import { COURIER_FIELDS, COURIER_NAMES, STATUS_LABEL, confirmMessage } from "@/lib/courier-ui";
+import { COURIER_NAMES, STATUS_LABEL, confirmMessage } from "@/lib/courier-ui";
 
 export const Route = createFileRoute("/_authenticated/shipments")({
   head: () => ({ meta: [
