@@ -52,6 +52,9 @@ export function normalizeStatus(s: string): string {
 export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInput): Promise<BookResult> {
   if (courier === "postex") {
     need(c, "token");
+    if (!c.pickupAddressCode && !c.storeAddressCode) {
+      throw new Error("PostEx needs your pickup address code. Open Courier Settings → PostEx → Edit, press \"Fetch from PostEx\" and pick your pickup address, then Save.");
+    }
     const body = {
       orderRefNumber: s.docNumber,
       invoicePayment: s.cod,
@@ -65,6 +68,7 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
       orderType: "Normal",
       transactionNotes: s.remarks ?? "",
       ...(c.pickupAddressCode ? { pickupAddressCode: c.pickupAddressCode } : {}),
+      ...(c.storeAddressCode ? { storeAddressCode: c.storeAddressCode } : {}),
     };
     const r = await call("https://api.postex.pk/services/integration/api/order/v3/create-order", {
       method: "POST", headers: { token: c.token!, "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -137,6 +141,35 @@ export async function trackShipment(courier: CourierId, c: Creds, tracking: stri
     return { status: normalizeStatus(st), detail: st, raw: r };
   }
   throw new Error("Live tracking is not available for this courier.");
+}
+
+export interface CourierAddress { code: string; address: string; city: string; type: string }
+
+/** Reads one PostEx merchant address entry, tolerating field-name differences between API versions. */
+export function parsePostexAddresses(r: unknown): CourierAddress[] {
+  const root = r as Record<string, unknown> | null;
+  const list = Array.isArray(root?.["dist"]) ? (root!["dist"] as unknown[]) : Array.isArray(r) ? (r as unknown[]) : [];
+  const out: CourierAddress[] = [];
+  for (const x of list.slice(0, 100)) {
+    if (!x || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    const code = o["addressCode"] ?? o["pickupAddressCode"] ?? o["storeAddressCode"] ?? o["code"];
+    if (code === undefined || code === null || String(code).trim() === "") continue;
+    out.push({
+      code: String(code).slice(0, 40),
+      address: String(o["address"] ?? o["pickupAddress"] ?? o["addressDetail"] ?? "").slice(0, 200),
+      city: String(o["cityName"] ?? o["city"] ?? "").slice(0, 60),
+      type: String(o["addressType"] ?? o["type"] ?? "").slice(0, 40),
+    });
+  }
+  return out;
+}
+
+/** PostEx: the merchant's registered pickup/return addresses (each has the code used when booking). */
+export async function postexAddresses(c: Creds): Promise<CourierAddress[]> {
+  need(c, "token");
+  const r = await call("https://api.postex.pk/services/integration/api/order/v1/get-merchant-address", { headers: { token: c.token! } }, c);
+  return parsePostexAddresses(r);
 }
 
 /** Optional: push the order to ConfirmFlow (endpoint provided by their developer). */

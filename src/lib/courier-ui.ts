@@ -6,7 +6,8 @@ export const COURIER_NAMES: Record<string, string> = {
 export const COURIER_FIELDS: Record<string, { key: string; label: string; secret?: boolean; help?: string }[]> = {
   postex: [
     { key: "token", label: "API token", secret: true, help: "PostEx merchant portal → Integration → API token" },
-    { key: "pickupAddressCode", label: "Pickup address code (optional)" },
+    { key: "pickupAddressCode", label: "Pickup address code", help: "Required by PostEx. Save the token first, then press \"Fetch from PostEx\" to pick it." },
+    { key: "storeAddressCode", label: "Store address code (optional)" },
   ],
   trax: [
     { key: "apiKey", label: "API key", secret: true, help: "Trax (sonic.pk) portal → API" },
