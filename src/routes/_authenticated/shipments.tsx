@@ -260,7 +260,7 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="left-auto right-0 top-0 h-dvh max-h-dvh w-full max-w-md translate-x-0 translate-y-0 overflow-y-auto rounded-none sm:rounded-none">
+      <DialogContent className="ship-drawer">
         <DialogHeader><DialogTitle>{r ? r.doc_number : "Shipment"}</DialogTitle><DialogDescription>{r ? `${COURIER_NAMES[r.courier] ?? r.courier} · ${STATUS_LABEL[r.status] ?? r.status}` : "Loading…"}</DialogDescription></DialogHeader>
         {!r ? <p className="text-sm text-muted-foreground">{q.isError ? "Could not load this shipment." : "Loading…"}</p> : (
           <div className="space-y-4 text-sm">
