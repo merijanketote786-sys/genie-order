@@ -7,3 +7,10 @@
 - [x] Monitoring: AI chat/invoice "Forbidden" errors — dead Workspace-era AI routes already removed; deleted unused src/lib/ai-gateway.server.ts, src/components/lightweight-chat.tsx, src/components/ai-elements/, and the unused `ai` / `@ai-sdk/*` packages.
 - [x] Monitoring: SSR 500s (superCtor TypeError) — xlsx server helpers now use the Worker-safe `xlsx/dist/xlsx.core.min.js` bundle; imports were already lazy.
 - [ ] User: add real subscription plans in Super Admin → Plans tab (no prices may be invented; header shows them once added).
+
+## Shipments upgrade (phased)
+- [x] Phase A: inspection + plan.
+- [x] Phase B: invoice link, duplicate/idempotency guards, activity history, job tables, webhook dedupe; Create Shipment with preview; manual orders; dashboard with filters, sorting, paging, columns, selection, export, detail drawer.
+- [ ] Phase C: encrypted courier secrets, custom courier configuration, outbound URL protection, capability registry.
+- [ ] Phase D: bulk book/track/labels/cancel with per-item results, scheduled refresh, uncertain-booking handling.
+- [ ] Phase E: remaining tests (failed API calls, retries, webhook signatures, partial bulk failures).

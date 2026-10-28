@@ -1016,6 +1016,7 @@ export type Database = {
       }
       pos_courier_events: {
         Row: {
+          dedupe_key: string | null
           id: string
           payload: Json
           received_at: string
@@ -1025,6 +1026,7 @@ export type Database = {
           workspace_id: string | null
         }
         Insert: {
+          dedupe_key?: string | null
           id?: string
           payload: Json
           received_at?: string
@@ -1034,6 +1036,7 @@ export type Database = {
           workspace_id?: string | null
         }
         Update: {
+          dedupe_key?: string | null
           id?: string
           payload?: Json
           received_at?: string
@@ -1561,9 +1564,147 @@ export type Database = {
         }
         Relationships: []
       }
+      pos_shipment_events: {
+        Row: {
+          actor: string | null
+          actor_id: string | null
+          created_at: string
+          id: string
+          kind: string
+          note: string | null
+          shipment_id: string
+          status: string | null
+          workspace_id: string
+        }
+        Insert: {
+          actor?: string | null
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          note?: string | null
+          shipment_id: string
+          status?: string | null
+          workspace_id: string
+        }
+        Update: {
+          actor?: string | null
+          actor_id?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          note?: string | null
+          shipment_id?: string
+          status?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_shipment_events_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "pos_shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pos_shipment_job_items: {
+        Row: {
+          attempts: number
+          id: string
+          job_id: string
+          last_error: string | null
+          next_attempt_at: string | null
+          result: Json | null
+          shipment_id: string
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          attempts?: number
+          id?: string
+          job_id: string
+          last_error?: string | null
+          next_attempt_at?: string | null
+          result?: Json | null
+          shipment_id: string
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          attempts?: number
+          id?: string
+          job_id?: string
+          last_error?: string | null
+          next_attempt_at?: string | null
+          result?: Json | null
+          shipment_id?: string
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_shipment_job_items_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "pos_shipment_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_shipment_job_items_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "pos_shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pos_shipment_jobs: {
+        Row: {
+          action: string
+          created_at: string
+          created_by: string | null
+          failed: number
+          finished_at: string | null
+          id: string
+          status: string
+          succeeded: number
+          total: number
+          workspace_id: string
+        }
+        Insert: {
+          action: string
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          status?: string
+          succeeded?: number
+          total?: number
+          workspace_id: string
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          status?: string
+          succeeded?: number
+          total?: number
+          workspace_id?: string
+        }
+        Relationships: []
+      }
       pos_shipments: {
         Row: {
           account_id: string | null
+          additional_parcel: boolean
           booked_at: string | null
           city: string
           city_code: string | null
@@ -1573,25 +1714,35 @@ export type Database = {
           consignee_address: string
           consignee_name: string
           consignee_phone: string
+          consignment_number: string | null
           courier: string
           created_at: string
           created_by: string | null
           doc_number: string
+          height_cm: number | null
           history: Json
           id: string
+          idempotency_key: string | null
           item_summary: string
           last_error: string | null
+          length_cm: number | null
           pieces: number
+          postal_code: string | null
           remarks: string | null
           sale_id: string | null
+          shipping_charges: number
+          source: string
           status: string
           tracking_number: string | null
+          tracking_url: string | null
           updated_at: string
           weight_kg: number
+          width_cm: number | null
           workspace_id: string
         }
         Insert: {
           account_id?: string | null
+          additional_parcel?: boolean
           booked_at?: string | null
           city?: string
           city_code?: string | null
@@ -1601,25 +1752,35 @@ export type Database = {
           consignee_address?: string
           consignee_name?: string
           consignee_phone?: string
+          consignment_number?: string | null
           courier: string
           created_at?: string
           created_by?: string | null
           doc_number: string
+          height_cm?: number | null
           history?: Json
           id?: string
+          idempotency_key?: string | null
           item_summary?: string
           last_error?: string | null
+          length_cm?: number | null
           pieces?: number
+          postal_code?: string | null
           remarks?: string | null
           sale_id?: string | null
+          shipping_charges?: number
+          source?: string
           status?: string
           tracking_number?: string | null
+          tracking_url?: string | null
           updated_at?: string
           weight_kg?: number
+          width_cm?: number | null
           workspace_id?: string
         }
         Update: {
           account_id?: string | null
+          additional_parcel?: boolean
           booked_at?: string | null
           city?: string
           city_code?: string | null
@@ -1629,21 +1790,30 @@ export type Database = {
           consignee_address?: string
           consignee_name?: string
           consignee_phone?: string
+          consignment_number?: string | null
           courier?: string
           created_at?: string
           created_by?: string | null
           doc_number?: string
+          height_cm?: number | null
           history?: Json
           id?: string
+          idempotency_key?: string | null
           item_summary?: string
           last_error?: string | null
+          length_cm?: number | null
           pieces?: number
+          postal_code?: string | null
           remarks?: string | null
           sale_id?: string | null
+          shipping_charges?: number
+          source?: string
           status?: string
           tracking_number?: string | null
+          tracking_url?: string | null
           updated_at?: string
           weight_kg?: number
+          width_cm?: number | null
           workspace_id?: string
         }
         Relationships: [
@@ -1652,6 +1822,13 @@ export type Database = {
             columns: ["account_id"]
             isOneToOne: false
             referencedRelation: "pos_courier_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_shipments_sale_fk"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "pos_sales"
             referencedColumns: ["id"]
           },
         ]

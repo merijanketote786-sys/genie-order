@@ -32,7 +32,11 @@ export const Route = createFileRoute("/api/public/confirmflow/$token")({
         try { body = JSON.parse(raw); } catch { return new Response("Invalid JSON", { status: 400 }); }
         const p = body?.data && typeof body.data === "object" ? { ...body, ...body.data } : body;
 
-        const { data: ev, error: evErr } = await a.from("pos_courier_events").insert({ workspace_id: acc.workspace_id, source: "confirmflow", payload: body }).select("id").single();
+        const eventId = String(p.event_id ?? p.eventId ?? p.webhook_id ?? "").trim().slice(0, 120);
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+        const dedupeKey = `${acc.id}:${eventId || [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+        const { data: ev, error: evErr } = await a.from("pos_courier_events").insert({ workspace_id: acc.workspace_id, source: "confirmflow", payload: body, dedupe_key: dedupeKey }).select("id").single();
+        if (evErr?.code === "23505") return Response.json({ ok: true, duplicate: true });
         if (evErr) return new Response("Storage error", { status: 500 });
 
         const ref = String(p.order_ref ?? p.order_id ?? p.orderRef ?? p.reference ?? p.invoice_no ?? p.order_number ?? "").trim();
@@ -57,6 +61,7 @@ export const Route = createFileRoute("/api/public/confirmflow/$token")({
           patch["history"] = core.pushHistory(cur.history, { status: String(patch["status"] ?? cur.status), note: [courierName, tracking].filter(Boolean).join(" ") || statusText, by: "confirmflow" });
           patch["updated_at"] = new Date().toISOString();
           await a.from("pos_shipments").update(patch).eq("id", s.id);
+          await core.logEvent(a, s, { status: String(patch["status"] ?? cur.status), note: [courierName, tracking].filter(Boolean).join(" ") || statusText, by: "confirmflow", kind: "webhook" });
         }
         await a.from("pos_courier_events").update({ shipment_id: s.id, result: notes.join(", ") || "stored" }).eq("id", ev.id);
         return Response.json({ ok: true, matched: true });
