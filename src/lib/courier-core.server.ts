@@ -13,6 +13,16 @@ export function pushHistory(history: unknown, entry: { status: string; note?: st
   return [...list, { ...entry, at: new Date().toISOString() }].slice(-60);
 }
 
+/** Appends an activity/tracking event. Never throws: history logging must not block the shipment action. */
+export async function logEvent(sb: Admin, s: { id: string; workspace_id: string }, e: { status: string; note?: string | null; by?: string; kind?: string; actorId?: string | null }) {
+  try {
+    await sb.from("pos_shipment_events").insert({
+      workspace_id: s.workspace_id, shipment_id: s.id, kind: e.kind ?? "status", status: e.status,
+      note: e.note ? String(e.note).slice(0, 300) : null, actor: e.by ?? null, actor_id: e.actorId ?? null,
+    });
+  } catch { /* ignore */ }
+}
+
 /** Books a shipment with its courier account. Safe to call again: already-booked rows are left alone. */
 export async function bookRow(sb: Admin, shipmentId: string, by = "system") {
   const { data: s } = await sb.from("pos_shipments").select("*").eq("id", shipmentId).maybeSingle();
@@ -32,10 +42,12 @@ export async function bookRow(sb: Admin, shipmentId: string, by = "system") {
       history: pushHistory(s.history, { status: "booked", note: `Tracking ${r.tracking}`, by }), updated_at: new Date().toISOString(),
     }).eq("id", s.id).select("*").single();
     if (error) throw new Error(error.message);
+    await logEvent(sb, s, { status: "booked", note: `Tracking ${r.tracking}`, by });
     return up;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await sb.from("pos_shipments").update({ status: "booking_failed", last_error: msg.slice(0, 500), history: pushHistory(s.history, { status: "booking_failed", note: msg.slice(0, 200), by }), updated_at: new Date().toISOString() }).eq("id", s.id);
+    await logEvent(sb, s, { status: "booking_failed", note: msg.slice(0, 200), by });
     throw new Error(msg);
   }
 }
@@ -48,6 +60,7 @@ export async function trackRow(sb: Admin, shipmentId: string) {
   const r = await trackShipment(acc.courier as CourierId, acc.credentials ?? {}, s.tracking_number);
   if (r.status !== s.status) {
     await sb.from("pos_shipments").update({ status: r.status, history: pushHistory(s.history, { status: r.status, note: r.detail, by: acc.courier }), updated_at: new Date().toISOString() }).eq("id", s.id);
+    await logEvent(sb, s, { status: r.status, note: r.detail, by: acc.courier, kind: "tracking" });
   }
   return { status: r.status, detail: r.detail };
 }
@@ -57,12 +70,14 @@ export async function applyConfirmation(sb: Admin, s: any, decision: "confirmed"
   if (s.confirmation === decision) return s;
   if (s.tracking_number && decision === "cancelled") {
     await sb.from("pos_shipments").update({ history: pushHistory(s.history, { status: "cancel_requested", note: "Customer asked to cancel after booking", by }) }).eq("id", s.id);
+    await logEvent(sb, s, { status: "cancel_requested", note: "Customer asked to cancel after booking", by });
     return s;
   }
   await sb.from("pos_shipments").update({
     confirmation: decision, status: decision === "cancelled" ? "cancelled" : "confirmed",
     history: pushHistory(s.history, { status: decision, by }), updated_at: new Date().toISOString(),
   }).eq("id", s.id);
+  await logEvent(sb, s, { status: decision, by });
   if (decision === "confirmed" && s.account_id) {
     const { data: acc } = await sb.from("pos_courier_accounts").select("courier, settings").eq("id", s.account_id).maybeSingle();
     if (acc && acc.courier !== "manual" && acc.courier !== "confirmflow" && acc.settings?.autoBookOnConfirm) {
