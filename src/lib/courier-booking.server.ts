@@ -17,7 +17,7 @@ export interface ShipmentInput {
   remarks?: string | null;
 }
 
-export interface BookResult { tracking: string; raw: unknown }
+export interface BookResult { tracking: string; courierStatus?: string; raw: unknown }
 export interface TrackResult { status: string; detail: string; note?: string; raw: unknown }
 
 type Creds = Record<string, string | undefined>;
@@ -82,7 +82,7 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
     }, c);
     const tn = r?.dist?.trackingNumber;
     if (!tn) throw new Error(r?.statusMessage || "PostEx did not return a tracking number");
-    return { tracking: String(tn), raw: r };
+    return { tracking: String(tn), courierStatus: String(r?.dist?.orderStatus ?? "Unbooked"), raw: r };
   }
   if (courier === "trax") {
     need(c, "apiKey", "pickupAddressId");
