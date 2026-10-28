@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { RefreshCw, Settings2, Send, Search, Copy, MessageCircle, Plus, Download, Columns3, ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { RefreshCw, Settings2, Send, Search, Copy, MessageCircle, Plus, Download, Columns3, ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight, ArrowLeft, XCircle, Truck } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CourierBookingDialog } from "@/components/courier-booking-dialog";
 import { CourierSettings } from "@/components/courier-settings";
@@ -18,9 +18,25 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { usePosAccess } from "@/components/pos-access";
 import {
   bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
-  trackShipmentNow, updateShipment,
+  trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup,
 } from "@/lib/courier.functions";
 import { COURIER_NAMES, STATUS_LABEL, confirmMessage } from "@/lib/courier-ui";
+
+/** The courier's own status wording (as on its portal) when we have it, otherwise our status name. */
+function statusText(r: { status: string; courier_status?: string | null }) {
+  return r.courier_status || STATUS_LABEL[r.status] || r.status;
+}
+
+function openPdf(base64: string, name: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.target = "_blank"; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export const Route = createFileRoute("/_authenticated/shipments")({
   head: () => ({ meta: [
@@ -77,6 +93,7 @@ function ShipmentsPage() {
   const list = useServerFn(listShipments);
   const refreshAll = useServerFn(refreshAllTracking);
   const update = useServerFn(updateShipment);
+  const pickup = useServerFn(requestCourierPickup);
   const accList = useServerFn(listCourierAccounts);
   const accQ = useQuery({ queryKey: ["courier-accounts"], queryFn: () => accList() });
 
@@ -159,7 +176,7 @@ function ShipmentsPage() {
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/50 bg-primary/10 p-2 text-sm">
             <b>{selected.size} selected</b>
             <Button size="sm" variant="outline" onClick={exportSelected}><Download className="size-4" /> Export selected</Button>
-            <span className="text-xs text-muted-foreground">Bulk book, tracking, labels and cancel arrive in the next phase.</span>
+            <Button size="sm" variant="outline" onClick={() => void run(pickup({ data: { ids: [...selected] } }).then((r) => openPdf(r.pdf, `postex-load-sheet-${new Date().toISOString().slice(0, 10)}.pdf`)), "Pickup requested — PostEx load sheet downloaded")}><Truck className="size-4" /> Request PostEx pickup</Button>
             <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>Clear selection</Button>
           </div>
         ) : null}
@@ -190,7 +207,7 @@ function ShipmentsPage() {
                       {show("customer") ? <td className="p-2"><div>{r.consignee_name}</div><div className="text-xs text-muted-foreground">{r.consignee_phone}</div></td> : null}
                       {show("city") ? <td className="p-2">{r.city}</td> : null}
                       {show("courier") ? <td className="whitespace-nowrap p-2">{COURIER_NAMES[r.courier] ?? r.courier}</td> : null}
-                      {show("status") ? <td className="p-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${statusTone(r.status)}`}>{STATUS_LABEL[r.status] ?? r.status}</span>{r.last_error ? <div className="mt-0.5 max-w-48 truncate text-xs text-destructive" title={r.last_error}>{r.last_error}</div> : null}</td> : null}
+                      {show("status") ? <td className="p-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${statusTone(r.status)}`}>{statusText(r)}</span>{r.last_error ? <div className="mt-0.5 max-w-48 truncate text-xs text-destructive" title={r.last_error}>{r.last_error}</div> : null}</td> : null}
                       {show("tracking") ? <td className="p-2 font-mono text-xs">{r.tracking_number ?? "—"}{r.consignment_number && r.consignment_number !== r.tracking_number ? <div>{r.consignment_number}</div> : null}</td> : null}
                       {show("cod") ? <td className="whitespace-nowrap p-2 text-right font-semibold">{rs(Number(r.cod_amount))}</td> : null}
                       {show("payment") ? <td className="p-2 text-xs capitalize">{r.sale?.payment_status ?? "—"}</td> : null}
@@ -207,7 +224,7 @@ function ShipmentsPage() {
                   <div className="flex items-center gap-2">
                     <input type="checkbox" aria-label={`Select ${r.doc_number}`} checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleOne(r.id)} />
                     <b>{r.doc_number}</b>
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusTone(r.status)}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusTone(r.status)}`}>{statusText(r)}</span>
                     <span className="ml-auto text-sm font-semibold">{rs(Number(r.cod_amount))}</span>
                   </div>
                   <div className="mt-1 text-sm text-muted-foreground">{r.consignee_name} · {r.consignee_phone} · {r.city}</div>
@@ -251,6 +268,8 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
   const book = useServerFn(bookShipmentNow);
   const track = useServerFn(trackShipmentNow);
   const update = useServerFn(updateShipment);
+  const cancel = useServerFn(cancelShipmentNow);
+  const pickup = useServerFn(requestCourierPickup);
   const q = useQuery({ queryKey: ["shipment-detail", id], queryFn: () => get({ data: { id } }) });
   const r = q.data?.shipment;
   const events = q.data?.events ?? [];
@@ -261,7 +280,10 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="ship-drawer">
-        <DialogHeader><DialogTitle>{r ? r.doc_number : "Shipment"}</DialogTitle><DialogDescription>{r ? `${COURIER_NAMES[r.courier] ?? r.courier} · ${STATUS_LABEL[r.status] ?? r.status}` : "Loading…"}</DialogDescription></DialogHeader>
+        <div className="ship-drawer-head">
+          <Button size="sm" variant="outline" onClick={onClose} aria-label="Back to shipments"><ArrowLeft className="size-4" /> Back</Button>
+          <DialogHeader className="min-w-0 flex-1 text-left"><DialogTitle className="truncate">{r ? r.doc_number : "Shipment"}</DialogTitle><DialogDescription>{r ? `${COURIER_NAMES[r.courier] ?? r.courier} · ${statusText(r)}` : "Loading…"}</DialogDescription></DialogHeader>
+        </div>
         {!r ? <p className="text-sm text-muted-foreground">{q.isError ? "Could not load this shipment." : "Loading…"}</p> : (
           <div className="space-y-4 text-sm">
             <div className="rounded-lg border border-border p-3">
@@ -272,6 +294,8 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
               <DRow k="Parcel" v={`${r.pieces} pc · ${r.weight_kg} kg${r.length_cm ? ` · ${r.length_cm}×${r.width_cm}×${r.height_cm} cm` : ""}`} />
               <DRow k="Items" v={r.item_summary || "—"} />
               <DRow k="Tracking" v={r.tracking_number ?? "Not booked"} />
+              {r.courier_status ? <DRow k={`${COURIER_NAMES[r.courier] ?? "Courier"} status`} v={r.courier_status} /> : null}
+              {r.pickup_requested_at ? <DRow k="Pickup requested" v={new Date(r.pickup_requested_at).toLocaleString("en-GB")} /> : null}
               {r.consignment_number ? <DRow k="Consignment" v={r.consignment_number} /> : null}
               {r.tracking_url ? <DRow k="Tracking link" v={r.tracking_url} /> : null}
               <DRow k="Source" v={r.sale ? `Invoice ${r.sale.doc_number} · ${r.sale.payment_status} · balance ${rs(Number(r.sale.balance))}` : "Manual order"} />
@@ -287,6 +311,15 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
               {canBook ? <Button size="sm" onClick={() => void act(book({ data: { id: r.id } }), "Booked")}><Send className="size-4" /> Book now</Button> : null}
               {!r.tracking_number && r.confirmation !== "cancelled" ? <Button size="sm" variant="outline" onClick={() => onTracking(r.id)}>Enter tracking no.</Button> : null}
               {r.tracking_number && ["postex", "trax", "leopards"].includes(r.courier) ? <Button size="sm" variant="outline" onClick={() => void act(track({ data: { id: r.id } }), "Status updated")}><RefreshCw className="size-4" /> Track</Button> : null}
+              {r.tracking_number && r.courier === "postex" && r.status !== "cancelled" && (!r.pickup_requested_at || /un-?booked/i.test(r.courier_status ?? "")) ? (
+                <Button size="sm" variant="outline" onClick={() => void act(pickup({ data: { ids: [r.id] } }).then((x) => openPdf(x.pdf, `postex-load-sheet-${r.tracking_number}.pdf`)), "Pickup requested — load sheet downloaded")}><Truck className="size-4" /> Request pickup</Button>
+              ) : null}
+              {!["cancelled", "delivered", "returned"].includes(r.status) && r.confirmation !== "pending" ? (
+                <Button size="sm" variant="outline" className="text-destructive" onClick={() => {
+                  const msg = r.tracking_number && r.courier === "postex" ? `Cancel ${r.doc_number} at PostEx? PostEx allows this only before pickup.` : r.tracking_number ? `Mark ${r.doc_number} cancelled? Also cancel it on the courier's portal.` : `Cancel ${r.doc_number}?`;
+                  if (window.confirm(msg)) void act(cancel({ data: { id: r.id } }), "Shipment cancelled");
+                }}><XCircle className="size-4" /> Cancel shipment</Button>
+              ) : null}
               {r.tracking_number ? (
                 <select className="h-8 rounded-md border border-input bg-background px-2 text-xs" value="" onChange={(e) => e.target.value && void act(update({ data: { id: r.id, action: "set_status", status: e.target.value as any } }), "Status updated")}>
                   <option value="">Set status…</option>
