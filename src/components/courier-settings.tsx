@@ -153,11 +153,12 @@ function CustomEditor({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) 
     const r = importOpenApi(text);
     if (r.error || !r.spec) return toast.error(r.error ?? "Could not import");
     setSpec(r.spec);
-    setC({
+    const config: CustomCourierConfig = {
+      ...c,
       baseUrls: { ...c.baseUrls, [c.environment]: c.baseUrls[c.environment] || r.spec.servers[0] || "" },
       auth: r.spec.auth ? { ...c.auth, type: r.spec.auth.type, headerName: r.spec.auth.headerName ?? c.auth.headerName } : c.auth,
-    });
-    if (!draft.label || draft.label === COURIER_NAMES["custom"]) setDraft({ ...draft, label: r.spec.title, config: { ...c } });
+    };
+    setDraft({ ...draft, config, label: !draft.label || draft.label === COURIER_NAMES["custom"] ? r.spec.title : draft.label });
     toast.success(`Imported ${r.spec.operations.length} operations — pick them for each action below`);
     setShowImport(false);
   }
