@@ -26,6 +26,7 @@ async function setup() {
   await db.exec(readFileSync(new URL("../../drizzle/migrations/0083_pos_courier_booking.sql", import.meta.url), "utf8"));
   await db.exec(readFileSync(new URL("../../drizzle/migrations/0084_pos_shipments_phase_b.sql", import.meta.url), "utf8"));
   await db.exec(readFileSync(new URL("../../drizzle/migrations/0085_pos_courier_secrets.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../../drizzle/migrations/0086_pos_courier_least_privilege_and_plaintext_guard.sql", import.meta.url), "utf8"));
   await db.exec(`INSERT INTO public.pos_courier_accounts(id, workspace_id, courier, label) VALUES ('${accA}','${wsA}','manual','A'), ('${accB}','${wsB}','manual','B');`);
   return db;
 }
