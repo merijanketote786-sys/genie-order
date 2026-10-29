@@ -11,6 +11,7 @@ import {
   deleteAppUser,
   adoptAppUser,
   approveSignup,
+  confirmUserEmail,
   detachAppUser,
   exportRecordsCsv,
   getAdminStats,
@@ -243,6 +244,19 @@ function UsersSection() {
     },
     onError: () => toast.error("Could not approve signup."),
   });
+
+  const confirmEmail = useMutation({
+    mutationFn: (userId: string) => confirmUserEmail({ data: { userId } }),
+    onSuccess: (res) => {
+      if (res.ok) {
+        toast.success(res.message);
+        void qc.invalidateQueries({ queryKey: ["admin-users"] });
+      } else toast.error(res.message);
+    },
+    onError: () => toast.error("Could not confirm email."),
+  });
+
+  const unconfirmedCount = users.data?.ok ? users.data.users.filter((u) => !u.confirmed).length : 0;
 
   const detach = useMutation({
     mutationFn: (userId: string) => detachAppUser({ data: { userId } }),

@@ -221,6 +221,24 @@ export const approveSignup = createServerFn({ method: "POST" })
     return { ok: true as const, message: "Signup approved" };
   });
 
+/** Admin manually confirms a user's email so they can sign in without the confirmation link. */
+export const confirmUserEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
+  .handler(async ({ data, context }) => {
+    if (!(await isAdminUser(context.supabase, context.userId))) {
+      return { ok: false as const, message: "Only an admin can confirm signups." };
+    }
+    const owner = await isPlatformOwner(context.supabase);
+    if (!owner && !(await canManageUser(context.supabase, context.userId, data.userId))) {
+      return { ok: false as const, message: "User not found in your workspace." };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(data.userId, { email_confirm: true });
+    if (error) return { ok: false as const, message: error.message };
+    return { ok: true as const, message: "Email confirmed — the user can sign in now." };
+  });
+
 /** Platform owner moves a self-signed-up user (their own workspace) into the owner's workspace as staff. */
 export const adoptAppUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
