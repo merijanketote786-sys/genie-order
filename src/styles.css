@@ -113,6 +113,8 @@
   --gradient-surface: linear-gradient(180deg, var(--card), var(--surface-2));
   --shadow-elegant: 0 1px 2px rgb(36 59 83 / 0.06), 0 8px 24px -16px rgb(36 59 83 / 0.25);
   --shadow-glow: 0 0 0 1px rgb(217 164 65 / 0.25), 0 6px 16px -10px rgb(217 164 65 / 0.5);
+  --scrim: rgb(36 59 83 / 0.6);
+  --scrim-soft: rgb(244 247 250 / 0.75);
   --input-height: 2.25rem;
   --table-row-height: 2.5rem;
   --sidebar-width: 15rem;
@@ -163,6 +165,8 @@
   --sidebar-ring: #E3B455;
   --gradient-brand: linear-gradient(180deg, #EBC06A, #D9A441);
   --shadow-elegant: 0 10px 28px -18px rgb(0 0 0 / 0.8);
+  --scrim: rgb(5 10 16 / 0.7);
+  --scrim-soft: rgb(17 28 40 / 0.75);
 }
 
 @layer base {
@@ -348,13 +352,15 @@
 }
 .app-dialog {
   max-width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  max-height: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
   max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
   overscroll-behavior: contain;
 }
 /* Side drawer variant of the shared dialog (Shipments detail). */
 .app-dialog.ship-drawer {
   left: auto; right: 0; top: 0; transform: none; translate: none; --tw-translate-x: 0; --tw-translate-y: 0;
-  width: min(30rem, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh !important;
+  width: min(30rem, 100vw); max-width: 100vw; height: 100vh; max-height: 100vh !important;
+  height: 100dvh; max-height: 100dvh !important;
   border-radius: 0; align-content: start;
   padding-top: 0; padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
 }
@@ -471,3 +477,25 @@
 .showcase-bar { animation: showcase-bar 5500ms linear both; }
 @keyframes showcase-bar { from { width: 0 } to { width: 100% } }
 @media (prefers-reduced-motion: reduce) { .showcase-img { transition: opacity 300ms; transform: none !important; } .showcase-bar { animation: none; width: 100%; } }
+
+/* Older Android browsers (e.g. Chrome/WebView below 111 on Sony Xperia and similar phones) lack
+   `translate`, `dvh` and `color-mix`. Without these fallbacks popups open off-centre, overflow the
+   screen and sit on a fully opaque backdrop. Modern browsers skip every block below. */
+@supports not (translate: 0) {
+  [class*="translate-x-"], [class*="translate-y-"] {
+    transform: translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0));
+  }
+}
+@supports not (height: 1dvh) {
+  .min-h-dvh { min-height: 100vh; }
+  .h-\[100dvh\] { height: 100vh; }
+  .h-\[44dvh\] { height: 44vh; }
+  .max-h-\[70dvh\] { max-height: 70vh; }
+  .max-h-\[88dvh\] { max-height: 85vh; }
+  .max-h-\[90dvh\] { max-height: 87vh; }
+  .max-h-\[92dvh\] { max-height: 89vh; }
+}
+@supports not (color: color-mix(in lab, red, red)) {
+  .fixed.inset-0[class*="bg-foreground/"], .fixed.inset-0[class*="bg-black/"] { background-color: var(--scrim); }
+  .fixed.inset-0[class*="bg-background/"] { background-color: var(--scrim-soft); }
+}
