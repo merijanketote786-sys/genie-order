@@ -241,7 +241,13 @@ function AuthPage() {
         toast.success("Reset link sent");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      const code = (err as { code?: string } | null)?.code;
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      if (code === "email_not_confirmed" || /email not confirmed/i.test(msg)) {
+        toast.error("Your email is not confirmed yet. Open the confirmation link sent to your email (check Spam too), or ask the admin to confirm your account.");
+      } else {
+        toast.error(msg);
+      }
     } finally {
       busyRef.current = false;
       setBusy(false);

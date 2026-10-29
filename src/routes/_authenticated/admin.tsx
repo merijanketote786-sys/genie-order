@@ -52,6 +52,7 @@ import {
   KeyRound,
   Loader2,
   Mail,
+  MailCheck,
   Search,
   ShieldCheck,
   ShieldOff,
@@ -289,6 +290,12 @@ function UsersSection() {
         </Button>
       </div>
 
+      {unconfirmedCount > 0 && (
+        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-semibold text-foreground">
+          {unconfirmedCount} new signup{unconfirmedCount > 1 ? "s" : ""} waiting for email confirmation. Use “Confirm email” to let them sign in.
+        </div>
+      )}
+
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -327,6 +334,7 @@ function UsersSection() {
                       <p className="font-semibold text-foreground">{u.fullName || "—"}</p>
                       <p className="text-xs text-muted-foreground">{u.email}</p>
                       {u.pending && <p className="text-[11px] font-bold text-destructive">Signup pending approval</p>}
+                      {!u.confirmed && <p className="text-[11px] font-bold text-destructive">Email not confirmed — cannot sign in yet</p>}
                       {u.separate && <p className="text-[11px] font-semibold text-muted-foreground">Own separate account</p>}
                     </td>
                     <td className="px-4 py-3">
@@ -344,6 +352,18 @@ function UsersSection() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap justify-end gap-2">
+                        {!u.confirmed && (
+                          <Button
+                            size="sm"
+                            disabled={confirmEmail.isPending}
+                            onClick={() => {
+                              if (window.confirm(`Confirm ${u.email} without the email link? They will be able to sign in right away.`)) confirmEmail.mutate(u.id);
+                            }}
+                            className="h-9 gap-1.5 text-xs"
+                          >
+                            <MailCheck className="size-3.5" /> Confirm email
+                          </Button>
+                        )}
                         {u.pending && isOwner && (
                           <Button
                             size="sm"
