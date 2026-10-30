@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Remove every visible Workspace element (admin panel Records tab, Workspace access buttons/tick box, old order defaults, page titles, help answers, login text); old /labels opens POS Labels.
+- [x] Speed: faster access check, delayed background offline downloads, no per-page sign-in calls, lazy menu popups, lighter login pictures, faster accounting reads.
+
 - [x] Test POS billing on mobile/desktop: labeled mobile entry fields, larger clear/edit/close targets, keyboard-accessible pencil and bill tabs, persistent visible New bill button, narrow-phone action layout; authenticated browser checks and 19 calculation tests passed (no saved transaction created).
 
 - [x] Mobile login header: subscription plan pills + Plans button visible on phones (plans must exist to show; list currently empty).

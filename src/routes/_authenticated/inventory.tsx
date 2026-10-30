@@ -19,9 +19,9 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/_authenticated/inventory")({
   head: () => ({
     meta: [
-      { title: "Inventory — HB Chemicals Pakistan Workspace" },
+      { title: "Inventory — HB POS" },
       { name: "description", content: "Stock, low-stock alerts, stock valuation, adjustments, stock ledger and product details." },
-      { property: "og:title", content: "Inventory — HB Chemicals Pakistan Workspace" },
+      { property: "og:title", content: "Inventory — HB POS" },
       { property: "og:description", content: "Stock and product management." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

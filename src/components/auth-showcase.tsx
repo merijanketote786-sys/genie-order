@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import billing from "@/assets/slide-billing.jpg";
-import stock from "@/assets/slide-stock.jpg";
-import reports from "@/assets/slide-reports.jpg";
-import mobile from "@/assets/slide-mobile.jpg";
+import billing from "@/assets/slide-billing.webp";
+import stock from "@/assets/slide-stock.webp";
+import reports from "@/assets/slide-reports.webp";
+import mobile from "@/assets/slide-mobile.webp";
 
 const SLIDES = [
   { img: billing, tag: "Billing", title: "Fast counter billing", text: "Multiple invoice tabs, barcode scanning, split payments and instant thermal or A4 printing." },
@@ -13,13 +13,21 @@ const SLIDES = [
 
 export function AuthShowcase({ compact = false }: { compact?: boolean }) {
   const [i, setI] = useState(0);
+  // Only download a slide picture when it is about to be shown, so the login page opens faster.
+  const [seen, setSeen] = useState<number[]>([0, 1]);
+  useEffect(() => {
+    setSeen((prev) => {
+      const next = (i + 1) % SLIDES.length;
+      return prev.includes(i) && prev.includes(next) ? prev : Array.from(new Set([...prev, i, next]));
+    });
+  }, [i]);
   useEffect(() => {
     const t = setInterval(() => setI((v) => (v + 1) % SLIDES.length), 5500);
     return () => clearInterval(t);
   }, []);
   return (
     <div className="absolute inset-0 overflow-hidden bg-sidebar">
-      {SLIDES.map((s, k) => (
+      {SLIDES.map((s, k) => !seen.includes(k) ? null : (
         <img
           key={s.tag}
           src={s.img}
@@ -27,6 +35,8 @@ export function AuthShowcase({ compact = false }: { compact?: boolean }) {
           width={1280}
           height={1600}
           loading={k === 0 ? "eager" : "lazy"}
+          decoding="async"
+          fetchPriority={k === 0 ? "high" : "low"}
           className={`showcase-img absolute inset-0 size-full object-cover ${k === i ? "is-active" : ""}`}
         />
       ))}

@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { APP_SECTIONS } from "@/lib/settings";
 import {
   getWorkspaceSettings,
   listMemberSections,
@@ -122,20 +121,12 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
     saveSections.mutate({ userId, allowedSections: [...sectionsFor(userId), ...nextM] });
   };
 
-  const toggleSection = (userId: string, key: string) => {
-    const current = sectionsFor(userId);
-    const all = APP_SECTIONS.map((s) => s.key as string);
-    const base = current.length ? current : all;
-    const next = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
-    saveSections.mutate({ userId, allowedSections: [...(next.length === all.length ? [] : next), ...markersFor(userId)] });
-  };
-
   return (
     <section className="space-y-4">
       <div className={usersOnly ? "hidden" : "glass-panel space-y-4 rounded-2xl p-4"}>
         <div className="flex items-center gap-2">
           <Building2 className="size-4 text-primary" />
-          <h3 className="font-display text-sm font-bold">Business and workspace defaults</h3>
+          <h3 className="font-display text-sm font-bold">Business details</h3>
         </div>
 
         {ws.isLoading ? (
@@ -172,49 +163,12 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
                 placeholder="Rs"
               />
             </Field>
-            <Field label="Invoice prefix">
-              <Input
-                value={form.invoicePrefix}
-                onChange={(e) => setForm((f) => ({ ...f, invoicePrefix: e.target.value }))}
-                placeholder="INV-"
-              />
-            </Field>
-            <Field label="Order number starts from">
-              <Input
-                inputMode="numeric"
-                value={form.orderNumberStart}
-                onChange={(e) => setForm((f) => ({ ...f, orderNumberStart: e.target.value }))}
-                placeholder="370"
-              />
-            </Field>
-            <Field label="Default delivery charges">
-              <Input
-                value={form.defaultDelivery}
-                onChange={(e) => setForm((f) => ({ ...f, defaultDelivery: e.target.value }))}
-                placeholder="250"
-              />
-            </Field>
-            <Field label="Default payment">
-              <div className="grid grid-cols-2 gap-2">
-                {(["COD", "CC"] as const).map((m) => (
-                  <Button
-                    key={m}
-                    type="button"
-                    variant={form.defaultPaymentMethod === m ? "default" : "outline"}
-                    onClick={() => setForm((f) => ({ ...f, defaultPaymentMethod: m }))}
-                    className="h-10"
-                  >
-                    {m}
-                  </Button>
-                ))}
-              </div>
-            </Field>
           </div>
         )}
 
         <Button onClick={() => save.mutate()} disabled={save.isPending} className="w-full gap-2 sm:w-auto">
           {save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-          Save workspace settings
+          Save business details
         </Button>
       </div>
 
@@ -231,7 +185,7 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
           ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
-          Add as many users as you need. Turn sections on or off for each user, and choose their POS
+          Add as many users as you need. Turn POS access on or off for each user, and choose their POS
           role to control what they can do inside POS.
         </p>
 
@@ -242,7 +196,6 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
         ) : (
           <div className="space-y-3">
             {(users.data?.users ?? []).map((u) => {
-              const allowed = sectionsFor(u.id);
               const posRole = posRoleOf(u.id);
               return (
                 <div key={u.id} className="rounded-xl border border-border bg-card p-3">
@@ -279,37 +232,17 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
                   {posRole !== "admin" ? (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-background/50 p-2">
                       <span className="text-[11px] font-bold uppercase text-muted-foreground">Access</span>
-                      {([["!pos", "POS"], ["!ws", "Workspace"]] as const).map(([mk, label]) => {
-                        const on = !markersFor(u.id).includes(mk);
+                      {(() => {
+                        const on = !markersFor(u.id).includes("!pos");
                         return (
-                          <Button key={mk} type="button" size="sm" variant={on ? "default" : "outline"} className="h-8 px-3 text-[11px]"
-                            disabled={saveSections.isPending} onClick={() => toggleSide(u.id, mk)} aria-pressed={on}>
-                            {on ? "✓ " : ""}{label}
+                          <Button type="button" size="sm" variant={on ? "default" : "outline"} className="h-8 px-3 text-[11px]"
+                            disabled={saveSections.isPending} onClick={() => toggleSide(u.id, "!pos")} aria-pressed={on}>
+                            {on ? "✓ POS access on" : "POS access off"}
                           </Button>
                         );
-                      })}
-                      <span className="text-[11px] text-muted-foreground">
-                        {markersFor(u.id).length === 0 ? "Both" : markersFor(u.id).length === 2 ? "No access" : markersFor(u.id).includes("!pos") ? "Workspace only" : "POS only"}
-                      </span>
+                      })()}
                     </div>
                   ) : null}
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {APP_SECTIONS.map((s) => {
-                      const on = allowed.length === 0 || allowed.includes(s.key);
-                      return (
-                        <Button
-                          key={s.key}
-                          type="button"
-                          size="sm"
-                          variant={on ? "default" : "outline"}
-                          className="h-8 px-2.5 text-[11px]"
-                          onClick={() => toggleSection(u.id, s.key)}
-                        >
-                          {s.label}
-                        </Button>
-                      );
-                    })}
-                  </div>
                   {posRole && posRole !== "admin" ? (
                     <details className="mt-3 rounded-lg border border-border bg-background/50 p-2">
                       <summary className="cursor-pointer text-xs font-semibold">POS features ({posPermsOf(u.id).length} on)</summary>

@@ -18,9 +18,9 @@ import { askReason } from "@/lib/ask-reason";
 export const Route = createFileRoute("/_authenticated/daybook")({
   head: () => ({
     meta: [
-      { title: "Cash Day Book — HB Chemicals Pakistan Workspace" },
+      { title: "Cash Day Book — HB POS" },
       { name: "description", content: "Opening cash, cash in/out throughout the day, manual entries and expected closing cash." },
-      { property: "og:title", content: "Cash Day Book — HB Chemicals Pakistan Workspace" },
+      { property: "og:title", content: "Cash Day Book — HB POS" },
       { property: "og:description", content: "Daily cash accounting with manual entries." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

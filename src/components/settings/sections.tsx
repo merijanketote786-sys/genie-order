@@ -508,7 +508,7 @@ export function BackupSection() {
         <Button variant={mode === "replace" ? "destructive" : "default"} disabled={!can("settings") || !restoreFile || busy === "restore" || (mode === "replace" && confirmText !== "REPLACE")} onClick={restore}>
           {busy === "restore" ? "Restoring…" : "Restore backup"}
         </Button>
-        <p className="text-xs text-muted-foreground">Tip: take a fresh backup before restoring. Workspace data is never touched.</p>
+        <p className="text-xs text-muted-foreground">Tip: take a fresh backup before restoring.</p>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {EXPORT_ITEMS.map(([k, l]) => (
@@ -589,7 +589,7 @@ export function AdvancedStatus() {
         <li>Printing: {bridge ? "Desktop bridge active — silent print available" : "Browser print window (silent print only in desktop app)"}</li>
         <li>Transaction safety: every bill/payment happens in one database transaction, duplicate-submit protection on</li>
         <li>Numbering: automatic, sequence on the server — duplicate numbers not possible; reset not allowed (to protect the books)</li>
-        <li>Cache: settings cached for 1 minute — "Refresh workspace" reloads instantly</li>
+        <li>Cache: settings cached for 1 minute — the Refresh button reloads instantly</li>
         <li>Session timeout / single sign-in: not controlled from this app (a login-system setting) — so no switch is given here</li>
         <li>API keys / secrets: never shown in the browser</li>
       </ul>

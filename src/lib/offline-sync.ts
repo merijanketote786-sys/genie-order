@@ -187,19 +187,42 @@ export function offlineFilter<T extends Record<string, unknown>>(rows: T[] | und
 }
 
 let lastWarm = 0;
-/** While online, download full lists so search keeps working without internet. */
-export async function warmOfflineData(queryClient: QueryClient) {
-  if (!isOnline() || Date.now() - lastWarm < 5 * 60_000) return;
+let warmTimer: ReturnType<typeof setTimeout> | null = null;
+const WARM_KEY = "hbpos-offline-warm-at";
+const WARM_EVERY_MS = 10 * 60_000;
+const readWarm = () => { try { return Number(localStorage.getItem(WARM_KEY)) || 0; } catch { return 0; } };
+
+/**
+ * While online, download full lists so search keeps working without internet.
+ * Runs only after the page has finished opening (idle time) so it never slows page loads,
+ * and at most every 10 minutes per device, even across reloads.
+ */
+export function warmOfflineData(queryClient: QueryClient) {
+  if (warmTimer || !isOnline()) return;
+  if (Date.now() - Math.max(lastWarm, readWarm()) < WARM_EVERY_MS) return;
+  warmTimer = setTimeout(() => {
+    const run = () => { warmTimer = null; void doWarmOfflineData(queryClient); };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) ric(run, { timeout: 10_000 }); else run();
+  }, 8_000);
+}
+
+async function doWarmOfflineData(queryClient: QueryClient) {
+  if (!isOnline() || Date.now() - Math.max(lastWarm, readWarm()) < WARM_EVERY_MS) return;
   lastWarm = Date.now();
+  try { localStorage.setItem(WARM_KEY, String(lastWarm)); } catch { /* storage unavailable */ }
   const [{ listCustomers }, { getProducts }, biz] = await Promise.all([
     import("@/lib/records.functions"), import("@/lib/products.functions"), import("@/lib/business.functions"),
   ]);
   const opt = { staleTime: 5 * 60_000 };
+  // Two small batches instead of six parallel downloads, so the user's own screen requests stay fast.
   await Promise.allSettled([
-    queryClient.prefetchQuery({ queryKey: ["pos-customers", ""], queryFn: () => listCustomers({ data: { posOnly: true } }), ...opt }),
-    queryClient.prefetchQuery({ queryKey: ["customer-picker", ""], queryFn: () => listCustomers({ data: {} }), ...opt }),
-    queryClient.prefetchQuery({ queryKey: ["suppliers"], queryFn: () => biz.listSuppliers(), ...opt }),
     queryClient.prefetchQuery({ queryKey: ["pos-products"], queryFn: () => getProducts({ data: { scope: "pos" } }), ...opt }),
+    queryClient.prefetchQuery({ queryKey: ["pos-customers", ""], queryFn: () => listCustomers({ data: { posOnly: true } }), ...opt }),
+    queryClient.prefetchQuery({ queryKey: ["suppliers"], queryFn: () => biz.listSuppliers(), ...opt }),
+  ]);
+  await Promise.allSettled([
+    queryClient.prefetchQuery({ queryKey: ["customer-picker", ""], queryFn: () => listCustomers({ data: {} }), ...opt }),
     import("@/lib/inventory.functions").then((m) => queryClient.prefetchQuery({ queryKey: ["inventory"], queryFn: () => m.listInventory(), ...opt })),
     queryClient.prefetchQuery({ queryKey: ["products-lite"], queryFn: () => biz.listProductsLite(), ...opt }),
   ]);
@@ -207,7 +230,7 @@ export async function warmOfflineData(queryClient: QueryClient) {
   try {
     if ("caches" in window && navigator.serviceWorker?.controller) {
       const c = await caches.open("hbpos-pages");
-      await Promise.allSettled(["/pos", "/pos-dashboard", "/purchases", "/returns", "/labels", "/auth", "/"].map((u) => c.add(u)));
+      await Promise.allSettled(["/pos", "/pos-dashboard", "/purchases", "/returns", "/pos-labels", "/auth", "/"].map((u) => c.add(u)));
     }
   } catch { /* ignore */ }
 }

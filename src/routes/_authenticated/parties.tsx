@@ -6,9 +6,9 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/_authenticated/parties")({
   head: () => ({
     meta: [
-       { title: "Parties — HB Chemicals Pakistan Workspace" },
+       { title: "Parties — HB POS" },
        { name: "description", content: "Parties, balances, ledger, payments and statements." },
-       { property: "og:title", content: "Parties — HB Chemicals Pakistan Workspace" },
+       { property: "og:title", content: "Parties — HB POS" },
        { property: "og:description", content: "Parties with balances, ledger and payments." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

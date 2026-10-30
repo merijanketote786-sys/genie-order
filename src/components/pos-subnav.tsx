@@ -141,8 +141,9 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   useEffect(() => {
     try { const s = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]"); if (Array.isArray(s)) setOrder(s); } catch { /* ignore */ }
     // Account-level order (saved on the signed-in user) wins over the local copy.
-    void supabase.auth.getUser().then(({ data }) => {
-      const s = (data.user?.user_metadata as { pos_sidebar_order?: unknown } | undefined)?.pos_sidebar_order;
+    // Session copy is local (no network call on every page open).
+    void supabase.auth.getSession().then(({ data }) => {
+      const s = (data.session?.user?.user_metadata as { pos_sidebar_order?: unknown } | undefined)?.pos_sidebar_order;
       if (Array.isArray(s)) { setOrder(s as string[]); try { localStorage.setItem(ORDER_KEY, JSON.stringify(s)); } catch { /* ignore */ } }
     });
   }, []);
@@ -248,8 +249,8 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
             ))}
           </div>
         ) : null}
-        <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} />
-        <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} />
+        {itemsOpen ? <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} /> : null}
+        {attOpen ? <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} /> : null}
       </nav>
     </div>
   );

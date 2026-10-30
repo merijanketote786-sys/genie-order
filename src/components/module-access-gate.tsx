@@ -38,10 +38,14 @@ export function ModuleAccessGate({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   // Once access data is known, a failed background refetch (weak Wi-Fi) must not wipe the screen.
-  const ready = accessGateReady(!!access.data, offline, access.isFetchedAfterMount);
+  const [mountedAt] = useState(() => Date.now());
+  const ready = accessGateReady(!!access.data, offline, access.isFetchedAfterMount, access.dataUpdatedAt ? mountedAt - access.dataUpdatedAt : Infinity);
   const destination = ready && access.data ? moduleRedirect(pathname, access.data) : null;
   const module = routeModule(pathname);
   const blocked = ready && access.data && (module === "pos" ? access.data.pos === false : module === "workspace" ? access.data.workspace === false : false);
+  // Saved access is used instantly; always confirm it with the server once per app open.
+  const { refetch } = access;
+  useEffect(() => { if (navigator.onLine) void refetch(); }, [refetch]);
   useEffect(() => {
     if (destination) void navigate({ to: destination, replace: true });
   }, [destination, navigate]);

@@ -22,15 +22,6 @@ import {
   updateUserAccess,
   type AdminUserRow,
 } from "@/lib/admin.functions";
-import {
-  deleteInvoice,
-  deleteOrder,
-  listInvoices,
-  listOrders,
-  setInvoiceStatus,
-  type InvoiceRow,
-  type OrderRow,
-} from "@/lib/records.functions";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -45,7 +36,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   BarChart3,
-  Database,
   Download,
   Eye,
   EyeOff,
@@ -71,12 +61,12 @@ export const Route = createFileRoute("/_authenticated/admin")({
       { title: "Super Admin — HBPOS" },
       {
         name: "description",
-        content: "Manage users, records and app access — owner only.",
+        content: "Manage users, plans and POS access — owner only.",
       },
       { property: "og:title", content: "Admin Panel — HBPOS" },
       {
         property: "og:description",
-        content: "Team accounts, dashboard stats, records control and data export in one place.",
+        content: "Team accounts, POS stats, plans and data export in one place.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -90,25 +80,24 @@ function AdminPage() {
   const access = useQuery({ queryKey: ["my-access"], queryFn: () => getMyAccess() });
   const isOwner = access.data?.isOwner === true;
   const [section, setSection] = useState<
-    "dashboard" | "users" | "plans" | "settings" | "records" | "export"
+    "dashboard" | "users" | "plans" | "settings" | "export"
   >("dashboard");
   const sections = [
     { key: "dashboard" as const, label: "Overview", icon: BarChart3 },
     { key: "users" as const, label: "Users", icon: Users },
     { key: "plans" as const, label: "Plans", icon: Crown },
     { key: "settings" as const, label: "Settings", icon: Settings2 },
-    { key: "records" as const, label: "Records", icon: Database },
     { key: "export" as const, label: "Export", icon: Download },
   ];
 
   return (
-    <AppShell title="Super Admin" subtitle="Owner-only control: users, plans, records and access" active="/admin" posContext={from === "pos"} wide>
+    <AppShell title="Super Admin" subtitle="Owner-only control: users, plans and access" active="/admin" posContext={from === "pos"} wide>
       <div className="shrink-0 pt-3 sm:pt-4">
         <WorkspaceHeader
           icon={Users}
           eyebrow="Control center"
-          title="Team, records and data"
-          description="Create accounts, set roles, manage records and export data from here."
+          title="Team, plans and data"
+          description="Create accounts, set roles, manage plans and export POS data from here."
         />
       </div>
 
@@ -127,7 +116,7 @@ function AdminPage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-6 gap-1 rounded-xl border border-border bg-card p-1">
+            <div className="grid grid-cols-5 gap-1 rounded-xl border border-border bg-card p-1">
               {sections.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -142,7 +131,6 @@ function AdminPage() {
             {section === "users" ? <UsersSection /> : null}
             {section === "plans" ? <PlansManager /> : null}
             {section === "settings" ? <SettingsSection /> : null}
-            {section === "records" ? <RecordsSection /> : null}
             {section === "export" ? <ExportSection /> : null}
           </>
         )}
@@ -171,8 +159,8 @@ function StatsSection() {
       <SectionTitle>Dashboard</SectionTitle>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <StatCard label="Team users" value={s.users} hint={`${s.activeUsers} active · ${s.blockedUsers} blocked`} />
-        <StatCard label="Orders" value={s.orders} hint={`Today ${s.ordersToday}`} />
-        <StatCard label="Invoices" value={s.invoices} hint={`${s.unpaidInvoices} unpaid`} />
+        <StatCard label="POS invoices" value={s.invoices} hint={`Today ${s.invoicesToday}`} />
+        <StatCard label="Credit invoices" value={s.unpaidInvoices} hint="With balance due" />
         <StatCard label="Unpaid amount" value={Math.round(s.unpaidAmount)} hint="Rs" />
         <StatCard label="Customers" value={s.customers} />
         <StatCard label="Products" value={s.products} />
@@ -379,7 +367,7 @@ function UsersSection() {
                             size="sm"
                             disabled={adopt.isPending}
                             onClick={() => {
-                              if (window.confirm(`Move ${u.email} into your workspace as staff? Their admin rights and their own separate workspace access will end.`)) adopt.mutate(u.id);
+                              if (window.confirm(`Move ${u.email} into your business as staff? Their admin rights and their own separate account will end.`)) adopt.mutate(u.id);
                             }}
                             className="h-9 gap-1.5 text-xs"
                           >
@@ -392,7 +380,7 @@ function UsersSection() {
                             variant="outline"
                             disabled={detach.isPending}
                             onClick={() => {
-                              if (window.confirm(`Move ${u.email} to their own separate account? They will become admin of a new empty workspace and lose access to your data. Activate it later in Subscriptions.`)) detach.mutate(u.id);
+                              if (window.confirm(`Move ${u.email} to their own separate account? They will become admin of a new empty POS account and lose access to your data. Activate it later in Subscriptions.`)) detach.mutate(u.id);
                             }}
                             className="h-9 gap-1.5 text-xs"
                           >
@@ -621,8 +609,7 @@ function CreateUserDialog({ open, onClose }: { open: boolean; onClose: () => voi
 /* ------------------------------- export --------------------------------- */
 
 const EXPORTS = [
-  { kind: "orders", label: "Orders" },
-  { kind: "invoices", label: "Invoices" },
+  { kind: "pos_sales", label: "POS invoices" },
   { kind: "customers", label: "Customers" },
   { kind: "products", label: "Products" },
 ] as const;
@@ -666,193 +653,7 @@ function ExportSection() {
   );
 }
 
-/* ------------------------------- records -------------------------------- */
-
-function RecordsSection() {
-  const [tab, setTab] = useState<"orders" | "invoices">("orders");
-  const qc = useQueryClient();
-
-  const orders = useQuery({
-    queryKey: ["admin-recent-orders"],
-    queryFn: () => listOrders({ data: { limit: 25 } }),
-    enabled: tab === "orders",
-  });
-  const invoices = useQuery({
-    queryKey: ["admin-recent-invoices"],
-    queryFn: () => listInvoices({ data: {} }),
-    enabled: tab === "invoices",
-  });
-
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["admin-recent-orders"] });
-    void qc.invalidateQueries({ queryKey: ["admin-recent-invoices"] });
-    void qc.invalidateQueries({ queryKey: ["admin-stats"] });
-  };
-
-  const removeOrder = useMutation({
-    mutationFn: (id: string) => deleteOrder({ data: { id } }),
-    onSuccess: () => {
-      toast.success("Order deleted");
-      refresh();
-    },
-    onError: () => toast.error("Delete failed."),
-  });
-
-  const removeInvoice = useMutation({
-    mutationFn: (id: string) => deleteInvoice({ data: { id } }),
-    onSuccess: () => {
-      toast.success("Invoice deleted");
-      refresh();
-    },
-    onError: () => toast.error("Delete failed."),
-  });
-
-  const status = useMutation({
-    mutationFn: (input: { id: string; status: "unpaid" | "paid" }) => setInvoiceStatus({ data: input }),
-    onSuccess: () => {
-      toast.success("Status updated");
-      refresh();
-    },
-    onError: () => toast.error("Could not update status."),
-  });
-
-  return (
-    <section className="space-y-2">
-      <SectionTitle>Records control</SectionTitle>
-      <div className="flex gap-2">
-        {(["orders", "invoices"] as const).map((t) => (
-          <Button
-            key={t}
-            size="sm"
-            variant={tab === t ? "default" : "outline"}
-            onClick={() => setTab(t)}
-            className="h-9 text-xs capitalize"
-          >
-            {t}
-          </Button>
-        ))}
-      </div>
-
-      <div className="glass-panel overflow-hidden rounded-2xl">
-        {tab === "orders" ? (
-          orders.isLoading ? (
-            <Loading />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-[11px] uppercase text-muted-foreground">
-                    <th className="px-4 py-3 font-bold">Order</th>
-                    <th className="px-4 py-3 font-bold">Customer</th>
-                    <th className="px-4 py-3 font-bold">Total</th>
-                    <th className="px-4 py-3 text-right font-bold">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {((orders.data?.orders ?? []) as OrderRow[]).slice(0, 25).map((o) => (
-                    <tr key={o.id} className="border-b border-border/60 last:border-0">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold">{o.orderNumber || "—"}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(o.createdAt).toLocaleDateString()}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <p>{o.customerName || "—"}</p>
-                        <p className="text-xs text-muted-foreground">{o.phone || ""}</p>
-                      </td>
-                      <td className="px-4 py-3">{o.total == null ? "—" : `Rs ${o.total}`}</td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-9 gap-1.5 text-xs text-destructive"
-                          disabled={removeOrder.isPending}
-                          onClick={() => window.confirm("Delete this order?") && removeOrder.mutate(o.id)}
-                        >
-                          <Trash2 className="size-3.5" /> Delete
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : invoices.isLoading ? (
-          <Loading />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-[11px] uppercase text-muted-foreground">
-                  <th className="px-4 py-3 font-bold">Invoice</th>
-                  <th className="px-4 py-3 font-bold">Customer</th>
-                  <th className="px-4 py-3 font-bold">Total</th>
-                  <th className="px-4 py-3 text-right font-bold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {((invoices.data?.invoices ?? []) as InvoiceRow[]).slice(0, 25).map((i) => (
-                  <tr key={i.id} className="border-b border-border/60 last:border-0">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold">{i.invoiceNumber}</p>
-                      <Badge tone={i.paymentStatus === "paid" ? "success" : "danger"}>
-                        {i.paymentStatus}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p>{i.customerName || "—"}</p>
-                      <p className="text-xs text-muted-foreground">{i.phone || ""}</p>
-                    </td>
-                    <td className="px-4 py-3">{i.total == null ? "—" : `Rs ${i.total}`}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-9 text-xs"
-                          disabled={status.isPending}
-                          onClick={() =>
-                            status.mutate({
-                              id: i.id,
-                              status: i.paymentStatus === "paid" ? "unpaid" : "paid",
-                            })
-                          }
-                        >
-                          {i.paymentStatus === "paid" ? "Mark unpaid" : "Mark paid"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-9 gap-1.5 text-xs text-destructive"
-                          disabled={removeInvoice.isPending}
-                          onClick={() => window.confirm("Delete this invoice?") && removeInvoice.mutate(i.id)}
-                        >
-                          <Trash2 className="size-3.5" /> Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
 /* ------------------------------- shared --------------------------------- */
-
-function Loading() {
-  return (
-    <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
-      <Loader2 className="size-4 animate-spin" /> Loading…
-    </div>
-  );
-}
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 className="px-1 font-display text-sm font-bold text-foreground">{children}</h2>;

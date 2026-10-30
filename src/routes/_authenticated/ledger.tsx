@@ -15,9 +15,9 @@ import { usePosAccess } from "@/components/pos-access";
 export const Route = createFileRoute("/_authenticated/ledger")({
   head: () => ({
     meta: [
-      { title: "Customer Ledger (Credit) — HB Chemicals Pakistan Workspace" },
+      { title: "Customer Ledger (Credit) — HB POS" },
       { name: "description", content: "Customer credit, running balance ledger, receive payments and print statements." },
-      { property: "og:title", content: "Customer Ledger — HB Chemicals Pakistan Workspace" },
+      { property: "og:title", content: "Customer Ledger — HB POS" },
       { property: "og:description", content: "Customer credit and statements." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

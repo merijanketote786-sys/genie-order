@@ -438,10 +438,9 @@ export type AdminStats = {
   activeUsers: number;
   blockedUsers: number;
   admins: number;
-  orders: number;
-  ordersToday: number;
-  customers: number;
   invoices: number;
+  invoicesToday: number;
+  customers: number;
   unpaidInvoices: number;
   unpaidAmount: number;
   products: number;
@@ -459,33 +458,35 @@ export const getAdminStats = createServerFn({ method: "GET" })
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
 
-    const count = async (table: "orders" | "customers" | "invoices" | "products") => {
+    const count = async (table: "customers" | "products") => {
       const { count: c } = await supabaseAdmin
         .from(table)
         .select("id", { count: "exact", head: true })
         .eq("workspace_id", ws);
       return c ?? 0;
     };
+    const sales = () =>
+      supabaseAdmin
+        .from("pos_sales")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws)
+        .eq("doc_type", "sale")
+        .neq("status", "cancelled");
 
-    const [orders, customers, invoices, products] = await Promise.all([
-      count("orders"),
-      count("customers"),
-      count("invoices"),
-      count("products"),
-    ]);
-
-    const [{ count: ordersToday }, { data: unpaid }, { data: lastSync }, { data: profiles }, { data: roles }] =
+    const [customers, products, { count: invoices }, { count: invoicesToday }, { data: unpaid }, { data: lastSync }, { data: profiles }, { data: roles }] =
       await Promise.all([
+        count("customers"),
+        count("products"),
+        sales(),
+        sales().gte("created_at", startOfDay.toISOString()),
         supabaseAdmin
-          .from("orders")
-          .select("id", { count: "exact", head: true })
+          .from("pos_sales")
+          .select("balance")
           .eq("workspace_id", ws)
-          .gte("created_at", startOfDay.toISOString()),
-        supabaseAdmin
-          .from("invoices")
-          .select("total")
-          .eq("workspace_id", ws)
-          .neq("payment_status", "paid"),
+          .eq("doc_type", "sale")
+          .neq("status", "cancelled")
+          .gt("balance", 0)
+          .limit(5000),
         supabaseAdmin
           .from("sync_logs")
           .select("synced_at")
@@ -503,12 +504,11 @@ export const getAdminStats = createServerFn({ method: "GET" })
       activeUsers: (profiles ?? []).filter((p) => p.is_active !== false).length,
       blockedUsers: (profiles ?? []).filter((p) => p.is_active === false).length,
       admins: (roles ?? []).filter((r) => memberIds.has(r.user_id)).length,
-      orders,
-      ordersToday: ordersToday ?? 0,
+      invoices: invoices ?? 0,
+      invoicesToday: invoicesToday ?? 0,
       customers,
-      invoices,
       unpaidInvoices: unpaid?.length ?? 0,
-      unpaidAmount: (unpaid ?? []).reduce((sum, r) => sum + Number(r.total ?? 0), 0),
+      unpaidAmount: (unpaid ?? []).reduce((sum, r) => sum + Number(r.balance ?? 0), 0),
       products,
       lastSyncAt: lastSync?.synced_at ?? null,
     };
@@ -626,7 +626,7 @@ function toCsv(rows: Record<string, unknown>[]) {
 export const exportRecordsCsv = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) =>
-    z.object({ kind: z.enum(["orders", "invoices", "customers", "products"]) }).parse(data),
+    z.object({ kind: z.enum(["pos_sales", "customers", "products"]) }).parse(data),
   )
   .handler(async ({ data, context }) => {
     if (!(await isAdminUser(context.supabase, context.userId))) {
@@ -636,8 +636,7 @@ export const exportRecordsCsv = createServerFn({ method: "POST" })
     const ws = await workspaceOf(context.userId);
 
     const columns: Record<string, string> = {
-      orders: "order_number, customer_name, phone, city, address, product, qty, product_total, delivery, advance, status, created_at",
-      invoices: "invoice_number, customer_name, phone, total, payment_status, paid_at, created_at",
+      pos_sales: "doc_number, doc_type, status, customer_name, customer_phone, subtotal, discount_total, tax_total, grand_total, paid_total, balance, payment_status, created_at",
       customers: "name, phone, city, address, created_at",
       products: "name, unit, sale_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, updated_at",
     };
@@ -651,7 +650,7 @@ export const exportRecordsCsv = createServerFn({ method: "POST" })
 
     return {
       ok: true as const,
-      fileName: `${data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
+      fileName: `${data.kind === "pos_sales" ? "pos-invoices" : data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
       csv: toCsv((rows ?? []) as unknown as Record<string, unknown>[]),
       rows: rows?.length ?? 0,
       message: "",

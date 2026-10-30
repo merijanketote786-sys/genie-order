@@ -18,9 +18,9 @@ export const Route = createFileRoute("/_authenticated/item-manufacturing")({
   validateSearch: (s: Record<string, unknown>): Search => ({ product: typeof s.product === "string" ? s.product : undefined }),
   head: () => ({
     meta: [
-      { title: "Item Manufacturing — HB Chemicals Pakistan Workspace" },
+      { title: "Item Manufacturing — HB POS" },
       { name: "description", content: "Set raw materials and manufacturing expenses per product, see total cost, and manufacture stock." },
-      { property: "og:title", content: "Item Manufacturing — HB Chemicals Pakistan Workspace" },
+      { property: "og:title", content: "Item Manufacturing — HB POS" },
       { property: "og:description", content: "Raw materials, expenses and manufacturing cost for each product." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

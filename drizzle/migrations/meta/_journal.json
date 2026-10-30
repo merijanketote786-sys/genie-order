@@ -617,6 +617,13 @@
       "when": 1793211439045,
       "tag": "0087_shipment_courier_status",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1793325316633,
+      "tag": "0088_faster_accounting_reads",
+      "breakpoints": true
     }
   ]
 }

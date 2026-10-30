@@ -211,7 +211,7 @@ export const saveWorkspaceSettings = createServerFn({ method: "POST" })
     if (data.orderNumberStart !== undefined) {
       await supabase.rpc("set_order_number_start", { _start: data.orderNumberStart });
     }
-    return { ok: true as const, message: "Workspace settings saved" };
+    return { ok: true as const, message: "Business details saved" };
   });
 
 export type MemberSectionRow = { userId: string; allowedSections: string[] };

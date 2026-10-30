@@ -87,7 +87,7 @@ export const Route = createFileRoute("/auth")({
           "HBPOS staff sign in — access to orders, invoices, extraction and live rates.",
       },
       { property: "og:title", content: "Sign In — HBPOS" },
-      { property: "og:description", content: "Staff sign in for HBPOS workspace." },
+      { property: "og:description", content: "Staff sign in for HB POS." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -180,7 +180,7 @@ function AuthPage() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
       if (error) throw error;
-      toast.info("Demo workspace opened — sample data; try everything freely.");
+      toast.info("Demo POS opened — sample data; try everything freely.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not open the demo");
     } finally {
@@ -298,7 +298,7 @@ function AuthPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             {mode === "forgot"
               ? "Enter your email — a reset link will be sent there."
-              : "Access your workspace with your account."}
+              : "Access your POS with your account."}
           </p>
 
           <form onSubmit={submit} className="mt-5 grid gap-4">

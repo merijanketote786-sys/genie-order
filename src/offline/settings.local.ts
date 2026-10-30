@@ -43,7 +43,7 @@ export async function saveWorkspaceSettings(arg: Arg<Partial<WorkspaceSettings>>
   const d = db();
   d.workspace = { ...d.workspace, ...(arg?.data ?? {}) };
   commit();
-  return { ok: true as const, message: "Workspace settings saved" };
+  return { ok: true as const, message: "Business details saved" };
 }
 
 export async function listMemberSections() {

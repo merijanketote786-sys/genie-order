@@ -293,21 +293,8 @@ export const listCustomers = createServerFn({ method: "GET" })
     const { data: rows, error } = await query;
     if (error) throw new Error("Could not load customers");
 
-    const ids = (rows ?? []).map((r: any) => r.id);
+    // Old Workspace order history no longer exists, so no per-customer order scan is needed.
     const stats: Record<string, { count: number; total: number; last: string | null }> = {};
-    if (ids.length > 0) {
-      const { data: orderRows } = await supabase
-        .from("orders")
-        .select("customer_id, product_total, created_at")
-        .in("customer_id", ids)
-        .limit(5000);
-      for (const o of orderRows ?? []) {
-        const s2 = (stats[o.customer_id] ??= { count: 0, total: 0, last: null });
-        s2.count += 1;
-        s2.total += Number(o.product_total ?? 0);
-        if (!s2.last || o.created_at > s2.last) s2.last = o.created_at;
-      }
-    }
 
     return {
       customers: (rows ?? []).map((r: any): CustomerRow => ({
