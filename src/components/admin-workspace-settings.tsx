@@ -196,7 +196,6 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
         ) : (
           <div className="space-y-3">
             {(users.data?.users ?? []).map((u) => {
-              const allowed = sectionsFor(u.id);
               const posRole = posRoleOf(u.id);
               return (
                 <div key={u.id} className="rounded-xl border border-border bg-card p-3">
