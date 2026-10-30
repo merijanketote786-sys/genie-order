@@ -808,6 +808,19 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     else toast.info(`${r.number} saved on this device — push it to ConfirmFlow after it syncs`);
   };
   const pushLabel = estimate ? "Save Estimate + Push to ConfirmFlow" : "Save + Push to ConfirmFlow";
+  /** Pushes the current (unsaved) bill with the popup's details; nothing is saved in the POS. */
+  const pushDraft = (message: string) => {
+    if (!cart.length) return toast.error("Add at least one item to the bill first");
+    cf.push({
+      label: estimate ? "Estimate" : "Bill",
+      draft: {
+        clientRef: docRef.current, kind: estimate ? "quotation" : "sale",
+        name: customerName.trim(), phone: customerPhone.trim(), city: customerCityArea.trim(), address: customerAddress.trim(),
+        total, delivery: n(delivery), paid: estimate ? 0 : Math.min(paidNum, total), note: message,
+        lines: cart.map((l) => ({ name: l.name, qty: l.qty, rate: l.price, sku: l.sku || undefined, unit: packLabel(l) })),
+      },
+    });
+  };
   const whatsapp = (r: ReceiptInput) => {
     const digits = (r.customerPhone ?? "").replace(/\D/g, "").replace(/^0/, "92");
     window.open(`https://wa.me/${digits}?text=${encodeURIComponent(receiptText(r))}`, "_blank");
@@ -1299,7 +1312,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)}><FileText /> Quotation</Button>
             </div>
             {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => void saveAndPush()}><Send /> {pushLabel}</Button> : null}
-            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: pushLabel, icon: <Send />, disabled: saving || !!cf.busy, onClick: () => void saveAndPush() }] : undefined} />
+            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: "Push to ConfirmFlow", icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
             <p className="text-[11px] text-muted-foreground"><K>Ctrl+S</K> / <K>F9</K> save + print · <K>Ctrl+Enter</K> save without print · <K>Ctrl+Shift+H</K> hold · <K>Alt+N</K> new bill</p>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
               <Button variant="ghost" size="sm" onClick={() => setDocsOpen("held")}><FolderOpen /> Held bills</Button>
