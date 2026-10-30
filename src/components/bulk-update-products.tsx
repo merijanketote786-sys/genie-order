@@ -1,10 +1,11 @@
-import { setWithCodes } from "@/lib/product-codes";
+import { findByCode, nextCodes, setWithCodes } from "@/lib/product-codes";
+import { ScanButton } from "@/components/barcode-scanner";
 import { Button } from "@/components/ui/button";
 import { posInput, rs } from "@/components/pos-subnav";
 import { bulkUpdateProducts, deletePosProducts, type InvProduct } from "@/lib/inventory.functions";
 import { UnitSelect } from "@/components/unit-select";
 import { usePosCategories } from "@/lib/pos-catalog";
-import { ChevronDown, Search, Trash2, Upload, X } from "lucide-react";
+import { Barcode, ChevronDown, Search, Trash2, Upload, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -245,6 +246,33 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     setTimeout(() => toast.success(`Applied to ${n} products — press Save`), 0);
   };
 
+  // Bulk auto item code / barcode: next free sequential numbers for the selected (or all visible) items.
+  // By default only items with no code get one; "Replace existing" renumbers them too. Saved only on Save.
+  const [ac, setAc] = useState({ prefix: "", start: "", digits: "8", replace: false });
+  const autoCodes = () => {
+    const ids = targetIds();
+    const targets = ids.filter((id) => { const r = rowOf(id); return ac.replace || !(r.sku.trim() || r.barcode.trim()); });
+    if (!targets.length) return toast.info(ac.replace ? "No products to number" : "Every product shown already has an item code — tick Replace existing to renumber");
+    if (ac.replace && targets.some((id) => { const r = rowOf(id); return r.sku.trim() || r.barcode.trim(); }) && !confirm(`Replace the item code / barcode of ${targets.length} product(s)? Printed labels with the old code will stop scanning.`)) return;
+    const tset = new Set(targets);
+    const existing = pool.filter((p) => !tset.has(p.id)).flatMap((p) => { const r = rowOf(p.id); return [r.sku, r.barcode]; });
+    const start = ac.start.trim() === "" ? undefined : Number(ac.start);
+    if (start != null && (!Number.isFinite(start) || start < 1)) return toast.error("Start number must be 1 or more");
+    const digits = Number(ac.digits) || 8;
+    if (digits < 1 || digits > 15) return toast.error("Digits must be between 1 and 15");
+    const codes = nextCodes(existing, targets.length, { prefix: ac.prefix, start, digits });
+    setEdits((e) => { const n = { ...e }; targets.forEach((id, i) => { const cur = setWithCodes({ ...orig[id], ...e[id] }, "sku", codes[i]); delete cur.stock_value; n[id] = cur; }); return n; });
+    toast.success(`Item code / barcode set for ${targets.length} product(s): ${codes[0]}${codes.length > 1 ? ` … ${codes[codes.length - 1]}` : ""} — press Save`);
+  };
+
+  // Camera / USB scanner in the search bar: finds the product by item code / barcode and jumps to its row.
+  const scanFind = (code: string) => {
+    const p = findByCode(pool.map((x) => ({ ...x, sku: rowOf(x.id).sku, barcode: rowOf(x.id).barcode })), code);
+    if (!p) { setQ(code); return toast.error(`No item with code ${code}`); }
+    setFKind("all"); setFCat(""); setQ(p.sku || p.barcode || code); toast.success(p.name);
+    window.setTimeout(() => { const el = document.querySelector<HTMLInputElement>(`[data-bulk-grid] tr[data-id="${p.id}"] td:nth-child(2) input`); el?.focus(); el?.select(); el?.scrollIntoView({ block: "nearest" }); }, 250);
+  };
+
   const save = async () => {
     if (!dirtyIds.length) return toast.info("No changes");
     if (typeof navigator !== "undefined" && !navigator.onLine) return toast.error("No internet — your changes are kept on this device. Connect to the internet and press Save.");
@@ -366,6 +394,15 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
           }} />
         </label>
       </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1 font-medium text-foreground"><Barcode className="size-4 text-primary" /> Auto item code / barcode:</span>
+        <label className="inline-flex items-center gap-1">Prefix<input className={`${posInput} h-8 w-20 px-2`} value={ac.prefix} maxLength={20} onChange={(e) => setAc((a) => ({ ...a, prefix: e.target.value.replace(/\s/g, "") }))} placeholder="none" aria-label="Code prefix" /></label>
+        <label className="inline-flex items-center gap-1">Start from<input className={`${posInput} h-8 w-24 px-2 text-right`} value={ac.start} inputMode="numeric" onChange={(e) => setAc((a) => ({ ...a, start: e.target.value.replace(/\D/g, "") }))} placeholder="next free" aria-label="Start number" /></label>
+        <label className="inline-flex items-center gap-1">Digits<input className={`${posInput} h-8 w-14 px-2 text-right`} value={ac.digits} inputMode="numeric" onChange={(e) => setAc((a) => ({ ...a, digits: e.target.value.replace(/\D/g, "").slice(0, 2) }))} aria-label="Number of digits" /></label>
+        <label className="inline-flex cursor-pointer items-center gap-1"><input type="checkbox" checked={ac.replace} onChange={(e) => setAc((a) => ({ ...a, replace: e.target.checked }))} aria-label="Replace existing codes" />Replace existing</label>
+        <Button type="button" size="sm" variant="outline" onClick={autoCodes}><Barcode /> Auto code {picked.size ? `${picked.size} selected` : `all ${list.length} shown`}</Button>
+        <span>{ac.replace ? "Renumbers every chosen product." : "Only products without an item code get one."} Item code and barcode stay the same number.</span>
+      </div>
       {csv && <BulkCsvImport headers={csv.headers} rows={csv.rows} products={pool} onClose={() => setCsv(null)}
         fields={COLS.filter((c) => !["name", "stock_value", "is_active"].includes(c.k)).map((c) => ({ k: c.k, label: c.label, num: c.num }))}
         onApply={async (ups) => {
@@ -404,9 +441,13 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         <Button type="button" size="sm" disabled={!mk.pctOn} onClick={() => applyMarkup({ sale: mk.saleOn, ws: mk.wsOn }, { salePct: mk.salePct, wsPct: mk.wsPct })}>Apply to {picked.size ? `${picked.size} selected` : `all ${list.length} shown`}</Button>
         <span>{mk.pctOn ? "Untick to type a custom rate. Each product also has its own small tick." : "Rate by % is off — no rate is calculated from a percentage. Type rates directly, or use This value / +/− amount."}</span>
       </div>
-      <label className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
+      <div className="flex items-center gap-2">
+      <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
         <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" ref={searchRef} value={qRaw} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); const el = document.querySelector<HTMLInputElement>("[data-bulk-grid] tbody tr td:nth-child(3) input, [data-bulk-grid] tbody tr input:not([type=checkbox])"); el?.focus(); el?.select(); } }} placeholder="Search product (press / or Ctrl+F) — Enter jumps to the list" aria-label="Search product" />
+        {qRaw ? <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => { setQ(""); searchRef.current?.focus(); }} aria-label="Clear search"><X className="size-4" /></button> : null}
       </label>
+      <ScanButton label="Scan barcode to find product" size="icon" className="shrink-0" onCode={scanFind} />
+      </div>
       <div data-bulk-grid className="max-h-[70vh] overflow-auto overscroll-contain rounded-lg border border-border [-webkit-overflow-scrolling:touch]">
         <table className="w-full min-w-[2300px] table-fixed border-collapse text-sm">
           <colgroup>
@@ -421,7 +462,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
           </tr></thead>
           <tbody onKeyDown={gridKeys} onBlur={() => setActiveCol(null)}>
             {list.slice(0, limit).map((p) => { const r = rowOf(p.id); return (
-              <tr key={p.id} className={`border-t border-border ${dirtySet.has(p.id) ? "bg-accent" : ""}`}>
+              <tr key={p.id} data-id={p.id} className={`border-t border-border ${dirtySet.has(p.id) ? "bg-accent" : ""}`}>
                 <td className={`sticky left-0 z-10 px-2 py-1 ${dirtySet.has(p.id) ? "bg-accent" : "bg-card"}`}><input type="checkbox" checked={picked.has(p.id)} onChange={() => setPicked((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} aria-label={`Select ${p.name}`} /></td>
                 {COLS.map((c, i) => (
                   <td key={c.k} onFocus={() => setActiveCol(c.k)} style={c.k === "name" || dirtySet.has(p.id) && activeCol !== c.k ? undefined : tint(i, activeCol === c.k ? 32 : 8)} className={`px-1 py-1 transition-colors ${c.k === "name" ? `sticky left-12 z-10 border-r border-border ${dirtySet.has(p.id) ? "bg-accent" : "bg-card"}` : ""}`}>
