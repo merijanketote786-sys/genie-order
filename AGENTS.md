@@ -49,3 +49,4 @@
 - New lines prefer product tax including zero; payloads retain inclusive mode. Shared saved-invoice adapters use persisted totals/tax, never double-deduct item discounts. Bill discounts stay post-tax; per-line two-decimal rounding matches database writes, not display precision.
 - Courier booking/shipments are written only via admin-checked courier.functions.ts and never touch stock or accounting; detailed courier security rules live in src/lib/AGENTS.md.
 - Subdirectories have their own AGENTS.md (e.g. src/lib); read it before changing files there.
+- Product item code (sku) and barcode are one value: the products_sync_codes trigger mirrors them on every insert/update (item code wins a conflict) and forms use setWithCodes from src/lib/product-codes.ts, so scans, searches and labels never disagree.
