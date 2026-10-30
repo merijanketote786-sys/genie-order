@@ -131,9 +131,7 @@ export const saveCourierAccount = createServerFn({ method: "POST" })
     }
     if (data.isDefault) await a.from("pos_courier_accounts").update({ is_default: false }).eq("workspace_id", ws);
     const row = {
-      // The shipping method is saved from Shipments, so editing the account keeps it.
-      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, config,
-      settings: prev?.settings?.shippingMethod ? { ...data.settings, shippingMethod: prev.settings.shippingMethod } : data.settings,
+      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, settings: data.settings, config,
       is_active: data.isActive, is_default: data.isDefault, updated_at: new Date().toISOString(),
       webhook_token: prev?.webhook_token ?? (data.courier === "confirmflow" ? newToken() : null),
     };

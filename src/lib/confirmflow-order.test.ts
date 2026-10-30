@@ -110,7 +110,3 @@ test("no advance line in the note when nothing is paid", () => {
   assert.equal(order!.note, undefined);
 });
 
-test("saved shipping method leads the ConfirmFlow note", () => {
-  const { order } = buildConfirmFlowOrder({ externalId: "HBPOS-INV-1", name: "Ali", phone: "03001234567", city: "Lahore", address: "House 1, Road", total: 1000, delivery: 0, cod: 1000, lines: [{ name: "Soap", qty: 1, rate: 1000 }], note: "Hello", shippingMethod: "Leopards" });
-  assert.equal(order!.note, "Shipping method: Leopards\nHello");
-});
