@@ -148,8 +148,8 @@ function InventoryPage() {
                 <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { const p = findByCode(all, q); if (p) { e.preventDefault(); setSel(p.id); setEdit(toEdit(p)); } } }} placeholder="Name, item code, barcode, category" aria-label="Search products" />
               </label>
               <ScanButton label="Scan item barcode" size="icon-sm" onCode={scanFind} />
-              <select className={`${posInput} w-[calc(50%-0.25rem)] sm:w-36`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter"><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
-              <select className={`${posInput} w-[calc(50%-0.25rem)] sm:w-40`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category"><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
+              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-36!`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter"><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
+              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-40!`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category"><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
               <Button variant="outline" onClick={exportCsv}><Download /> CSV</Button>
             </div>
             <div className="max-h-[32rem] overflow-auto">

@@ -324,7 +324,7 @@
 
 /* Prevent mobile browsers from auto-zooming when an input/textarea is focused:
    touch devices zoom in whenever the focused field's font-size is below 16px. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (max-width: 1366px) {
   input,
   textarea,
   select {
@@ -355,6 +355,23 @@
 }
 .app-fullscreen-popup {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+/* Centered popups (overlay + one panel): sized to the screen the user actually sees (iPhone toolbars
+   included), clear of the notch / home bar, and the panel scrolls instead of being cut at the top or bottom. */
+.app-popup {
+  height: 100dvh;
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-popup > * {
+  max-height: 100% !important;
+  max-width: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .app-dialog {
   max-width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -509,6 +526,7 @@
   .app-dialog { max-height: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important; }
   .app-dialog.ship-drawer { height: 100vh; max-height: 100vh !important; }
   .min-h-dvh { min-height: 100vh; }
+  .app-popup { height: auto; }
   .h-\[100dvh\] { height: 100vh; }
   .h-\[44dvh\] { height: 44vh; }
   .max-h-\[70dvh\] { max-height: 70vh; }
