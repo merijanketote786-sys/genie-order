@@ -2,6 +2,7 @@ import { FirmSwitcher } from "@/components/firm-switcher";
 import { useMySubscription } from "@/components/subscription";
 import { useEffect, useRef, useState } from "react";
 import { ItemsDialog } from "@/components/items-dialog";
+import { StockTransferDialog } from "@/components/store-switcher";
 import { AttendanceDialog } from "@/components/attendance";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { usePosAccess } from "@/components/pos-access";
@@ -10,7 +11,7 @@ import { getMyAccess } from "@/lib/admin.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import type { PosPerm } from "@/lib/pos-access.functions";
-import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, QrCode, CircleHelp, Shield } from "lucide-react";
+import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, QrCode, CircleHelp, Shield, ArrowRightLeft } from "lucide-react";
 
 const ITEMS = [
   { to: "/pos-dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "view_pos" },
@@ -55,6 +56,7 @@ const KEYWORDS: Record<string, string> = {
   "/accounting": "accounting ledger bank accounts balance sheet profit loss",
   "/pos-settings": "settings printing backup restore permissions",
   items: "items products stock price",
+  "stock-transfer": "stock transfer store godown branch move barcode scan",
   "attendance-mark": "mark attendance check in",
 };
 // Every feature inside POS pages, so search finds it from anywhere.
@@ -94,7 +96,8 @@ const FEATURES: { label: string; to: string; kw: string }[] = [
   { label: "Add / edit fixed asset", to: "/fixed-assets", kw: "fixed asset machinery furniture laptop computer equipment" },
   { label: "Stock adjustment", to: "/inventory", kw: "stock adjust adjustment quantity" },
   { label: "Low / out of stock", to: "/inventory", kw: "low stock min stock out of stock reorder" },
-  { label: "Stores / stock transfer", to: "/inventory", kw: "store stores branch transfer" },
+  { label: "Stock transfer", to: "stock-transfer", kw: "stock transfer store godown branch move barcode scan" },
+  { label: "Stores / godowns", to: "/inventory", kw: "store stores branch godown" },
   { label: "Barcode labels", to: "/pos-labels", kw: "barcode label print sticker" },
   { label: "Sales report", to: "/reports", kw: "sales report daily monthly" },
   { label: "Profit & loss", to: "/reports", kw: "profit loss margin p&l" },
@@ -113,10 +116,10 @@ const FEATURES: { label: string; to: string; kw: string }[] = [
   { label: "Custom charges", to: "/pos-settings", kw: "custom charges delivery fee freight" },
 ];
 
-const LABELS: Record<string, string> = { items: "Items", "attendance-mark": "Mark attendance" };
+const LABELS: Record<string, string> = { items: "Items", "stock-transfer": "Stock transfer", "attendance-mark": "Mark attendance" };
 
 const ORDER_KEY = "pos-sidebar-order";
-const ALL_KEYS = [...ITEMS.map((i) => i.to as string), "items", "attendance-mark", "/pos-guide", "/admin"];
+const ALL_KEYS = [...ITEMS.map((i) => i.to as string), "items", "stock-transfer", "attendance-mark", "/pos-guide", "/admin"];
 
 function sortByOrder(keys: string[], order: string[]) {
   const pos = (k: string) => { const i = order.indexOf(k); return i < 0 ? 1000 + ALL_KEYS.indexOf(k) : i; };
@@ -132,6 +135,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [attOpen, setAttOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [itemsOpen, setItemsOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const orderRef = useRef<string[]>([]);
@@ -153,6 +157,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
     ...(adminAccess?.isOwner === true ? ["/admin"] : []),
     ...ITEMS.filter((i) => can(i.perm) && (i.to !== "/attendance" || attOn)).map((i) => i.to as string),
     ...(can("view_pos") ? ["items"] : []),
+    ...(can("edit_stock") ? ["stock-transfer"] : []),
     ...(attOn && can("manage_expenses") ? ["attendance-mark"] : []),
   ];
   const label = (k: string) => k === "/pos-guide" ? "Guide" : k === "/admin" ? "Admin" : LABELS[k] ?? ITEMS.find((x) => x.to === k)?.label ?? k;
@@ -164,6 +169,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const openKey = (k: string) => {
     setQ("");
     if (k === "items") setItemsOpen(true);
+    else if (k === "stock-transfer") { setTransferOpen(true); }
     else if (k === "attendance-mark") setAttOpen(true);
     else if (k === "/admin") { void navigate({ to: "/admin", search: { from: "pos" } }); onNavigate?.(); }
     else { void navigate({ to: k }); onNavigate?.(); }
@@ -215,6 +221,8 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
             </Button>;
           } else if (k === "items") {
             body = <button type="button" onClick={() => openKey("items")} className={`${rowCls} ${idle} text-left`}><Package className="size-4 shrink-0" /> Items</button>;
+          } else if (k === "stock-transfer") {
+            body = <button type="button" onClick={() => openKey("stock-transfer")} className={`${rowCls} ${idle} text-left`}><ArrowRightLeft className="size-4 shrink-0" /> Stock transfer</button>;
           } else if (k === "attendance-mark") {
             body = <button type="button" onClick={() => openKey("attendance-mark")} className={`${rowCls} ${idle} text-left`}><CalendarCheck className="size-4 shrink-0" /> Mark attendance</button>;
           } else {
@@ -250,6 +258,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
           </div>
         ) : null}
         {itemsOpen ? <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} /> : null}
+        {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
         {attOpen ? <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} /> : null}
       </nav>
     </div>
