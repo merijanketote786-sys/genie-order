@@ -94,7 +94,7 @@ export function useConfirmFlowPush(business = "") {
   const askNode: ReactNode = ask ? <MissingDialog label={label} ask={ask} busy={!!busy} onClose={() => setAsk(null)} onSubmit={async (v) => { const clean = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x ?? "").trim()]).filter(([, x]) => x)); if (await run(ask.target, clean)) setAsk(null); }} /> : null;
   const node: ReactNode = <>{askNode}{booking && methodAcc ? <CourierBookingDialog source={booking} business={business} accountId={methodAcc.id} onClose={() => setBooking(null)} /> : null}</>;
   const previewActions = (saleId: string | null | undefined, docLabel: string, book?: BookSource): PreviewAction[] | undefined =>
-    available && saleId ? [{ label, icon: <Send />, onClick: () => void run({ saleId, label: docLabel, book }) }] : undefined;
+    available && saleId && (isConfirmFlow || book) ? [{ label, icon: <Send />, onClick: () => void run({ saleId, label: docLabel, book }) }] : undefined;
   return { available, isConfirmFlow, method, methodAccountId: methodAcc?.id ?? null, label, busy, push: (t: Target) => void run(t), pushAsync: (t: Target) => run(t), previewActions, node };
 }
 
