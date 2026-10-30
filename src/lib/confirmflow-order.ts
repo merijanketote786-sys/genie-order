@@ -130,7 +130,10 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
     order.product_summary = cut(`${fromLines || s.summary || `Order ${s.externalId}`}${deliveryText}`, 2000);
     order.qty = clamp(Math.trunc(Number(s.pieces) || 1), 1, 1000);
   }
-  const note = cutNote(s.note, 4000);
+  // The portal list does not show advance_payment for API orders, so the paid/COD split is also written
+  // at the top of the note where staff always see it.
+  const money = advance > 0 ? `Advance paid: Rs ${advance} | COD to collect: Rs ${cod}` : "";
+  const note = cutNote([money, s.note].filter((x) => x && String(x).trim()).join("\n"), 4000);
   if (note) order.note = note;
   if (o.dryRun) order.dry_run = true;
   return { order, missing, error: null };
