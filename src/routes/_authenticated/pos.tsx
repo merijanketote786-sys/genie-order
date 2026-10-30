@@ -30,7 +30,9 @@ import { Link } from "@tanstack/react-router";
 import type { PrintDoc } from "@/lib/print/render";
 import {
   RATE_TYPES,
+  applyProductEdit,
   autoRate,
+  type ProductEdit,
   customChargesTotal,
   isWholesale,
   receiptToDoc,
@@ -839,7 +841,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     <Shell title="POS Billing" subtitle="Counter + phone sales" active="/pos" wide>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         {tabbed ? null : <PosSubnav />}
-        <ProductEditDialog name={editItem} onClose={() => setEditItem(null)} />
+        <ProductEditDialog name={editItem} onClose={() => setEditItem(null)} onSaved={onItemSaved} />
         {guideOpen ? <ShortcutGuide onClose={() => setGuideOpen(false)} /> : null}
         {pinNode}
         {pc.node}
