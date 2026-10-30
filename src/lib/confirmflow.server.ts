@@ -46,7 +46,7 @@ export async function testConfirmFlowKey(apiKey: string) {
 
 /** An unsaved bill from the billing page (details exactly as shown in the WhatsApp popup). */
 export interface DraftOrder {
-  clientRef: string; kind: "sale" | "quotation"; /** Saved bill being edited, if any. */ sourceSaleId?: string; name: string; phone: string; city: string; address: string;
+  clientRef: string; /** Number shown on the bill (invoice/estimate). */ orderNumber?: string; kind: "sale" | "quotation"; /** Saved bill being edited, if any. */ sourceSaleId?: string; name: string; phone: string; city: string; address: string;
   total: number; delivery: number; paid: number; note?: string;
   lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
 }
@@ -94,7 +94,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     const d = target.draft;
     const total = Math.max(0, Number(d.total) || 0);
     src = {
-      externalId: draftExternalId(prefix, d.clientRef), name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone,
+      externalId: draftExternalId(prefix, d.clientRef), orderNumber: d.orderNumber || undefined, name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone,
       city: overrides.city ?? d.city, address: overrides.address ?? d.address, total, delivery: Number(d.delivery) || 0,
       // Paid amount on the bill (sale or estimate) is the advance; only the remaining credit is COD.
       cod: Math.max(0, total - Math.max(0, Number(d.paid) || 0)), lines: d.lines, note: d.note,
@@ -103,7 +103,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     const s = await saleSource(a, ws, target.saleId);
     saleId = s.sale.id; saleDoc = s.sale;
     src = {
-      externalId: confirmFlowExternalId(prefix, s.sale.doc_number), name: overrides.name ?? s.name, phone: overrides.phone ?? s.phone,
+      externalId: confirmFlowExternalId(prefix, s.sale.doc_number), orderNumber: s.sale.doc_number, name: overrides.name ?? s.name, phone: overrides.phone ?? s.phone,
       city: overrides.city ?? s.city, address: overrides.address ?? s.address, total: Number(s.sale.grand_total), delivery: Number(s.sale.delivery),
       cod: codFromInvoice(s.sale), lines: s.lines, note: s.sale.notes,
     };
@@ -116,9 +116,9 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     if (sh.sale_id && !sh.additional_parcel) {
       const s = await saleSource(a, ws, sh.sale_id);
       saleId = s.sale.id; saleDoc = s.sale;
-      src = { ...base, externalId: confirmFlowExternalId(prefix, s.sale.doc_number), total: Math.max(Number(sh.cod_amount), Number(s.sale.grand_total)), delivery: Number(s.sale.delivery), lines: s.lines };
+      src = { ...base, externalId: confirmFlowExternalId(prefix, s.sale.doc_number), orderNumber: s.sale.doc_number, total: Math.max(Number(sh.cod_amount), Number(s.sale.grand_total)), delivery: Number(s.sale.delivery), lines: s.lines };
     } else {
-      src = { ...base, externalId: confirmFlowExternalId(prefix, sh.doc_number, String(sh.id).slice(0, 6)), total: Number(sh.cod_amount), delivery: Number(sh.shipping_charges ?? 0), lines: [], summary: sh.item_summary };
+      src = { ...base, externalId: confirmFlowExternalId(prefix, sh.doc_number, String(sh.id).slice(0, 6)), orderNumber: sh.doc_number || undefined, total: Number(sh.cod_amount), delivery: Number(sh.shipping_charges ?? 0), lines: [], summary: sh.item_summary };
     }
   }
 
