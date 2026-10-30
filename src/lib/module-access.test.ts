@@ -18,4 +18,9 @@ describe("POS-only app access", () => {
     assert.equal(accessGateReady(true, true, true), true);
     assert.equal(accessGateReady(false, false, true), false);
   });
+  test("recently saved access opens pages instantly; old saved access waits for the server", () => {
+    assert.equal(accessGateReady(true, false, false, 9 * 60_000), true);
+    assert.equal(accessGateReady(true, false, false, 11 * 60_000), false);
+    assert.equal(accessGateReady(false, false, false, 0), false);
+  });
 });

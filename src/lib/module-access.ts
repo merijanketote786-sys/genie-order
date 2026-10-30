@@ -23,7 +23,13 @@ export function applyModuleMarkers<T extends ModuleAccess>(access: T, markers: s
   };
 }
 
-/** Gate stays open once access data is known; a failed background refetch must not unmount the page. */
-export function accessGateReady(hasData: boolean, offline: boolean, fetchedAfterMount: boolean): boolean {
-  return hasData && (offline || fetchedAfterMount);
+/** How long saved access data may open pages instantly while a fresh check runs in the background. */
+export const ACCESS_CACHE_FRESH_MS = 10 * 60_000;
+
+/**
+ * Gate stays open once access data is known; a failed background refetch must not unmount the page.
+ * Recently saved access opens pages instantly; the background check still redirects if access was revoked.
+ */
+export function accessGateReady(hasData: boolean, offline: boolean, fetchedAfterMount: boolean, dataAgeMs = Infinity): boolean {
+  return hasData && (offline || fetchedAfterMount || dataAgeMs <= ACCESS_CACHE_FRESH_MS);
 }

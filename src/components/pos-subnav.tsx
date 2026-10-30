@@ -248,8 +248,8 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
             ))}
           </div>
         ) : null}
-        <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} />
-        <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} />
+        {itemsOpen ? <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} /> : null}
+        {attOpen ? <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} /> : null}
       </nav>
     </div>
   );
