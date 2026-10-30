@@ -35,35 +35,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { getMyAccess } from "@/lib/admin.functions";
 import { getMySettings } from "@/lib/settings.functions";
-import { isSectionAllowed } from "@/lib/settings";
-import { moduleEntryAllowed } from "@/lib/module-access";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
 /** Jab koi page popup ke andar render ho to shell (nav/header) nahi dikhta. */
 export const EmbeddedShell = createContext(false);
 
-const NAV_HIDDEN_KEY = "workspace-nav-hidden";
-
-const TABS = [
-  { to: "/pos", label: "POS", description: "Counter billing and receipt", icon: ShoppingCart },
-  { to: "/labels", label: "Labels", description: "Barcode labels print", icon: QrCode },
-  { to: "/sync", label: "Sync", description: "Update trade rates", icon: RefreshCw },
-  { to: "/accounting", label: "Accounting", description: "Ledger, P&L, balance sheet", icon: Landmark },
-] as const;
-
-const ADMIN_TAB = {
-  to: "/admin",
-  label: "Super Admin",
-  description: "Owner-only control panel",
-  icon: Shield,
-} as const;
-
-const SETTINGS_TAB = {
-  to: "/settings",
-  label: "Settings",
-  description: "My personal settings",
-  icon: Settings2,
-} as const;
+const NAV_HIDDEN_KEY = "workspace-nav-hidden"; // storage key kept so saved menu preference survives
 
 type AppShellProps = {
   title: string;
@@ -165,14 +142,6 @@ function AppShellInner({
     staleTime: 5 * 60 * 1000,
   });
   const brand = mine.data?.workspace.businessName?.trim() || "HB POS";
-  const userAllowed = mine.data?.settings.allowedSections ?? [];
-  const workspaceAllowed = mine.data?.workspace.allowedSections ?? [];
-  const visibleTabs = TABS.filter((tab) => isSectionAllowed(tab.to, userAllowed, workspaceAllowed) && !!sub && moduleEntryAllowed(tab.to, sub));
-  const settingsTabs = sub && moduleEntryAllowed(SETTINGS_TAB.to, sub) ? [SETTINGS_TAB] : [];
-  const tabs = access.data?.isOwner
-    ? [...visibleTabs, ...settingsTabs, ADMIN_TAB]
-    : [...visibleTabs, ...settingsTabs];
-  const primaryTabs = visibleTabs.slice(0, 4);
 
   // Subscription observers can update before the outer gate commits its redirect.
   // Do not flash the revoked module's shell during that transition.
@@ -197,44 +166,7 @@ function AppShellInner({
           </div>
         </div>
 
-        {isPos ? <PosSidebar /> : <><nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Main navigation">
-          <p className="mb-3 px-3 text-[10px] font-bold uppercase text-sidebar-muted">Operations</p>
-          {tabs.map((tab) => {
-            const isActive = tab.to === active;
-            const Icon = tab.icon;
-            return (
-              <Link
-                key={tab.to}
-                to={tab.to === "/pos" ? "/pos-dashboard" : tab.to}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                    "grid min-h-11 grid-cols-[32px_minmax(0,1fr)] items-center gap-2 rounded-lg px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-                  isActive
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-sidebar-muted hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
-                )}
-              >
-                <span className={cn("grid size-7 place-items-center rounded-md", isActive && "bg-sidebar-primary text-sidebar-primary-foreground")}>
-                  <Icon className="size-4.5" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold">{tab.label}</span>
-                  <span className="block truncate text-[11px] text-sidebar-muted">{tab.description}</span>
-                </span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="border-t border-sidebar-border p-4">
-          <div className="flex items-center gap-2 rounded-lg border border-sidebar-border bg-sidebar-accent/50 px-3 py-2.5">
-            <span className="size-2 shrink-0 rounded-full bg-success" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-sidebar-foreground">System online</p>
-              <p className="truncate text-[10px] text-sidebar-muted">Ready for operations</p>
-            </div>
-          </div>
-        </div></>}
+        <PosSidebar />
       </aside>
       ) : null}
 
@@ -324,7 +256,7 @@ function AppShellInner({
           </aside>
         </div>}
 
-        <main className={`app-main mx-auto flex min-h-0 w-full ${wide ? "max-w-[1600px]" : "max-w-[1180px]"} flex-1 flex-col overflow-y-auto px-3 ${isPos ? "pb-[env(safe-area-inset-bottom)]" : "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"} sm:px-5 xl:px-8 xl:pb-0`}>
+        <main className={`app-main mx-auto flex min-h-0 w-full ${wide ? "max-w-[1600px]" : "max-w-[1180px]"} flex-1 flex-col overflow-y-auto px-3 pb-[env(safe-area-inset-bottom)] sm:px-5 xl:px-8 xl:pb-0`}>
           {access.data && access.data.isActive === false ? (
             <div className="glass-panel my-6 rounded-3xl px-4 py-10 text-center">
               <h2 className="font-display text-base font-bold text-foreground">Access blocked</h2>
@@ -341,28 +273,6 @@ function AppShellInner({
             children
           )}
         </main>
-        {!isPos && <nav className="app-mobile-nav fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg xl:hidden" aria-label="Mobile navigation">
-          <div className="mx-auto grid max-w-lg grid-cols-5 gap-1 p-1.5">
-            {primaryTabs.map((tab) => {
-              const isActive = tab.to === active;
-              const Icon = tab.icon;
-              return (
-                <Link
-                  key={tab.to}
-                  to={tab.to === "/pos" ? "/pos-dashboard" : tab.to}
-                  aria-current={isActive ? "page" : undefined}
-                  className={cn(
-                    "flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-semibold transition-colors",
-                    isActive ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
-                >
-                  <Icon className="size-4.5 shrink-0" />
-                  <span className="max-w-full truncate">{tab.label}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </nav>}
       </section>
     </div>
   );
