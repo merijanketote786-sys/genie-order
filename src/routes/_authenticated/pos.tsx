@@ -773,7 +773,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       const savedPays = (ui as { pays?: { method: string; amount: string }[] }).pays;
       setPays(Array.isArray(savedPays) && savedPays.length ? savedPays.map((p) => ({ method: p.method as PayMethod, amount: String(p.amount ?? "") })) : [{ method: "Cash", amount: "" }]);
       const docType = (d as PosDocRow & { doc_type?: string }).doc_type ?? (docsOpen === "quotation" ? "quotation" : "held");
-      setManualNumber(docType === "quotation" ? (asInvoice ? estimateInvoiceNumber(d.doc_number) : d.doc_number) : "");
+      // Editing a saved invoice / return keeps its number (the database re-saves under it).
+      setManualNumber(docType === "quotation" ? (asInvoice ? estimateInvoiceNumber(d.doc_number) : d.doc_number) : docType === "sale" || docType === "return" ? d.doc_number : "");
       setEditing(asInvoice || docType === "quotation" ? { id: d.id, number: d.doc_number, docType } : null);
       if (docType === "quotation") setEstimate(!asInvoice);
       setDocsOpen(null);
