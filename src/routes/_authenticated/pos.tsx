@@ -23,7 +23,7 @@ import { isOnline, isQueued, runOrQueue } from "@/lib/offline-sync";
 import { saveParty } from "@/lib/records.functions";
 import { createPosProduct } from "@/lib/inventory.functions";
 import { newRef } from "@/lib/pos-errors";
-import { useConfirmFlowPush } from "@/components/confirmflow-push";
+import { receiptBook, useConfirmFlowPush } from "@/components/confirmflow-push";
 import { usePrintCenter } from "@/components/print-center";
 import { getSyncOverview } from "@/lib/print-admin.functions";
 import { Link } from "@tanstack/react-router";
@@ -687,7 +687,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
           if (kind === "sale" && cfg.sales.autoPdf) void pc.pdf(doc);
         }
         // Save aur Save + Print dono ke baad PDF preview (Print / Save PDF / WhatsApp / Email)
-        if (onSaved) savedDoc = doc; else pc.preview(doc, false, cf.previewActions(res.id, res.invoiceNumber));
+        if (onSaved) savedDoc = doc; else pc.preview(doc, false, cf.previewActions(res.id, res.invoiceNumber, kind === "sale" ? receiptBook(final, res.id) : undefined));
         toast.success(`${kind === "quotation" ? (estimate ? "Estimate" : "Quotation") : "Sale"} saved: ${res.invoiceNumber}${res.duplicate ? " (already saved)" : ""}${res.change > 0 ? ` — return change Rs ${money(res.change)}` : ""}`);
         setEstimate(false);
       }
@@ -817,6 +817,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
         total, delivery: n(delivery), paid: Math.min(paidNum, total), note: message,
         lines: cart.map((l) => ({ name: l.name, qty: l.qty, rate: l.price, sku: l.sku || undefined, unit: packLabel(l) })),
       },
+      // Another courier as shipping method: its booking form opens with this bill's details (linked when the invoice is saved).
+      book: estimate ? undefined : receiptBook(receipt(displayedNumber || editing?.number || "Draft"), editing?.id && editing.docType !== "quotation" ? editing.id : null),
       onNumber: (num) => { if (!editing && !manualNumber.trim()) { setManualNumber(num); cfReserved.current = { num, kind: estimate ? "quotation" : "sale" }; toast.message(`${estimate ? "Estimate" : "Invoice"} number ${num} reserved — this bill will save with it`); } },
     });
   };
@@ -1310,8 +1312,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("held", false)}><Pause /> Hold (F10)</Button>
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)}><FileText /> Quotation</Button>
             </div>
-            {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => pushDraft("")}><Send /> {cf.label}</Button> : null}
-            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: cf.label, icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
+            {cf.available && (cf.isConfirmFlow || !estimate) ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => pushDraft("")}><Send /> {cf.label}</Button> : null}
+            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available && (cf.isConfirmFlow || !estimate) ? [{ label: cf.label, icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
             <p className="text-[11px] text-muted-foreground"><K>Ctrl+S</K> / <K>F9</K> save + print · <K>Ctrl+Enter</K> save without print · <K>Ctrl+Shift+H</K> hold · <K>Alt+N</K> new bill</p>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
               <Button variant="ghost" size="sm" onClick={() => setDocsOpen("held")}><FolderOpen /> Held bills</Button>
@@ -1324,11 +1326,11 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
                 <span className="font-semibold">Last: {last.invoiceNumber}</span>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.print(lastDoc, { reprint: true })}><Printer /> Reprint</Button>
-                <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true, lastDoc.kind === "pos" || lastDoc.kind === "quotation" ? cf.previewActions(lastDoc.id, last.invoiceNumber) : undefined)}><ReceiptText /> Preview</Button>
+                <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true, lastDoc.kind === "pos" || lastDoc.kind === "quotation" ? cf.previewActions(lastDoc.id, last.invoiceNumber, lastDoc.kind === "pos" && last ? receiptBook(last, lastDoc.id ?? null) : undefined) : undefined)}><ReceiptText /> Preview</Button>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => share(last)}><Share2 /> Share</Button>
                 <Button size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
-                {cf.available && (lastDoc?.kind === "pos" || lastDoc?.kind === "quotation") && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber })}><Send /> {cf.label}</Button> : null}
+                {cf.available && (lastDoc?.kind === "pos" || (cf.isConfirmFlow && lastDoc?.kind === "quotation")) && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber, book: lastDoc.kind === "pos" ? receiptBook(last, lastDoc.id!) : undefined })}><Send /> {cf.label}</Button> : null}
               </div>
             ) : null}
 

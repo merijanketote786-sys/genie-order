@@ -205,7 +205,8 @@ function PosInvoicesPage() {
             const doc = saleToDoc(s);
             const isReturn = s.doc_type === "return";
             const isEstimate = s.doc_type === "quotation";
-            const cfOk = cf.available && canPushDoc(s);
+            const cfOk = cf.available && canPushDoc(s) && (cf.isConfirmFlow || s.doc_type === "sale");
+            const pushBook = s.doc_type === "sale" ? saleBook(s) : undefined;
             return (
               <div key={s.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
                 <div className="min-w-0 flex-1">
@@ -224,7 +225,7 @@ function PosInvoicesPage() {
                     {Number(s.balance) > 0 ? <> · Balance <b className="text-destructive">{rs(Number(s.balance))}</b></> : null}
                   </div>
                 </div>
-                <WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: cf.label, icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number }) }] : undefined} />
+                <WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: cf.label, icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook }) }] : undefined} />
                 <div className="relative">
                   <button
                     title="Actions"
@@ -238,15 +239,15 @@ function PosInvoicesPage() {
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setMenuFor(null)} />
                       <div className="absolute right-0 z-50 mt-1 w-56 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-xl">
-                        {item(s, <ReceiptText className="size-4" />, "Preview", () => pc.preview(doc, true, cfOk ? cf.previewActions(s.id, s.doc_number) : undefined))}
+                        {item(s, <ReceiptText className="size-4" />, "Preview", () => pc.preview(doc, true, cfOk ? cf.previewActions(s.id, s.doc_number, pushBook) : undefined))}
                         {item(s, <Printer className="size-4" />, "Reprint", () => pc.print(doc, { reprint: true }))}
                         {item(s, <Download className="size-4" />, "PDF", () => pc.pdf(doc))}
                         {item(s, <Share2 className="size-4" />, "Share", () => setShare(s))}
                         {s.doc_type === "sale" && Number(s.balance) > 0 ? item(s, <Wallet className="size-4" />, "Receive Payment", () => setReceive(s)) : null}
                         {item(s, <Pencil className="size-4" />, "Edit", () => openInBilling(s, false))}
                         {isEstimate ? item(s, <FileInput className="size-4" />, "Convert to Invoice", () => openInBilling(s, true)) : null}
-                        {s.doc_type === "sale" ? item(s, <Truck className="size-4" />, "Create Shipment", () => { const u = s.payload?.ui ?? s.payload; setBook({ saleId: s.id, docNumber: s.doc_number, name: s.customer_name ?? "", phone: s.customer_phone ?? "", address: u?.customerAddress ?? "", city: u?.customerCityArea ?? "", cod: codFromInvoice(s), shippingCharges: Number((u as { delivery?: unknown } | undefined)?.delivery) || 0, items: s.items.map((i) => `${i.name} x ${i.qty}`).join("\n") }); }) : null}
-                        {cfOk ? item(s, <Send className="size-4" />, cf.label, () => cf.push({ saleId: s.id, label: s.doc_number })) : null}
+                        {s.doc_type === "sale" ? item(s, <Truck className="size-4" />, "Create Shipment", () => setBook(saleBook(s))) : null}
+                        {cfOk ? item(s, <Send className="size-4" />, cf.label, () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook })) : null}
                         {item(s, <Truck className="size-4" />, "Convert to D-O", () => pc.preview(challanDoc(s), false))}
                         {!isEstimate ? item(s, <Ban className="size-4" />, "Cancel", () => void doCancel(s), true) : null}
                         {isEstimate ? item(s, <Trash2 className="size-4" />, "Delete", () => void doDelete(s), true) : null}
