@@ -1344,7 +1344,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               </div>
             ) : null}
 
-            {editing ? <p className="rounded-lg bg-accent p-2 text-xs text-accent-foreground">Open: <b>{editing.number}</b> — this will close when saved. <button className="underline" onClick={() => setEditing(null)}>Detach</button></p> : null}
+            {editing ? <p className="rounded-lg bg-accent p-2 text-xs text-accent-foreground">Open: <b>{editing.number}</b> — {editing.docType === "sale" || editing.docType === "return" ? "saving updates it under the same number and adjusts stock." : "this will close when saved."} <button className="underline" onClick={() => { if (editing.docType !== "quotation" && manualNumber.trim() === editing.number) setManualNumber(""); setEditing(null); }}>Detach</button></p> : null}
 
             <Button size="lg" className="h-12 w-full text-base" disabled={!cart.length || saving} onClick={() => checkout("sale", true)}><Printer /> {estimate ? "Save + Print Estimate (F9)" : "Save + Print (F9)"} — Rs {money(total)}</Button>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
