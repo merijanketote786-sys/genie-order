@@ -110,7 +110,9 @@ function InventoryPage() {
 
   // Camera / USB scanner: a known code opens the item (details, stock in/out, ledger); an unknown one starts a new item with it.
   const scanFind = (code: string) => {
-    const p = findByCode(all, code) ?? findByCode(data?.inactive ?? [], code);
+    const off = findByCode(data?.inactive ?? [], code);
+    if (off && !findByCode(all, code)) { setQ(code); return toast.error(`${off.name} is inactive — turn it on again in Bulk update items`); }
+    const p = findByCode(all, code);
     if (p) { setQ(code); setFilter("all"); setCat(""); setSel(p.id); setEdit(toEdit(p)); setBulk(false); toast.success(p.name); return; }
     if (activeStore.isAllStores) { setQ(code); return toast.error(`No item with code ${code}`); }
     setNewCode(code); setAdding(true); toast.message(`No item with code ${code} — add it as a new item`);
