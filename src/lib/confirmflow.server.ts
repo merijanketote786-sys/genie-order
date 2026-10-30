@@ -2,6 +2,7 @@
 import { CONFIRMFLOW_ENDPOINT, CONFIRMFLOW_HOST, buildConfirmFlowOrder, classifyConfirmFlowReply, confirmFlowExternalId, type ConfirmFlowOrder, type MissingField, type OrderSource, type PushOutcome } from "./confirmflow-order";
 import { safeFetch, type SafeFetchOptions } from "./safe-fetch.server";
 import { codFromInvoice } from "./shipment-rules";
+import { sourceEstimateNumber } from "./pos-doc-number";
 
 type Admin = any;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -53,8 +54,10 @@ export type PushResponse =
 
 async function saleSource(a: Admin, ws: string, saleId: string) {
   const { data: sale } = await a.from("pos_sales").select("id, doc_type, doc_number, status, customer_id, customer_name, customer_phone, delivery, grand_total, balance, notes, payload").eq("id", saleId).eq("workspace_id", ws).maybeSingle();
-  if (!sale || sale.doc_type !== "sale") throw new Error("Invoice not found");
-  if (sale.status === "cancelled") throw new Error("This invoice is cancelled");
+  if (!sale || (sale.doc_type !== "sale" && sale.doc_type !== "quotation")) throw new Error("Invoice or estimate not found");
+  if (sale.status === "cancelled") throw new Error(sale.doc_type === "quotation" ? "This estimate is cancelled" : "This invoice is cancelled");
+  // A converted estimate lives on as its invoice — push the invoice so the order is not created twice.
+  if (sale.doc_type === "quotation" && sale.status === "converted") throw new Error("This estimate is already converted to an invoice. Push the invoice instead.");
   const { data: items } = await a.from("pos_sale_items").select("name, sku, unit, qty, rate").eq("sale_id", saleId).eq("workspace_id", ws).limit(200);
   const ui = (sale.payload?.ui ?? sale.payload ?? {}) as Record<string, unknown>;
   let cust: { city?: string | null; address?: string | null } | null = null;
@@ -80,9 +83,10 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   let saleId: string | null = null;
   let shipmentId: string | null = null;
   let shipment: any = null;
+  let saleDoc: { doc_type: string; doc_number: string } | null = null;
   if ("saleId" in target) {
     const s = await saleSource(a, ws, target.saleId);
-    saleId = s.sale.id;
+    saleId = s.sale.id; saleDoc = s.sale;
     src = {
       externalId: confirmFlowExternalId(prefix, s.sale.doc_number), name: overrides.name ?? s.name, phone: overrides.phone ?? s.phone,
       city: overrides.city ?? s.city, address: overrides.address ?? s.address, total: Number(s.sale.grand_total), delivery: Number(s.sale.delivery),
@@ -96,7 +100,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     const base = { name: overrides.name ?? sh.consignee_name, phone: overrides.phone ?? sh.consignee_phone, city: overrides.city ?? sh.city, address: overrides.address ?? sh.consignee_address, cod: Number(sh.cod_amount), note: sh.remarks, pieces: Number(sh.pieces) };
     if (sh.sale_id && !sh.additional_parcel) {
       const s = await saleSource(a, ws, sh.sale_id);
-      saleId = s.sale.id;
+      saleId = s.sale.id; saleDoc = s.sale;
       src = { ...base, externalId: confirmFlowExternalId(prefix, s.sale.doc_number), total: Math.max(Number(sh.cod_amount), Number(s.sale.grand_total)), delivery: Number(s.sale.delivery), lines: s.lines };
     } else {
       src = { ...base, externalId: confirmFlowExternalId(prefix, sh.doc_number, String(sh.id).slice(0, 6)), total: Number(sh.cod_amount), delivery: Number(sh.shipping_charges ?? 0), lines: [], summary: sh.item_summary };
@@ -104,9 +108,15 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   }
 
   // An invoice that is already in ConfirmFlow (even under an older prefix) is never pushed twice.
-  const done = saleId
+  let done = saleId
     ? (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", saleId).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data
     : (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("external_id", src.externalId).in("status", ["created", "duplicate"]).maybeSingle()).data;
+  // An invoice converted from an estimate that was already pushed is the same ConfirmFlow order.
+  if (!done && saleId && saleDoc?.doc_type === "sale") {
+    const qt = sourceEstimateNumber(String(saleDoc.doc_number));
+    const { data: est } = qt ? await a.from("pos_sales").select("id").eq("workspace_id", ws).eq("doc_type", "quotation").eq("doc_number", qt).eq("status", "converted").limit(1).maybeSingle() : { data: null };
+    if (est) done = (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", est.id).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data;
+  }
   if (done) {
     if (shipmentId && !done.shipment_id) await a.from("pos_confirmflow_pushes").update({ shipment_id: shipmentId, updated_at: new Date().toISOString() }).eq("id", done.id);
     return { ok: true, already: true, orderId: done.confirmflow_order_id, externalId: done.external_id, message: `Already in ConfirmFlow${done.confirmflow_order_id ? ` (order #${done.confirmflow_order_id})` : ""}.` };
