@@ -24,7 +24,7 @@ import {
   type PrinterProfile,
   type TextAlign,
 } from "@/lib/label-settings";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -44,6 +44,8 @@ import { toast } from "sonner";
 import { listProductsLite } from "@/lib/business.functions";
 
 export const Route = createFileRoute("/_authenticated/labels")({
+  // The old Workspace labels page now always opens POS Labels.
+  beforeLoad: () => { throw redirect({ to: "/pos-labels", replace: true }); },
   head: () => ({
     meta: [
       { title: "Barcode Labels — HBPOS" },
