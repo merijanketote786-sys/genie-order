@@ -192,7 +192,7 @@ function AppShellInner({
             <img src={logoUrl} alt={brand} width={40} height={40} className="size-full object-contain" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-[10px] font-bold uppercase text-sidebar-muted">{isPos ? "POS" : "Workspace"}</p>
+            <p className="truncate text-[10px] font-bold uppercase text-sidebar-muted">POS</p>
             <p className="truncate font-display text-base font-bold text-sidebar-foreground">{brand}</p>
           </div>
         </div>
@@ -334,8 +334,8 @@ function AppShellInner({
             </div>
           ) : sideLocked ? (
             <div className="mx-auto mt-10 max-w-md rounded-xl border border-border bg-card p-6 text-center">
-              <h2 className="font-display text-base font-bold text-foreground">{isPos ? "POS" : "Workspace"} not included</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Your subscription does not include {isPos ? "POS" : "Workspace"}. Please contact the admin to add it.</p>
+              <h2 className="font-display text-base font-bold text-foreground">POS not included</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Your subscription does not include POS. Please contact the admin to add it.</p>
             </div>
           ) : (
             children

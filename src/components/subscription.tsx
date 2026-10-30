@@ -79,7 +79,7 @@ export function SubscriptionManager() {
   const mods = useMutation({
     mutationFn: async (v: { ws: string; pos: boolean; workspace: boolean }) => {
       const { error } = await sb.rpc("sub_set_modules", { _ws: v.ws, _pos: v.pos, _workspace: v.workspace });
-      if (error) throw new Error(error.message.includes("at least one") ? "Keep at least one of POS or Workspace enabled" : "Could not update access");
+      if (error) throw new Error(error.message.includes("at least one") ? "Could not turn POS off for this account" : "Could not update access");
     },
     onSuccess: () => { toast.success("Access updated"); qc.invalidateQueries({ queryKey: ["sub-list"] }); },
     onError: (e: Error) => toast.error(e.message),
@@ -100,15 +100,14 @@ export function SubscriptionManager() {
           return (
             <div key={r.workspace_id} className="flex flex-col gap-2 rounded-lg border border-border p-3 lg:flex-row lg:items-center">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-foreground">{r.business || r.name || "Workspace"}</p>
+                <p className="truncate font-semibold text-foreground">{r.business || r.name || "Account"}</p>
                 <p className="truncate text-xs text-muted-foreground">{r.email ?? "—"} · Joined {fmt(r.created_at)}</p>
                 <p className={`text-xs font-semibold ${active ? "text-primary" : "text-destructive"}`}>
                   {active ? `Active · ${r.expires_at ? `until ${fmt(r.expires_at)}` : "Unlimited"}` : `Inactive${r.expires_at ? ` · expired ${fmt(r.expires_at)}` : ""}`}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-semibold text-foreground">
                   <span className="text-muted-foreground">Access:</span>
-                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={r.pos_enabled} disabled={mods.isPending} onChange={(e) => mods.mutate({ ws: r.workspace_id, pos: e.target.checked, workspace: r.ws_enabled })} /> POS</label>
-                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={r.ws_enabled} disabled={mods.isPending} onChange={(e) => mods.mutate({ ws: r.workspace_id, pos: r.pos_enabled, workspace: e.target.checked })} /> Workspace</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={r.pos_enabled} disabled={mods.isPending} onChange={(e) => mods.mutate({ ws: r.workspace_id, pos: e.target.checked, workspace: !e.target.checked || r.ws_enabled })} /> POS</label>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
