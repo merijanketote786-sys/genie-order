@@ -1,0 +1,75 @@
+import { useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Loader2, Send } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { listCourierAccounts, pushOrderToConfirmFlow } from "@/lib/courier.functions";
+
+type Target = { saleId: string; label: string } | { shipmentId: string; label: string };
+type Needs = { missing: string[]; name: string; phone: string; city: string; address: string };
+
+const FIELD_LABEL: Record<string, string> = { name: "Customer name", phone: "Phone", city: "City", address: "Address" };
+
+/** One-click "Push to ConfirmFlow". Asks only for missing customer details, then pushes. */
+export function useConfirmFlowPush() {
+  const qc = useQueryClient();
+  const list = useServerFn(listCourierAccounts);
+  const push = useServerFn(pushOrderToConfirmFlow);
+  const accQ = useQuery({ queryKey: ["courier-accounts"], queryFn: () => list(), staleTime: 5 * 60_000 });
+  const available = (accQ.data?.accounts ?? []).some((a) => a.courier === "confirmflow" && a.isActive);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ target: Target; needs: Needs } | null>(null);
+
+  async function run(target: Target, overrides?: Partial<Needs>): Promise<boolean> {
+    const key = "saleId" in target ? target.saleId : target.shipmentId;
+    if (busy) return false;
+    setBusy(key);
+    try {
+      const r = await push({ data: { ...("saleId" in target ? { saleId: target.saleId } : { shipmentId: target.shipmentId }), overrides: overrides ?? {} } });
+      if (r.ok) {
+        toast.success(`${target.label}: ${r.message}${r.orderId && !r.message.includes("#") ? ` Order #${r.orderId}` : ""}`);
+        qc.invalidateQueries({ queryKey: ["shipments"] }); qc.invalidateQueries({ queryKey: ["shipment-detail"] }); qc.invalidateQueries({ queryKey: ["confirmflow-status"] });
+        return true;
+      }
+      if ("needs" in r) { setAsk({ target, needs: r.needs }); return false; }
+      toast.error(`${target.label}: ${r.error}`);
+      return false;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not push to ConfirmFlow");
+      return false;
+    } finally { setBusy(null); }
+  }
+
+  const node: ReactNode = ask ? <MissingDialog ask={ask} busy={!!busy} onClose={() => setAsk(null)} onSubmit={async (v) => { if (await run(ask.target, v)) setAsk(null); }} /> : null;
+  return { available, busy, push: (t: Target) => void run(t), node };
+}
+
+function MissingDialog({ ask, busy, onClose, onSubmit }: { ask: { target: Target; needs: Needs }; busy: boolean; onClose: () => void; onSubmit: (v: Partial<Needs>) => Promise<void> }) {
+  const [v, setV] = useState({ name: ask.needs.name, phone: ask.needs.phone, city: ask.needs.city, address: ask.needs.address });
+  const fields = ["name", "phone", "city", "address"] as const;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Push {ask.target.label} to ConfirmFlow</DialogTitle>
+          <DialogDescription>ConfirmFlow needs these customer details. Missing: {ask.needs.missing.map((m) => FIELD_LABEL[m] ?? m).join(", ")}.</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void onSubmit(v); }}>
+          {fields.map((k) => (
+            <label key={k} className="block space-y-1 text-sm">
+              <span className={ask.needs.missing.includes(k) ? "font-medium text-destructive" : "text-muted-foreground"}>{FIELD_LABEL[k]}</span>
+              <Input value={v[k]} autoFocus={k === ask.needs.missing[0]} inputMode={k === "phone" ? "tel" : undefined} maxLength={k === "address" ? 2000 : k === "name" ? 255 : 100} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+            </label>
+          ))}
+          <div className="flex gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" className="flex-1" disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : <Send />} Push to ConfirmFlow</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
