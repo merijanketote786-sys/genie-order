@@ -340,6 +340,10 @@
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
 }
+/* Narrow phones: slightly smaller header buttons so the page name has room. */
+@media (max-width: 420px) {
+  .app-header .size-10 { width: 2.25rem; height: 2.25rem; }
+}
 .app-main {
   padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
   padding-right: max(0.75rem, env(safe-area-inset-right, 0px));

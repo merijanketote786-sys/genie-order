@@ -155,7 +155,7 @@ function AppShellInner({
               </span>
               <div className="min-w-0">
                 <p className="truncate text-[9px] font-bold uppercase text-muted-foreground">{brand}</p>
-                 <p className="truncate font-display text-sm font-bold text-foreground">{title}</p>
+                 <p className="line-clamp-2 font-display text-sm font-bold leading-tight text-foreground [overflow-wrap:anywhere]">{title}</p>
               </div>
             </div>
             <div className="hidden min-w-0 xl:block">
