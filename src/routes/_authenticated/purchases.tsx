@@ -20,6 +20,8 @@ import { usePrintCenter } from "@/components/print-center";
 import { StoreSwitcher, useActiveStore } from "@/components/store-switcher";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { UserPlus } from "lucide-react";
+import { ScanButton } from "@/components/barcode-scanner";
+import { findByCode } from "@/lib/product-codes";
 import { askReason } from "@/lib/ask-reason";
 import { purchaseSaveError } from "@/lib/purchase-save-guard";
 
@@ -112,7 +114,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
   const pickParty = (p: (typeof partyOptions)[number]) => { setSelectedParty(p); setPartySearch(p.name); setPartyOpen(false); };
   const matches = useMemo(() => {
     const t = term.trim().toLowerCase();
-    return t && !staged ? products.filter((p) => p.name.toLowerCase().includes(t)).slice(0, 8) : [];
+    return t && !staged ? products.filter((p) => p.name.toLowerCase().includes(t) || (p.sku ?? "").toLowerCase() === t || (p.barcode ?? "").toLowerCase() === t).slice(0, 8) : [];
   }, [products, term, staged]);
 
   const lineTotal = (l: Line) => { const b = Math.max(0, num(l.qty) * num(l.rate) - num(l.discount)); return b + (b * num(l.tax)) / 100; };
@@ -148,6 +150,8 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
     const name = term.trim();
     if (!name) return;
     if (!staged) {
+      const byCode = findByCode(products, name);
+      if (byCode) return stage(byCode);
       const exact = products.find((p) => p.name.toLowerCase() === name.toLowerCase());
       if (matches.length) return stage(matches[Math.min(hi, matches.length - 1)]);
       if (exact) return stage(exact);
@@ -398,10 +402,13 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && (e.target as HTMLElement).tagName !== "BUTTON") { e.preventDefault(); void confirm(); } else if (e.key === "Escape") clearEntry(); }}>
                 <div className={GRID}>
                   <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><Zap className="size-4" /></span>
-                  <input ref={searchRef} className={`${cell} font-medium`} value={term} autoFocus aria-label="Search product"
+                  <div className="flex min-w-0 items-center gap-1">
+                  <input ref={searchRef} className={`${cell} min-w-0 flex-1 font-medium`} value={term} autoFocus aria-label="Search product"
                     onChange={(e) => { setTerm(e.target.value); setStaged(null); setHi(0); }}
                     onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); } }}
-                    placeholder="Search or type new product · ↑↓ select · Enter add" />
+                    placeholder="Search, scan barcode or type new product · Enter add" />
+                    <ScanButton label="Scan item barcode" size="icon-sm" className="h-9 w-9 shrink-0" onCode={(code) => { const p = findByCode(products, code); if (p) stage(p); else { setTerm(code); setStaged(null); toast.error(`No item with code ${code}`); } }} />
+                  </div>
                   <input className={cell} value={sf.qty} inputMode="decimal" aria-label="Qty" placeholder="Qty · Tab next" onChange={(e) => setSf({ ...sf, qty: e.target.value })} />
                   <UnitSelect value={sf.unit} onChange={(v) => setSf({ ...sf, unit: v })} className={cell} label="Unit" />
                   <input className={cell} value={sf.rate} inputMode="decimal" aria-label="Price/Unit" placeholder="Rate · Enter adds" onChange={(e) => setSf({ ...sf, rate: e.target.value })} />
