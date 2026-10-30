@@ -22,8 +22,8 @@ export const COURIER_FIELDS: Record<string, { key: string; label: string; secret
   manual: [],
   custom: [],
   confirmflow: [
-    { key: "outboundUrl", label: "ConfirmFlow order API URL (from their developer)" },
-    { key: "apiKey", label: "ConfirmFlow API key (optional)", secret: true },
+    { key: "apiKey", label: "ConfirmFlow Order API key", secret: true, help: "ConfirmFlow → Settings → Integrations → CRM / Order API → Generate / rotate key. Copy it once and paste it here." },
+    { key: "orderPrefix", label: "Order number prefix (optional, default HBPOS-)", help: "ConfirmFlow order numbers become prefix + invoice number, e.g. HBPOS-INV-00054." },
     { key: "webhookSecret", label: "Webhook secret (optional, for signature check)", secret: true },
   ],
 };
@@ -32,7 +32,7 @@ export const STATUS_LABEL: Record<string, string> = {
   draft: "Draft", awaiting_confirmation: "Awaiting confirmation", confirmed: "Confirmed", cancelled: "Cancelled",
   booked: "Booked", booking_failed: "Booking failed", in_transit: "In transit", out_for_delivery: "Out for delivery",
   delivered: "Delivered", returned: "Returned", attempted: "Delivery attempted",
-  sent_to_confirmflow: "Sent to ConfirmFlow", awaiting_confirmflow: "Waiting for ConfirmFlow",
+  sent_to_confirmflow: "Sent to ConfirmFlow", awaiting_confirmflow: "Waiting for ConfirmFlow", confirmflow_failed: "ConfirmFlow push failed",
   pickup_requested: "Pickup requested", cancel_requested: "Cancel requested", cancel_failed: "Cancel failed",
 };
 
