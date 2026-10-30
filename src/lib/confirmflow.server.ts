@@ -163,6 +163,8 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     return { ok: true, already: true, orderId: done.confirmflow_order_id, externalId: done.external_id, orderNumber: "draft" in target ? (done.order_number ?? reservedNumber) : undefined, message: `Already in ConfirmFlow${done.confirmflow_order_id ? ` (order #${done.confirmflow_order_id})` : ""}.` };
   }
 
+  const method = String(((acc.settings ?? {}) as Record<string, unknown>)["shippingMethod"] ?? "").trim();
+  if (method) src.shippingMethod = method;
   const built = buildConfirmFlowOrder(src);
   if (built.missing.length) return { ok: false, needs: { missing: built.missing, name: src.name ?? "", phone: src.phone ?? "", city: src.city ?? "", address: src.address ?? "" } };
   if (!built.order) return { ok: false, error: built.error ?? "Order could not be prepared", retryable: false };
