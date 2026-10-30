@@ -406,17 +406,30 @@ export const pushOrderToConfirmFlow = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({
     saleId: z.string().uuid().optional(),
     shipmentId: z.string().uuid().optional(),
+    draft: z.object({
+      clientRef: z.string().uuid(),
+      kind: z.enum(["sale", "quotation"]),
+      name: z.string().max(255).default(""),
+      phone: z.string().max(50).default(""),
+      city: z.string().max(100).default(""),
+      address: z.string().max(2000).default(""),
+      total: z.number().min(0).max(99_999_999.99),
+      delivery: z.number().min(0).max(99_999_999.99).default(0),
+      paid: z.number().min(0).max(99_999_999.99).default(0),
+      note: z.string().max(6000).optional(),
+      lines: z.array(z.object({ name: z.string().max(255), qty: z.number().positive().max(1_000_000), rate: z.number().min(0).max(99_999_999.99).optional(), sku: z.string().max(100).optional(), unit: z.string().max(40).optional() })).min(1).max(200),
+    }).optional(),
     overrides: z.object({
       name: z.string().trim().min(1).max(255).optional(),
       phone: z.string().trim().min(7).max(50).optional(),
       city: z.string().trim().min(2).max(100).optional(),
       address: z.string().trim().min(3).max(2000).optional(),
     }).default({}),
-  }).refine((x) => !!x.saleId !== !!x.shipmentId, "Choose an invoice or a shipment").parse(d))
+  }).refine((x) => [x.saleId, x.shipmentId, x.draft].filter(Boolean).length === 1, "Choose an invoice, a shipment or the current bill").parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "create_sale");
     const { pushToConfirmFlow } = await import("./confirmflow.server");
-    return await pushToConfirmFlow(a, ws, context.userId, data.saleId ? { saleId: data.saleId } : { shipmentId: data.shipmentId! }, data.overrides);
+    return await pushToConfirmFlow(a, ws, context.userId, data.draft ? { draft: data.draft } : data.saleId ? { saleId: data.saleId } : { shipmentId: data.shipmentId! }, data.overrides);
   });
 
 export const confirmFlowPushStatus = createServerFn({ method: "POST" })
