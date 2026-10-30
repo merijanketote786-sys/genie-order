@@ -56,7 +56,7 @@ export interface Overrides { name?: string; phone?: string; city?: string; addre
 export type PushResponse =
   | { ok: true; already: boolean; orderId: number | null; externalId: string; message: string; orderNumber?: string }
   | { ok: false; needs: { missing: MissingField[]; name: string; phone: string; city: string; address: string } }
-  | { ok: false; error: string; retryable: boolean };
+  | { ok: false; error: string; retryable: boolean; orderNumber?: string };
 
 async function saleSource(a: Admin, ws: string, saleId: string) {
   const { data: sale } = await a.from("pos_sales").select("id, doc_type, doc_number, status, client_ref, customer_id, customer_name, customer_phone, delivery, grand_total, balance, notes, payload").eq("id", saleId).eq("workspace_id", ws).maybeSingle();
@@ -100,7 +100,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
       // Unsaved bill without a number: take the real next invoice/estimate number once (re-used on every retry);
       // the billing page saves the bill with this same number so POS and ConfirmFlow match.
       const prev = (await a.from("pos_confirmflow_pushes").select("order_number").eq("workspace_id", ws).eq("external_id", externalId).maybeSingle()).data;
-      if (prev?.order_number) orderNumber = String(prev.order_number);
+      if (prev?.order_number && prev.order_number !== externalId) orderNumber = String(prev.order_number);
       else {
         const who = { name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone, city: overrides.city ?? d.city, address: overrides.address ?? d.address };
         const miss = missingFields(who);

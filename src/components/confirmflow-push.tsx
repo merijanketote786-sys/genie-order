@@ -20,7 +20,7 @@ export type DraftPush = {
   total: number; delivery: number; paid: number; note?: string;
   lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
 };
-type Target = { saleId: string; label: string } | { shipmentId: string; label: string } | { draft: DraftPush; label: string };
+type Target = { saleId: string; label: string } | { shipmentId: string; label: string } | { draft: DraftPush; label: string; /** Receives the number reserved for an unsaved bill so it saves with the same number. */ onNumber?: (n: string) => void };
 type Needs = { missing: string[]; name: string; phone: string; city: string; address: string };
 
 const FIELD_LABEL: Record<string, string> = { name: "Customer name", phone: "Phone", city: "City", address: "Address" };
@@ -36,8 +36,13 @@ export function useConfirmFlowPush() {
   const [ask, setAsk] = useState<{ target: Target; needs: Needs } | null>(null);
 
   async function run(target: Target, overrides?: Partial<Needs>): Promise<boolean> {
+    const r = await runFull(target, overrides);
+    return r.ok;
+  }
+  /** Same as run, but also reports the invoice/estimate number ConfirmFlow got (for unsaved bills). */
+  async function runFull(target: Target, overrides?: Partial<Needs>): Promise<{ ok: boolean; orderNumber?: string }> {
     const key = "saleId" in target ? target.saleId : "draft" in target ? target.draft.clientRef : target.shipmentId;
-    if (busy) return false;
+    if (busy) return { ok: false };
     setBusy(key);
     try {
       const ref = "saleId" in target ? { saleId: target.saleId } : "draft" in target ? { draft: target.draft } : { shipmentId: target.shipmentId };
@@ -45,14 +50,16 @@ export function useConfirmFlowPush() {
       if (r.ok) {
         toast.success(`${target.label}: ${r.message}${r.orderId && !r.message.includes("#") ? ` Order #${r.orderId}` : ""}`);
         qc.invalidateQueries({ queryKey: ["shipments"] }); qc.invalidateQueries({ queryKey: ["shipment-detail"] }); qc.invalidateQueries({ queryKey: ["confirmflow-status"] });
-        return true;
+        if (r.orderNumber && "draft" in target) target.onNumber?.(r.orderNumber);
+        return { ok: true, orderNumber: r.orderNumber };
       }
-      if ("needs" in r) { setAsk({ target, needs: r.needs }); return false; }
+      if ("needs" in r) { setAsk({ target, needs: r.needs }); return { ok: false }; }
+      if (r.orderNumber && "draft" in target) target.onNumber?.(r.orderNumber);
       toast.error(`${target.label}: ${r.error}`);
-      return false;
+      return { ok: false, orderNumber: r.orderNumber };
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not push to ConfirmFlow");
-      return false;
+      return { ok: false };
     } finally { setBusy(null); }
   }
 

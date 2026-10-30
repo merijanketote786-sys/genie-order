@@ -805,8 +805,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   /** Pushes the current (unsaved) bill with the popup's details; nothing is saved in the POS. */
   const pushDraft = (message: string) => {
     if (!cart.length) return toast.error("Add at least one item to the bill first");
-    const number = (displayedNumber || editing?.number || "").trim();
-    if (!number) return toast.error("Save the bill first (or type the Invoice #) so ConfirmFlow gets the same number as POS");
+    // No number yet: ConfirmFlow reserves the next real number and the bill keeps it, so saving uses the same number.
+    const number = (displayedNumber || editing?.number || "").trim() || undefined;
     cf.push({
       label: estimate ? "Estimate" : "Bill",
       draft: {
@@ -815,6 +815,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
         total, delivery: n(delivery), paid: Math.min(paidNum, total), note: message,
         lines: cart.map((l) => ({ name: l.name, qty: l.qty, rate: l.price, sku: l.sku || undefined, unit: packLabel(l) })),
       },
+      onNumber: (num) => { if (!editing && !manualNumber.trim()) { setManualNumber(num); toast.message(`${estimate ? "Estimate" : "Invoice"} number ${num} reserved — this bill will save with it`); } },
     });
   };
   const whatsapp = (r: ReceiptInput) => {
