@@ -802,14 +802,6 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  /** Saves the bill (or estimate) like Save, then sends it to ConfirmFlow in the same click. */
-  const saveAndPush = async () => {
-    const r = await checkout("sale", false);
-    if (!r || typeof r !== "object") return;
-    if (r.id) cf.push({ saleId: r.id, label: r.number });
-    else toast.info(`${r.number} saved on this device — push it to ConfirmFlow after it syncs`);
-  };
-  const pushLabel = estimate ? "Save Estimate + Push to ConfirmFlow" : "Save + Push to ConfirmFlow";
   /** Pushes the current (unsaved) bill with the popup's details; nothing is saved in the POS. */
   const pushDraft = (message: string) => {
     if (!cart.length) return toast.error("Add at least one item to the bill first");
@@ -1313,7 +1305,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("held", false)}><Pause /> Hold (F10)</Button>
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)}><FileText /> Quotation</Button>
             </div>
-            {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => void saveAndPush()}><Send /> {pushLabel}</Button> : null}
+            {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => pushDraft("")}><Send /> Push to ConfirmFlow</Button> : null}
             <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: "Push to ConfirmFlow", icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
             <p className="text-[11px] text-muted-foreground"><K>Ctrl+S</K> / <K>F9</K> save + print · <K>Ctrl+Enter</K> save without print · <K>Ctrl+Shift+H</K> hold · <K>Alt+N</K> new bill</p>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
