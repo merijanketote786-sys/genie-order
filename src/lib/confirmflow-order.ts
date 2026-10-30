@@ -45,6 +45,8 @@ export interface OrderSource {
   summary?: string | null;
   pieces?: number;
   note?: string | null;
+  /** Shown in ConfirmFlow; defaults to externalId. */
+  orderNumber?: string;
 }
 
 export type MissingField = "name" | "phone" | "city" | "address";
@@ -60,6 +62,19 @@ export function confirmFlowExternalId(prefix: string | null | undefined, docNumb
   const tail = suffix ? `-${suffix.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}` : "";
   return `${p}${doc}`.slice(0, 50 - tail.length) + tail;
 }
+
+/** Short tag for an unsaved bill, taken from its save reference so the saved invoice can be matched later. */
+export function draftTag(clientRef: string) {
+  return `DRAFT-${clientRef.replace(/[^A-Za-z0-9]/g, "").slice(0, 12).toUpperCase()}`;
+}
+
+/** Stable ConfirmFlow ID for an unsaved bill pushed from the WhatsApp popup. */
+export function draftExternalId(prefix: string | null | undefined, clientRef: string) {
+  return confirmFlowExternalId(prefix, draftTag(clientRef));
+}
+
+/** Keeps the message's line breaks (WhatsApp text) while trimming extra spaces. */
+const cutNote = (s: string | null | undefined, n: number) => String(s ?? "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
 
 export function missingFields(s: Pick<OrderSource, "name" | "phone" | "city" | "address">): MissingField[] {
   const m: MissingField[] = [];
@@ -88,7 +103,7 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
   const whole = lines.length >= 1 && lines.length <= 100 && lines.every((l) => Number.isInteger(Number(l.qty)) && Number(l.qty) >= 1 && Number(l.qty) <= 1000);
   const order: ConfirmFlowOrder = {
     external_id: s.externalId,
-    order_number: s.externalId.slice(0, 50),
+    order_number: (s.orderNumber || s.externalId).slice(0, 50),
     customer_name: cut(s.name, 255),
     customer_phone: cut(s.phone, 50),
     customer_city: cut(s.city, 100),
@@ -111,7 +126,7 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
     order.product_summary = cut(fromLines || s.summary || `Order ${s.externalId}`, 2000);
     order.qty = clamp(Math.trunc(Number(s.pieces) || 1), 1, 1000);
   }
-  const note = cut(s.note, 4000);
+  const note = cutNote(s.note, 4000);
   if (note) order.note = note;
   if (o.dryRun) order.dry_run = true;
   return { order, missing, error: null };

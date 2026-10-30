@@ -1,5 +1,5 @@
 /** ConfirmFlow Order Push (server-only): sends one order, records the result, keeps retries idempotent. */
-import { CONFIRMFLOW_ENDPOINT, CONFIRMFLOW_HOST, buildConfirmFlowOrder, classifyConfirmFlowReply, confirmFlowExternalId, type ConfirmFlowOrder, type MissingField, type OrderSource, type PushOutcome } from "./confirmflow-order";
+import { CONFIRMFLOW_ENDPOINT, CONFIRMFLOW_HOST, buildConfirmFlowOrder, draftExternalId, draftTag, classifyConfirmFlowReply, confirmFlowExternalId, type ConfirmFlowOrder, type MissingField, type OrderSource, type PushOutcome } from "./confirmflow-order";
 import { safeFetch, type SafeFetchOptions } from "./safe-fetch.server";
 import { codFromInvoice } from "./shipment-rules";
 import { sourceEstimateNumber } from "./pos-doc-number";
@@ -44,7 +44,13 @@ export async function testConfirmFlowKey(apiKey: string) {
     : { ok: false, message: r.message };
 }
 
-export type PushTarget = { saleId: string } | { shipmentId: string };
+/** An unsaved bill from the billing page (details exactly as shown in the WhatsApp popup). */
+export interface DraftOrder {
+  clientRef: string; kind: "sale" | "quotation"; /** Saved bill being edited, if any. */ sourceSaleId?: string; name: string; phone: string; city: string; address: string;
+  total: number; delivery: number; paid: number; note?: string;
+  lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
+}
+export type PushTarget = { saleId: string } | { shipmentId: string } | { draft: DraftOrder };
 export interface Overrides { name?: string; phone?: string; city?: string; address?: string }
 
 export type PushResponse =
@@ -53,7 +59,7 @@ export type PushResponse =
   | { ok: false; error: string; retryable: boolean };
 
 async function saleSource(a: Admin, ws: string, saleId: string) {
-  const { data: sale } = await a.from("pos_sales").select("id, doc_type, doc_number, status, customer_id, customer_name, customer_phone, delivery, grand_total, balance, notes, payload").eq("id", saleId).eq("workspace_id", ws).maybeSingle();
+  const { data: sale } = await a.from("pos_sales").select("id, doc_type, doc_number, status, client_ref, customer_id, customer_name, customer_phone, delivery, grand_total, balance, notes, payload").eq("id", saleId).eq("workspace_id", ws).maybeSingle();
   if (!sale || (sale.doc_type !== "sale" && sale.doc_type !== "quotation")) throw new Error("Invoice or estimate not found");
   if (sale.status === "cancelled") throw new Error(sale.doc_type === "quotation" ? "This estimate is cancelled" : "This invoice is cancelled");
   // A converted estimate lives on as its invoice — push the invoice so the order is not created twice.
@@ -83,8 +89,16 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   let saleId: string | null = null;
   let shipmentId: string | null = null;
   let shipment: any = null;
-  let saleDoc: { doc_type: string; doc_number: string } | null = null;
-  if ("saleId" in target) {
+  let saleDoc: { doc_type: string; doc_number: string; client_ref?: string | null } | null = null;
+  if ("draft" in target) {
+    const d = target.draft;
+    const total = Math.max(0, Number(d.total) || 0);
+    src = {
+      externalId: draftExternalId(prefix, d.clientRef), name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone,
+      city: overrides.city ?? d.city, address: overrides.address ?? d.address, total, delivery: Number(d.delivery) || 0,
+      cod: d.kind === "quotation" ? total : Math.max(0, total - Math.max(0, Number(d.paid) || 0)), lines: d.lines, note: d.note,
+    };
+  } else if ("saleId" in target) {
     const s = await saleSource(a, ws, target.saleId);
     saleId = s.sale.id; saleDoc = s.sale;
     src = {
@@ -111,6 +125,14 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   let done = saleId
     ? (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", saleId).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data
     : (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("external_id", src.externalId).in("status", ["created", "duplicate"]).maybeSingle()).data;
+  // Editing a saved bill that is already in ConfirmFlow: the order exists, so it is not sent again.
+  if (!done && "draft" in target && target.draft.sourceSaleId) {
+    done = (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", target.draft.sourceSaleId).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data;
+  }
+  // A bill pushed from the WhatsApp popup before saving is the same ConfirmFlow order as the saved bill.
+  if (!done && saleId && saleDoc?.client_ref) {
+    done = (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).like("external_id", `%${draftTag(String(saleDoc.client_ref))}`).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data;
+  }
   // An invoice converted from an estimate that was already pushed is the same ConfirmFlow order.
   if (!done && saleId && saleDoc?.doc_type === "sale") {
     const qt = sourceEstimateNumber(String(saleDoc.doc_number));
@@ -173,7 +195,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     }
   }
   return ok
-    ? { ok: true, already: r.outcome === "duplicate", orderId: r.orderId, externalId: src.externalId, message: r.outcome === "duplicate" ? "Already in ConfirmFlow." : "Order pushed to ConfirmFlow (Pending Confirmation)." }
+    ? { ok: true, already: r.outcome === "duplicate", orderId: r.orderId, externalId: src.externalId, message: r.outcome === "duplicate" ? "Already in ConfirmFlow." : `Order pushed to ConfirmFlow${r.cfStatus ? ` (${r.cfStatus})` : ""}.` }
     : { ok: false, error: r.message, retryable: r.outcome === "retry" };
 }
 

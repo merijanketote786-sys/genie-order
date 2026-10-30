@@ -14,7 +14,13 @@ export function canPushDoc(d: { doc_type?: string | null; status?: string | null
   return (d.doc_type === "sale" || d.doc_type === "quotation") && d.status !== "cancelled" && d.status !== "converted";
 }
 
-type Target = { saleId: string; label: string } | { shipmentId: string; label: string };
+/** An unsaved bill, sent with the details shown in the billing page's WhatsApp popup. */
+export type DraftPush = {
+  clientRef: string; kind: "sale" | "quotation"; sourceSaleId?: string; name: string; phone: string; city: string; address: string;
+  total: number; delivery: number; paid: number; note?: string;
+  lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
+};
+type Target = { saleId: string; label: string } | { shipmentId: string; label: string } | { draft: DraftPush; label: string };
 type Needs = { missing: string[]; name: string; phone: string; city: string; address: string };
 
 const FIELD_LABEL: Record<string, string> = { name: "Customer name", phone: "Phone", city: "City", address: "Address" };
@@ -30,11 +36,12 @@ export function useConfirmFlowPush() {
   const [ask, setAsk] = useState<{ target: Target; needs: Needs } | null>(null);
 
   async function run(target: Target, overrides?: Partial<Needs>): Promise<boolean> {
-    const key = "saleId" in target ? target.saleId : target.shipmentId;
+    const key = "saleId" in target ? target.saleId : "draft" in target ? target.draft.clientRef : target.shipmentId;
     if (busy) return false;
     setBusy(key);
     try {
-      const r = await push({ data: { ...("saleId" in target ? { saleId: target.saleId } : { shipmentId: target.shipmentId }), overrides: overrides ?? {} } });
+      const ref = "saleId" in target ? { saleId: target.saleId } : "draft" in target ? { draft: target.draft } : { shipmentId: target.shipmentId };
+      const r = await push({ data: { ...ref, overrides: overrides ?? {} } });
       if (r.ok) {
         toast.success(`${target.label}: ${r.message}${r.orderId && !r.message.includes("#") ? ` Order #${r.orderId}` : ""}`);
         qc.invalidateQueries({ queryKey: ["shipments"] }); qc.invalidateQueries({ queryKey: ["shipment-detail"] }); qc.invalidateQueries({ queryKey: ["confirmflow-status"] });
