@@ -39,7 +39,7 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { toast } from "sonner";
@@ -1186,6 +1186,12 @@ function NameCombo({ value, options, onChange, onPick, className, wrapClass }: {
 }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.children[hi] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [hi, open]);
   const q = value.trim().toLowerCase();
   const list = useMemo(() => (q ? options.filter((o) => [o.name, o.code, o.itemCode, o.barcode].some((v) => v.toLowerCase().includes(q))) : options).slice(0, 100), [q, options]);
   const pick = (o: ItemOption) => { onPick(o); setOpen(false); };
@@ -1210,7 +1216,7 @@ function NameCombo({ value, options, onChange, onPick, className, wrapClass }: {
         }}
       />
       {open && list.length > 0 ? (
-        <ul role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+        <ul ref={listRef} role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg">
           {list.map((o, i) => (
             <li key={`${o.name}-${i}`} role="option" aria-selected={i === hi}>
               <button
