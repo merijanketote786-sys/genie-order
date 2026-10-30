@@ -340,20 +340,12 @@ function CapChip({ label, state }: { label: string; state: "available" | "unavai
 function ConfirmFlowDocs() {
   return (
     <details className="rounded-lg border border-border p-3 text-xs">
-      <summary className="cursor-pointer font-medium">ConfirmFlow developer documentation</summary>
+      <summary className="cursor-pointer font-medium">ConfirmFlow setup</summary>
       <div className="mt-2 space-y-2">
-        <p><b>1. Webhook (ConfirmFlow → HB POS):</b> POST JSON to the Webhook URL above. Fields (any of these names work):</p>
-        <pre className="overflow-x-auto rounded bg-muted p-2">{`{
-  "order_ref": "INV-00054",        // HB POS invoice number (required)
-  "status": "confirmed",           // confirmed | cancelled | booked | in_transit | delivered | returned
-  "tracking_number": "CN123456",   // optional
-  "courier": "PostEx",             // optional
-  "event_id": "evt_123"            // optional, repeated events are ignored
-}`}</pre>
-        <p>Optional security: if a Webhook secret is saved, send header <code>X-Signature</code> = hex HMAC-SHA256(secret, raw body). Reply is <code>{`{"ok":true}`}</code>.</p>
-        <p><b>2. Order push (HB POS → ConfirmFlow):</b> if an "order API URL" (https, public) is saved, every new ConfirmFlow shipment is POSTed there with header <code>Authorization: Bearer &lt;API key&gt;</code>:</p>
-        <pre className="overflow-x-auto rounded bg-muted p-2">{`{ "order_ref", "customer_name", "customer_phone", "address",
-  "city", "cod_amount", "weight_kg", "pieces", "items", "remarks" }`}</pre>
+        <p><b>1. Connect:</b> in ConfirmFlow open <b>Settings → Integrations → CRM / Order API</b> and press <b>Generate / rotate key</b>. Press <b>+ ConfirmFlow</b> above, paste the key into “ConfirmFlow Order API key” and Save. Press <b>Test</b> — it sends a dry run that creates no order.</p>
+        <p><b>2. Push orders:</b> use <b>Push to ConfirmFlow</b> after saving a bill, in <b>Invoices → ⋮</b>, or in <b>Shipments</b> (one shipment or many selected). Each order goes to ConfirmFlow as <i>Pending Confirmation</i> with the invoice items, total (incl. delivery), advance paid and COD. Pushing again never creates a second order.</p>
+        <p><b>3. Limits from ConfirmFlow:</b> 60 orders per minute; an order already in ConfirmFlow cannot be changed from here — edit it in the ConfirmFlow portal. ConfirmFlow v1 does not send status back, so tracking still comes from the courier.</p>
+        <p className="text-muted-foreground">Optional: the Webhook URL above can receive status updates if ConfirmFlow adds them later.</p>
       </div>
     </details>
   );
