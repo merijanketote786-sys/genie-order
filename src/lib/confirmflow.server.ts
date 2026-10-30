@@ -1,5 +1,5 @@
 /** ConfirmFlow Order Push (server-only): sends one order, records the result, keeps retries idempotent. */
-import { CONFIRMFLOW_ENDPOINT, CONFIRMFLOW_HOST, buildConfirmFlowOrder, draftExternalId, draftTag, classifyConfirmFlowReply, confirmFlowExternalId, type ConfirmFlowOrder, type MissingField, type OrderSource, type PushOutcome } from "./confirmflow-order";
+import { CONFIRMFLOW_ENDPOINT, CONFIRMFLOW_HOST, buildConfirmFlowOrder, missingFields, draftExternalId, draftTag, classifyConfirmFlowReply, confirmFlowExternalId, type ConfirmFlowOrder, type MissingField, type OrderSource, type PushOutcome } from "./confirmflow-order";
 import { safeFetch, type SafeFetchOptions } from "./safe-fetch.server";
 import { codFromInvoice } from "./shipment-rules";
 import { sourceEstimateNumber } from "./pos-doc-number";
@@ -54,9 +54,9 @@ export type PushTarget = { saleId: string } | { shipmentId: string } | { draft: 
 export interface Overrides { name?: string; phone?: string; city?: string; address?: string }
 
 export type PushResponse =
-  | { ok: true; already: boolean; orderId: number | null; externalId: string; message: string }
+  | { ok: true; already: boolean; orderId: number | null; externalId: string; message: string; orderNumber?: string }
   | { ok: false; needs: { missing: MissingField[]; name: string; phone: string; city: string; address: string } }
-  | { ok: false; error: string; retryable: boolean };
+  | { ok: false; error: string; retryable: boolean; orderNumber?: string };
 
 async function saleSource(a: Admin, ws: string, saleId: string) {
   const { data: sale } = await a.from("pos_sales").select("id, doc_type, doc_number, status, client_ref, customer_id, customer_name, customer_phone, delivery, grand_total, balance, notes, payload").eq("id", saleId).eq("workspace_id", ws).maybeSingle();
@@ -89,12 +89,30 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   let saleId: string | null = null;
   let shipmentId: string | null = null;
   let shipment: any = null;
+  let reservedNumber: string | undefined;
   let saleDoc: { doc_type: string; doc_number: string; client_ref?: string | null } | null = null;
   if ("draft" in target) {
     const d = target.draft;
     const total = Math.max(0, Number(d.total) || 0);
+    const externalId = draftExternalId(prefix, d.clientRef);
+    let orderNumber = (d.orderNumber ?? "").trim();
+    if (!orderNumber) {
+      // Unsaved bill without a number: take the real next invoice/estimate number once (re-used on every retry);
+      // the billing page saves the bill with this same number so POS and ConfirmFlow match.
+      const prev = (await a.from("pos_confirmflow_pushes").select("order_number").eq("workspace_id", ws).eq("external_id", externalId).maybeSingle()).data;
+      if (prev?.order_number && prev.order_number !== externalId) orderNumber = String(prev.order_number);
+      else {
+        const who = { name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone, city: overrides.city ?? d.city, address: overrides.address ?? d.address };
+        const miss = missingFields(who);
+        if (miss.length) return { ok: false, needs: { missing: miss, name: who.name ?? "", phone: who.phone ?? "", city: who.city ?? "", address: who.address ?? "" } };
+        const { data: num, error } = await a.rpc("pos_reserve_doc_number", { _ws: ws, _kind: d.kind });
+        if (error || !num) return { ok: false, error: "Could not get the next invoice number. Please try again.", retryable: true };
+        orderNumber = String(num);
+      }
+    }
+    reservedNumber = orderNumber;
     src = {
-      externalId: draftExternalId(prefix, d.clientRef), orderNumber: d.orderNumber || undefined, name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone,
+      externalId, orderNumber, name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone,
       city: overrides.city ?? d.city, address: overrides.address ?? d.address, total, delivery: Number(d.delivery) || 0,
       // Paid amount on the bill (sale or estimate) is the advance; only the remaining credit is COD.
       cod: Math.max(0, total - Math.max(0, Number(d.paid) || 0)), lines: d.lines, note: d.note,
@@ -142,7 +160,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   }
   if (done) {
     if (shipmentId && !done.shipment_id) await a.from("pos_confirmflow_pushes").update({ shipment_id: shipmentId, updated_at: new Date().toISOString() }).eq("id", done.id);
-    return { ok: true, already: true, orderId: done.confirmflow_order_id, externalId: done.external_id, message: `Already in ConfirmFlow${done.confirmflow_order_id ? ` (order #${done.confirmflow_order_id})` : ""}.` };
+    return { ok: true, already: true, orderId: done.confirmflow_order_id, externalId: done.external_id, orderNumber: "draft" in target ? (done.order_number ?? reservedNumber) : undefined, message: `Already in ConfirmFlow${done.confirmflow_order_id ? ` (order #${done.confirmflow_order_id})` : ""}.` };
   }
 
   const built = buildConfirmFlowOrder(src);
@@ -160,7 +178,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   if (!row) {
     const { data: prev } = await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("external_id", src.externalId).maybeSingle();
     if (!prev) return { ok: false, error: "Could not start the push. Please try again.", retryable: true };
-    if (prev.status === "created" || prev.status === "duplicate") return { ok: true, already: true, orderId: prev.confirmflow_order_id, externalId: prev.external_id, message: "Already in ConfirmFlow." };
+    if (prev.status === "created" || prev.status === "duplicate") return { ok: true, already: true, orderId: prev.confirmflow_order_id, externalId: prev.external_id, orderNumber: prev.order_number ?? reservedNumber, message: "Already in ConfirmFlow." };
     if (prev.status === "sending" && Date.now() - new Date(prev.updated_at).getTime() < 60_000) return { ok: false, error: "This order is being sent to ConfirmFlow right now. Wait a moment.", retryable: true };
     // After a timeout / 5xx / 429 the docs require the exact same body; after a rejection, send the corrected details.
     if (prev.status === "retry" || prev.status === "sending") order = prev.payload as ConfirmFlowOrder;
@@ -196,8 +214,8 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     }
   }
   return ok
-    ? { ok: true, already: r.outcome === "duplicate", orderId: r.orderId, externalId: src.externalId, message: r.outcome === "duplicate" ? "Already in ConfirmFlow." : `Order pushed to ConfirmFlow${r.cfStatus ? ` (${r.cfStatus})` : ""}.` }
-    : { ok: false, error: r.message, retryable: r.outcome === "retry" };
+    ? { ok: true, already: r.outcome === "duplicate", orderId: r.orderId, externalId: src.externalId, orderNumber: reservedNumber, message: r.outcome === "duplicate" ? "Already in ConfirmFlow." : `Order pushed to ConfirmFlow${r.cfStatus ? ` (${r.cfStatus})` : ""}.` }
+    : { ok: false, error: r.message, retryable: r.outcome === "retry", orderNumber: reservedNumber };
 }
 
 /** Latest push per invoice / shipment for showing "In ConfirmFlow" badges. */
