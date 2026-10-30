@@ -1,4 +1,5 @@
-import { setWithCodes } from "@/lib/product-codes";
+import { findByCode, setWithCodes } from "@/lib/product-codes";
+import { ScanButton } from "@/components/barcode-scanner";
 import { AppShell } from "@/components/app-shell";
 import { csvSafe } from "@/lib/csv-safe";
 import { MfgGate, useMfgStatus } from "@/components/mfg-gate";
@@ -46,6 +47,7 @@ function InventoryPage() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [adj, setAdj] = useState({ qty: "", kind: "adjust_in", note: "" });
   const [adding, setAdding] = useState(false);
+  const [newCode, setNewCode] = useState("");
   const [bulk, setBulk] = useState(false);
   const [mfgQty, setMfgQty] = useState("");
   const { data: mfg } = useMfgStatus();
@@ -106,6 +108,13 @@ function InventoryPage() {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "stock-report.csv"; a.click();
   };
 
+  // Camera / USB scanner: a known code opens the item (details, stock in/out, ledger); an unknown one starts a new item with it.
+  const scanFind = (code: string) => {
+    const p = findByCode(all, code) ?? findByCode(data?.inactive ?? [], code);
+    if (p) { setQ(code); setFilter("all"); setCat(""); setSel(p.id); setEdit(toEdit(p)); setBulk(false); toast.success(p.name); return; }
+    if (activeStore.isAllStores) { setQ(code); return toast.error(`No item with code ${code}`); }
+    setNewCode(code); setAdding(true); toast.message(`No item with code ${code} — add it as a new item`);
+  };
   const F = ({ k, label, dec }: { k: keyof Edit; label: string; dec?: boolean }) => (
     <label className="text-xs text-muted-foreground">{label}<input className={posInput} value={edit?.[k] ?? ""} inputMode={dec ? "decimal" : undefined} onChange={(e) => { const v = e.target.value; setEdit((x) => (x ? setWithCodes(x, k, v) : x)); }} /></label>
   );
@@ -126,14 +135,15 @@ function InventoryPage() {
           <Button variant={adding ? "secondary" : "outline"} disabled={activeStore.isAllStores} onClick={() => setAdding((b) => !b)}><Plus /> New item</Button>
           <Button variant={bulk ? "secondary" : "default"} disabled={activeStore.isAllStores} onClick={() => setBulk((b) => !b)}><Table2 /> {bulk ? "Close bulk update" : "Bulk update items"}</Button>
         </div>
-        {adding ? <NewPosProduct onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh(); }} /> : null}
+        {adding ? <NewPosProduct key={newCode} initialCode={newCode} onClose={() => { setAdding(false); setNewCode(""); }} onSaved={() => { setAdding(false); setNewCode(""); refresh(); }} /> : null}
         {bulk ? <BulkUpdateProducts products={all} inactiveProducts={(data?.inactive ?? []).map((p) => (activeStore.stock ? { ...p, stock: activeStore.stock.byId[p.id] ?? 0 } : p))} onClose={() => setBulk(false)} onSaved={refresh} /> : null}
         <div className={`grid gap-3 lg:grid-cols-[1.2fr_1fr] ${bulk ? "hidden" : ""}`}>
           <section className="space-y-2 rounded-xl border border-border bg-card p-3">
             <div className="flex flex-wrap gap-2">
               <label className="flex h-10 min-w-48 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
-                <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, SKU, barcode, category" />
+                <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { const p = findByCode(all, q); if (p) { e.preventDefault(); setSel(p.id); setEdit(toEdit(p)); } } }} placeholder="Name, item code, barcode, category" aria-label="Search products" />
               </label>
+              <ScanButton label="Scan item barcode" size="icon-sm" onCode={scanFind} />
               <select className={`${posInput} w-36`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter"><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
               <select className={`${posInput} w-40`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category"><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
               <Button variant="outline" onClick={exportCsv}><Download /> CSV</Button>
@@ -163,7 +173,7 @@ function InventoryPage() {
               <>
                 <div><p className="font-bold text-foreground">{cur.name}</p><p className="text-xs text-muted-foreground">Stock {cur.stock} {cur.unit} · Sale price {rs(cur.salePrice)}</p></div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <F k="sku" label="Item code" /><F k="barcode" label="Barcode" /><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={edit?.category ?? ""} onChange={(v) => setEdit((x) => (x ? { ...x, category: v } : x))} /></label><F k="brand" label="Brand" />
+                  <F k="sku" label="Item code" /><label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><input className={posInput} value={edit?.barcode ?? ""} aria-label="Barcode" onChange={(e) => { const v = e.target.value; setEdit((x) => (x ? setWithCodes(x, "barcode", v) : x)); }} /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setEdit((x) => (x ? setWithCodes(x, "barcode", code) : x))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={edit?.category ?? ""} onChange={(v) => setEdit((x) => (x ? { ...x, category: v } : x))} /></label><F k="brand" label="Brand" />
                   <F k="salePrice" label="Sale price (POS rate)" dec /><F k="purchasePrice" label="Purchase price" dec /><F k="wholesalePrice" label="Wholesale price" dec /><F k="wholesaleMinQty" label="Min wholesale qty" dec /><F k="minSalePrice" label="Min sale price" dec />
                   <F k="minStock" label="Min stock (alert)" dec /><F k="taxPercent" label="Tax %" dec />
                 </div>
