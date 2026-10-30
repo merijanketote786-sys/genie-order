@@ -96,6 +96,7 @@ export const FIELD_VARIABLES = [
   "{{currency}}",
   "{{pack}}",
   "{{code}}",
+  "{{itemcode}}",
   "{{qty}}",
   "{{date}}",
 ] as const;
@@ -246,12 +247,39 @@ export type LabelValues = {
   currency: string;
   pack: string;
   code: string;
+  /** Product item code (same as its barcode); blank for labels without one. */
+  itemcode: string;
   qty: string;
   date: string;
 };
 
+export const ITEM_CODE_FIELD_ID = "itemcode";
+
+/** Text block that prints the product's item code near the bottom of the label. */
+export function itemCodeField(printer: Pick<PrinterProfile, "widthMm" | "heightMm">): LabelField {
+  return {
+    id: ITEM_CODE_FIELD_ID,
+    label: "Item code",
+    template: "Item code: {{itemcode}}",
+    enabled: true,
+    xMm: 1,
+    yMm: Math.max(0, printer.heightMm - 3.2),
+    widthMm: Math.max(10, printer.widthMm - 2),
+    fontPt: 6,
+    fontFamily: DEFAULT_FONT_FAMILY,
+    bold: true,
+    italic: false,
+    uppercase: false,
+    underline: false,
+    align: "center",
+  };
+}
+
 /** Template ke {{variables}} bharta hai aur khali tukde saaf karta hai. */
 export function renderTemplate(template: string, values: LabelValues) {
+  // A line built only from variables that are all blank prints nothing (no stray "Item code:").
+  const vars = [...template.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]!);
+  if (vars.length && vars.every((k) => !String((values as Record<string, string>)[k] ?? "").trim())) return "";
   const out = template.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, key: string) => {
     const v = (values as Record<string, string>)[key];
     return v == null ? "" : v;

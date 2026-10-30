@@ -7,11 +7,12 @@ import { UnitSelect } from "@/components/unit-select";
 import { posInput } from "@/components/pos-subnav";
 import { useActiveStore } from "@/components/store-switcher";
 import { bulkUpdateProducts, listInventory, type InvProduct } from "@/lib/inventory.functions";
+import { setWithCodes } from "@/lib/product-codes";
 
 type Form = Record<string, string>;
 const FIELDS: { k: string; label: string; num?: boolean }[] = [
   { k: "name", label: "Product name" },
-  { k: "sku", label: "SKU" },
+  { k: "sku", label: "Item code" },
   { k: "barcode", label: "Barcode" },
   { k: "category", label: "Category" },
   { k: "brand", label: "Brand" },
@@ -90,7 +91,7 @@ export function ProductEditDialog({ name, onClose }: { name: string | null; onCl
                   value={f[c.k]}
                   inputMode={c.num ? "decimal" : undefined}
                   disabled={c.k === "stock" && store.isAllStores}
-                  onChange={(e) => setF({ ...f, [c.k]: e.target.value })}
+                  onChange={(e) => setF(setWithCodes(f, c.k, e.target.value))}
                   aria-label={c.label}
                 />
               </label>

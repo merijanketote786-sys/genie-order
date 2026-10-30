@@ -638,6 +638,13 @@
       "when": 1793333548557,
       "tag": "0090_pos_reserve_doc_number",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1793371217514,
+      "tag": "0091_products_sync_item_code_barcode",
+      "breakpoints": true
     }
   ]
 }

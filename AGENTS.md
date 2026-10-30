@@ -27,9 +27,7 @@
 - POS units/categories use pos_units / pos_categories under RLS (edit_stock/admin); sub-unit factor = sub units per main unit.
 - Dashboard popups render pages in EmbeddedShell, not iframes, to preserve auth.
 - Handle rotation with shared AppShell/dialog safe-area and short-landscape CSS rather than orientation listeners or remounts, so in-progress entries survive viewport changes.
-- POS document formatting, extract and rate imports are rule-based (src/lib/template-engine.ts + per-user order_templates kinds incl. *_input); no AI calls anywhere in the app, so they work without credits and stay predictable.
 
-- POS writes (sales, purchases, returns) go through runOrQueue in src/lib/offline-sync.ts: offline saves queue in IndexedDB with a per-device number prefix and replay via the same server functions using clientRef idempotency; query cache persists to IndexedDB and a guarded service worker (published site only) caches the app shell.
 - Fixed assets use a POS-only register with workspace-scoped RLS, edit_stock writes, subscription guards and UUID upserts; register changes do not post inventory, payments or accounting journals.
 - POS D-O conversion and customer-output filtering live in the shared print helper and apply to preview, print, PDF and sharing; source invoices and global customer print settings remain unchanged.
 - POS saves use additive pos_save_doc_v3: quotation edits update the existing estimate atomically, conversion derives the invoice number from the source in the database, and other writes delegate to pos_save_sale; prior versions remain for deployed callers. pos_delete_doc_v2 checks active POS sales permission and writes audit entries directly without the restricted print-event logger.
@@ -37,7 +35,6 @@
 - POS party details are edited by existing customer/supplier IDs through the invoker-rights atomic pos_edit_party_details function; combined parties update both records together without changing historical links or balances.
 - POS purchase orders are purchases rows with doc_type order: saving posts no stock/payment/accounting; pos_convert_purchase_order atomically creates the linked purchase and marks it converted; only open orders can be cancelled.
 - Purchase financial reports query only purchase/return documents; purchase saves share UI store/credit-party guards, and order conversion enforces them server-side and atomically in the database so orders cannot affect balances or bypass read-only store mode.
-- Bulk update rate maths (percentage over purchase price) lives in the pure src/lib/bulk-pricing.ts helper and is gated by the "Rate by %" master switch; keeping the rule out of the component makes the on/off behaviour testable without rendering the grid.
 - Expenses carry an optional store_id (validated to the same workspace by trigger); moving an expense between stores only changes store_id and writes audit, never accounting, so journals stay untouched.
 - Multi-firm: each firm is its own workspace (pos_firms); pos_switch_firm switches the owner, enforces the bcrypt firm PIN server-side, then the app clears device cache and reloads. Subscriptions resolve via firm_root; staff stay in their firm. pos_transfer_firm_stock requires owning both firms and matches products by normalized_name.
 - ModuleAccessGate opens from recent saved access, re-checks once per app open, then realtime + slow polling; shell avoids per-page network calls, offline warm-up waits for idle; keeps pages fast yet revocations redirect.
@@ -49,3 +46,4 @@
 - New lines prefer product tax including zero; payloads retain inclusive mode. Shared saved-invoice adapters use persisted totals/tax, never double-deduct item discounts. Bill discounts stay post-tax; per-line two-decimal rounding matches database writes, not display precision.
 - Courier booking/shipments are written only via admin-checked courier.functions.ts and never touch stock or accounting; detailed courier security rules live in src/lib/AGENTS.md.
 - Subdirectories have their own AGENTS.md (e.g. src/lib); read it before changing files there.
+- Product item code (sku) and barcode are one value, mirrored by the products_sync_codes trigger (item code wins conflicts) and setWithCodes in forms, so scans, searches and labels agree.

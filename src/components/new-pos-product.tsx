@@ -4,6 +4,7 @@ import { UnitSelect } from "@/components/unit-select";
 import { CategoryInput } from "@/components/category-input";
 import { createPosProduct } from "@/lib/inventory.functions";
 import { UNIT_GROUPS } from "@/lib/units";
+import { setWithCodes } from "@/lib/product-codes";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -17,7 +18,7 @@ export function NewPosProduct({ onClose, onSaved }: { onClose: () => void; onSav
   const [unit, setUnit] = useState("piece");
   const [saving, setSaving] = useState(false);
   const I = ({ k, label, dec }: { k: K; label: string; dec?: boolean }) => (
-    <label className="text-xs text-muted-foreground">{label}<input className={posInput} value={f[k]} inputMode={dec ? "decimal" : undefined} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} /></label>
+    <label className="text-xs text-muted-foreground">{label}<input className={posInput} value={f[k]} inputMode={dec ? "decimal" : undefined} onChange={(e) => { const v = e.target.value; setF((x) => setWithCodes(x, k, v)); }} /></label>
   );
   const save = async () => {
     if (!f.name.trim()) return toast.error("Enter product name");
