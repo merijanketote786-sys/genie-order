@@ -228,9 +228,15 @@ export const testCourierConnection = createServerFn({ method: "POST" })
     const adapter = adapterFor(acc.courier);
     let result: { ok: boolean; message: string };
     try {
+      if (acc.courier === "confirmflow") {
+        const creds = await credentialsFor(a, acc);
+        const { testConfirmFlowKey } = await import("./confirmflow.server");
+        result = creds["apiKey"] ? await testConfirmFlowKey(creds["apiKey"]) : { ok: false, message: "Save the ConfirmFlow Order API key first" };
+      } else {
       const ctx = { creds: await credentialsFor(a, acc), config: acc.courier === "custom" ? (acc.config as CustomCourierConfig) : null };
       const problems = adapter.validateCredentials(ctx);
       result = problems.length ? { ok: false, message: problems[0]! } : adapter.capabilities(ctx.config).testConnection === "available" ? await adapter.testConnection(ctx) : { ok: true, message: "All required credentials are saved. This courier has no test endpoint, so the keys were not checked with the courier." };
+      }
     } catch (e) {
       result = { ok: false, message: e instanceof Error ? e.message.slice(0, 200) : "Test failed" };
     }
@@ -380,17 +386,46 @@ export const createShipment = createServerFn({ method: "POST" })
     let bookError: string | null = null;
     if (acc.courier === "confirmflow") {
       try {
-        const { pushToConfirmFlow } = await import("./courier-booking.server");
-        const { credentialsFor } = await import("./courier-secrets.server");
-        const r = await pushToConfirmFlow(await credentialsFor(a, acc), { docNumber, name: data.name, phone: data.phone, address: data.address, city: data.city, cod: data.cod, weightKg: data.weightKg, pieces: data.pieces, items: data.items, remarks: data.remarks, confirmUrl: "" });
-        const st = r ? "sent_to_confirmflow" : "awaiting_confirmflow";
-        await a.from("pos_shipments").update({ status: st, history: core.pushHistory(row.history, { status: st, by: "system" }) }).eq("id", row.id);
-        await core.logEvent(a, row, { status: st, by: "system" });
+        const { pushToConfirmFlow } = await import("./confirmflow.server");
+        const r = await pushToConfirmFlow(a, ws, context.userId, { shipmentId: row.id });
+        if (!r.ok) {
+          bookError = "error" in r ? r.error : `Missing: ${r.needs.missing.join(", ")}`;
+          await a.from("pos_shipments").update({ status: "awaiting_confirmflow", last_error: bookError }).eq("id", row.id);
+        }
       } catch (e) { bookError = e instanceof Error ? e.message : String(e); await a.from("pos_shipments").update({ last_error: bookError }).eq("id", row.id); }
     } else if (!data.requireConfirmation && acc.courier !== "manual" && acc.courier !== "custom") {
       try { await core.bookRow(a, row.id, "user"); } catch (e) { bookError = e instanceof Error ? e.message : String(e); }
     }
     return { shipment: await fresh(row.id), bookError, duplicate: false };
+  });
+
+/* ---------- ConfirmFlow order push (one click from invoices and shipments) ---------- */
+
+export const pushOrderToConfirmFlow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    saleId: z.string().uuid().optional(),
+    shipmentId: z.string().uuid().optional(),
+    overrides: z.object({
+      name: z.string().trim().min(1).max(255).optional(),
+      phone: z.string().trim().min(7).max(50).optional(),
+      city: z.string().trim().min(2).max(100).optional(),
+      address: z.string().trim().min(3).max(2000).optional(),
+    }).default({}),
+  }).refine((x) => !!x.saleId !== !!x.shipmentId, "Choose an invoice or a shipment").parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "create_sale");
+    const { pushToConfirmFlow } = await import("./confirmflow.server");
+    return await pushToConfirmFlow(a, ws, context.userId, data.saleId ? { saleId: data.saleId } : { shipmentId: data.shipmentId! }, data.overrides);
+  });
+
+export const confirmFlowPushStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ saleIds: z.array(z.string().uuid()).max(200).optional(), shipmentId: z.string().uuid().optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "view_pos");
+    const { pushStatus } = await import("./confirmflow.server");
+    return await pushStatus(a, ws, data);
   });
 
 const idInput = (d: unknown) => z.object({ id: z.string().uuid() }).parse(d);

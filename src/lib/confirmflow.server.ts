@@ -132,7 +132,7 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     // After a timeout / 5xx / 429 the docs require the exact same body; after a rejection, send the corrected details.
     if (prev.status === "retry" || prev.status === "sending") order = prev.payload as ConfirmFlowOrder;
     const { data: claimed } = await a.from("pos_confirmflow_pushes").update({ status: "sending", payload: order, attempts: Number(prev.attempts) + 1, account_id: acc.id, shipment_id: prev.shipment_id ?? shipmentId, updated_at: now })
-      .eq("id", prev.id).eq("status", prev.status).eq("updated_at", prev.updated_at).select("*");
+      .eq("id", prev.id).eq("status", prev.status).select("*");
     row = (claimed ?? [])[0];
     if (!row) return { ok: false, error: "This order is being sent to ConfirmFlow right now. Wait a moment.", retryable: true };
   }
