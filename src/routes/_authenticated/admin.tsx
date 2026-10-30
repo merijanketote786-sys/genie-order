@@ -36,7 +36,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   BarChart3,
-  Database,
   Download,
   Eye,
   EyeOff,
@@ -655,14 +654,6 @@ function ExportSection() {
 }
 
 /* ------------------------------- shared --------------------------------- */
-
-function Loading() {
-  return (
-    <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
-      <Loader2 className="size-4 animate-spin" /> Loading…
-    </div>
-  );
-}
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 className="px-1 font-display text-sm font-bold text-foreground">{children}</h2>;
