@@ -802,14 +802,6 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  /** Saves the bill (or estimate) like Save, then sends it to ConfirmFlow in the same click. */
-  const saveAndPush = async () => {
-    const r = await checkout("sale", false);
-    if (!r || typeof r !== "object") return;
-    if (r.id) cf.push({ saleId: r.id, label: r.number });
-    else toast.info(`${r.number} saved on this device — push it to ConfirmFlow after it syncs`);
-  };
-  const pushLabel = estimate ? "Save Estimate + Push to ConfirmFlow" : "Save + Push to ConfirmFlow";
   /** Pushes the current (unsaved) bill with the popup's details; nothing is saved in the POS. */
   const pushDraft = (message: string) => {
     if (!cart.length) return toast.error("Add at least one item to the bill first");
