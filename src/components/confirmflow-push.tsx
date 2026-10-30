@@ -43,7 +43,7 @@ export function useConfirmFlowPush() {
     } finally { setBusy(null); }
   }
 
-  const node: ReactNode = ask ? <MissingDialog ask={ask} busy={!!busy} onClose={() => setAsk(null)} onSubmit={async (v) => { if (await run(ask.target, v)) setAsk(null); }} /> : null;
+  const node: ReactNode = ask ? <MissingDialog ask={ask} busy={!!busy} onClose={() => setAsk(null)} onSubmit={async (v) => { const clean = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x ?? "").trim()]).filter(([, x]) => x)); if (await run(ask.target, clean)) setAsk(null); }} /> : null;
   return { available, busy, push: (t: Target) => void run(t), node };
 }
 
