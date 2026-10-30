@@ -805,10 +805,12 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   /** Pushes the current (unsaved) bill with the popup's details; nothing is saved in the POS. */
   const pushDraft = (message: string) => {
     if (!cart.length) return toast.error("Add at least one item to the bill first");
+    const number = (displayedNumber || editing?.number || "").trim();
+    if (!number) return toast.error("Save the bill first (or type the Invoice #) so ConfirmFlow gets the same number as POS");
     cf.push({
       label: estimate ? "Estimate" : "Bill",
       draft: {
-        clientRef: docRef.current, kind: estimate ? "quotation" : "sale", sourceSaleId: editing?.id || undefined,
+        clientRef: docRef.current, orderNumber: number, kind: estimate ? "quotation" : "sale", sourceSaleId: editing?.id || undefined,
         name: customerName.trim(), phone: customerPhone.trim(), city: customerCityArea.trim(), address: customerAddress.trim(),
         total, delivery: n(delivery), paid: Math.min(paidNum, total), note: message,
         lines: cart.map((l) => ({ name: l.name, qty: l.qty, rate: l.price, sku: l.sku || undefined, unit: packLabel(l) })),

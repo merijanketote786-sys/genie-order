@@ -16,7 +16,7 @@ export function canPushDoc(d: { doc_type?: string | null; status?: string | null
 
 /** An unsaved bill, sent with the details shown in the billing page's WhatsApp popup. */
 export type DraftPush = {
-  clientRef: string; kind: "sale" | "quotation"; sourceSaleId?: string; name: string; phone: string; city: string; address: string;
+  clientRef: string; orderNumber?: string; kind: "sale" | "quotation"; sourceSaleId?: string; name: string; phone: string; city: string; address: string;
   total: number; delivery: number; paid: number; note?: string;
   lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
 };
