@@ -178,7 +178,7 @@ const NONE: Capabilities = { testConnection: "unavailable", rates: "unavailable"
 export function capabilitiesFor(courier: string, config?: CustomCourierConfig | null): Capabilities {
   switch (courier) {
     case "postex": case "trax": case "leopards": return { ...NONE, book: "available", track: "available" };
-    case "confirmflow": return { ...NONE, book: "available", webhook: "available" };
+    case "confirmflow": return { ...NONE, testConnection: "available", book: "available", webhook: "available" };
     case "custom": {
       const e = config?.endpoints ?? {};
       const st = (op: Operation): CapabilityState => (e[op]?.enabled ? "pending" : "unavailable");

@@ -216,20 +216,6 @@ export async function postexAddresses(c: Creds): Promise<CourierAddress[]> {
   return parsePostexAddresses(r);
 }
 
-/** Optional: push the order to ConfirmFlow (endpoint provided by their developer). */
-export async function pushToConfirmFlow(c: Creds, s: ShipmentInput & { confirmUrl: string }) {
-  if (!c.outboundUrl) return null;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (c.apiKey) headers["Authorization"] = `Bearer ${c.apiKey}`;
-  return call(c.outboundUrl, {
-    method: "POST", headers,
-    body: JSON.stringify({
-      order_ref: s.docNumber, customer_name: s.name, customer_phone: s.phone, address: s.address,
-      city: s.city, cod_amount: s.cod, weight_kg: s.weightKg, pieces: s.pieces, items: s.items, remarks: s.remarks ?? "",
-    }),
-  }, c, undefined);
-}
-
 export async function hmacHex(secret: string, body: string) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
