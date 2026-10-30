@@ -18,3 +18,10 @@ export function setWithCodes<T extends Record<string, unknown>>(form: T, key: st
 export function productCode(p: { sku?: string | null; barcode?: string | null }) {
   return (p.sku || p.barcode || "").trim();
 }
+
+/** Product whose item code or barcode equals a scanned / typed code (exact, ignoring case and spaces). */
+export function findByCode<T extends { sku?: string | null; barcode?: string | null }>(list: readonly T[], code: string): T | undefined {
+  const c = code.trim().toLowerCase();
+  if (!c) return undefined;
+  return list.find((p) => (p.sku ?? "").trim().toLowerCase() === c || (p.barcode ?? "").trim().toLowerCase() === c);
+}
