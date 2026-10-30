@@ -151,7 +151,7 @@ function ShipmentsPage() {
           {accQ.data?.isAdmin ? <Button variant="secondary" onClick={() => setSettings(true)}><Settings2 className="size-4" /> Courier Settings</Button> : null}
         </div>
 
-        {cf.available ? <ShippingMethodPicker current={cf.method} canEdit={!!accQ.data?.isAdmin} couriers={(accQ.data?.accounts ?? []).filter((a) => a.courier !== "confirmflow").map((a) => a.label)} /> : null}
+        <ShippingMethodPicker currentId={cf.methodAccountId} canEdit={!!accQ.data?.isAdmin} accounts={(accQ.data?.accounts ?? []).filter((a) => a.isActive && a.courier !== "manual")} />
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
           <Stat label="Total" value={sm?.total} onClick={() => { setBooking("all"); setDelivery("all"); }} />
@@ -183,7 +183,7 @@ function ShipmentsPage() {
             <b>{selected.size} selected</b>
             <Button size="sm" variant="outline" onClick={exportSelected}><Download className="size-4" /> Export selected</Button>
             <Button size="sm" variant="outline" onClick={() => void run(pickup({ data: { ids: [...selected] } }).then((r) => openPdf(r.pdf, `postex-load-sheet-${new Date().toISOString().slice(0, 10)}.pdf`)), "Pickup requested — PostEx load sheet downloaded")}><Truck className="size-4" /> Request PostEx pickup</Button>
-            {cf.available ? <Button size="sm" variant="outline" disabled={bulkPushing} onClick={async () => {
+            {cf.available && cf.isConfirmFlow ? <Button size="sm" variant="outline" disabled={bulkPushing} onClick={async () => {
               setBulkPushing(true);
               const pick = rows.filter((r) => selected.has(r.id) && r.status !== "cancelled");
               for (const r of pick) await cf.pushAsync({ shipmentId: r.id, label: r.doc_number });
@@ -325,7 +325,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
                 <Button size="sm" onClick={() => void act(update({ data: { id: r.id, action: "confirm" } }), "Marked confirmed")}>Mark confirmed</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(update({ data: { id: r.id, action: "cancel" } }), "Marked cancelled")}>Mark cancelled</Button>
               </> : null}
-              {cf.available && r.status !== "cancelled" && !(cfPush && (cfPush.status === "created" || cfPush.status === "duplicate")) ? (
+              {cf.available && cf.isConfirmFlow && r.status !== "cancelled" && !(cfPush && (cfPush.status === "created" || cfPush.status === "duplicate")) ? (
                 <Button size="sm" variant="outline" disabled={cf.busy === r.id} onClick={() => void cf.pushAsync({ shipmentId: r.id, label: r.doc_number }).then(() => { void cfQ.refetch(); qc.invalidateQueries({ queryKey: ["shipment-detail", id] }); })}><Send className="size-4" /> {cf.busy === r.id ? "Pushing…" : cf.label}</Button>
               ) : null}
               {canBook ? <Button size="sm" onClick={() => void act(book({ data: { id: r.id } }), "Booked")}><Send className="size-4" /> Book now</Button> : null}

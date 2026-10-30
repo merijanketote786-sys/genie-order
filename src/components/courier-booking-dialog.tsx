@@ -29,7 +29,7 @@ export interface BookSource {
   shippingCharges?: number;
 }
 
-export function CourierBookingDialog({ source, business, onClose }: { source: BookSource; business: string; onClose: () => void }) {
+export function CourierBookingDialog({ source, business, onClose, accountId }: { source: BookSource; business: string; onClose: () => void; /** Preselected courier account (the firm's shipping method). */ accountId?: string }) {
   const qc = useQueryClient();
   const list = useServerFn(listCourierAccounts);
   const listShip = useServerFn(listShipments);
@@ -58,7 +58,7 @@ export function CourierBookingDialog({ source, business, onClose }: { source: Bo
 
   useEffect(() => {
     if (!f.accountId && accounts.length) {
-      const d = accounts.find((a) => a.isDefault) ?? accounts[0]!;
+      const d = accounts.find((a) => a.id === accountId) ?? accounts.find((a) => a.isDefault) ?? accounts[0]!;
       setF((p) => ({ ...p, accountId: d.id, requireConfirmation: d.courier === "confirmflow" ? false : d.settings["requireConfirmation"] !== false }));
     }
   }, [accounts, f.accountId]);

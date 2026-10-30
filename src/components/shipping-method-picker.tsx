@@ -4,38 +4,29 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2, Save, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { saveConfirmFlowShippingMethod } from "@/lib/courier.functions";
+import { saveShippingMethod } from "@/lib/courier.functions";
+import { COURIER_NAMES } from "@/lib/courier-ui";
 
-const COMMON = ["PostEx", "Leopards", "Trax", "TCS", "M&P", "Call Courier", "BlueEx", "Daewoo", "Rider", "Self pickup"];
-const OTHER = "__other__";
+type Acc = { id: string; courier: string; label: string };
 
-/** Firm-wide shipping method for ConfirmFlow pushes: shown on every Push to ConfirmFlow button and sent in the order note. */
-export function ShippingMethodPicker({ current, canEdit, couriers }: { current: string; canEdit: boolean; couriers: string[] }) {
+/** Firm-wide shipping method: ConfirmFlow or any courier with an API key. Every Push button in POS uses it. */
+export function ShippingMethodPicker({ currentId, canEdit, accounts }: { currentId: string | null; canEdit: boolean; accounts: Acc[] }) {
   const qc = useQueryClient();
-  const save = useServerFn(saveConfirmFlowShippingMethod);
-  const options = [...new Set([...couriers, ...COMMON].map((x) => x.trim()).filter(Boolean))];
-  const [pick, setPick] = useState("");
-  const [other, setOther] = useState("");
+  const save = useServerFn(saveShippingMethod);
+  const [pick, setPick] = useState(currentId ?? "");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!current) { setPick(""); setOther(""); }
-    else if (options.includes(current)) { setPick(current); setOther(""); }
-    else { setPick(OTHER); setOther(current); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current]);
-
-  const value = pick === OTHER ? other.trim() : pick;
-  const dirty = value !== current;
+  useEffect(() => setPick(currentId ?? ""), [currentId]);
+  const name = (a: Acc) => (a.label && a.label !== COURIER_NAMES[a.courier] ? `${a.label} (${COURIER_NAMES[a.courier] ?? a.courier})` : COURIER_NAMES[a.courier] ?? a.label);
+  const current = accounts.find((a) => a.id === currentId);
 
   async function onSave() {
-    if (pick === OTHER && !value) return toast.error("Type the shipping method name");
+    if (!pick) return;
     setBusy(true);
     try {
-      await save({ data: { method: value } });
+      await save({ data: { accountId: pick } });
       await qc.invalidateQueries({ queryKey: ["courier-accounts"] });
-      toast.success(value ? `Shipping method saved: ${value}` : "Shipping method cleared");
+      const a = accounts.find((x) => x.id === pick);
+      toast.success(`Shipping method saved: ${a ? name(a) : ""}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save the shipping method");
     } finally { setBusy(false); }
@@ -44,24 +35,20 @@ export function ShippingMethodPicker({ current, canEdit, couriers }: { current: 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">
       <Truck className="size-4 text-muted-foreground" />
-      <span className="text-sm font-medium">ConfirmFlow shipping method</span>
-      {canEdit ? (
+      <span className="text-sm font-medium">Shipping method</span>
+      {accounts.length === 0 ? (
+        <span className="text-sm text-muted-foreground">Add ConfirmFlow or a courier API key in Courier Settings first.</span>
+      ) : canEdit ? (
         <>
-          <select
-            aria-label="Shipping method"
-            className="h-9 min-w-40 rounded-md border border-input bg-background px-2 text-sm"
-            value={pick}
-            onChange={(e) => setPick(e.target.value)}
-          >
-            <option value="">Not set</option>
-            {options.map((o) => <option key={o} value={o}>{o}</option>)}
-            <option value={OTHER}>Other…</option>
+          <select aria-label="Shipping method" className="h-9 min-w-48 rounded-md border border-input bg-background px-2 text-sm" value={pick} onChange={(e) => setPick(e.target.value)}>
+            {!currentId ? <option value="">Choose…</option> : null}
+            {accounts.map((a) => <option key={a.id} value={a.id}>{name(a)}</option>)}
           </select>
-          {pick === OTHER ? <Input className="h-9 w-44" maxLength={60} placeholder="Method name" value={other} onChange={(e) => setOther(e.target.value)} aria-label="Other shipping method" /> : null}
-          <Button size="sm" disabled={!dirty || busy} onClick={() => void onSave()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save</Button>
+          <Button size="sm" disabled={!pick || pick === currentId || busy} onClick={() => void onSave()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save</Button>
+          <span className="text-xs text-muted-foreground">All Push buttons in POS will use this.</span>
         </>
       ) : (
-        <span className="text-sm text-muted-foreground">{current || "Not set"}</span>
+        <span className="text-sm text-muted-foreground">{current ? name(current) : "Not set"}</span>
       )}
     </div>
   );

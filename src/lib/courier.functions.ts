@@ -77,21 +77,21 @@ export const listCourierAccounts = createServerFn({ method: "GET" })
     return { isAdmin, notices, accounts: ((data ?? []) as any[]).map((r) => toSafeAccount(r, byId.get(r.id) ?? null, isAdmin)) };
   });
 
-/** Saves the firm's shipping method shown on every Push to ConfirmFlow and sent in the order note. */
-export const saveConfirmFlowShippingMethod = createServerFn({ method: "POST" })
+/** Chooses the firm's shipping method: the courier account (ConfirmFlow or one with an API key) used by every push button. Stored as the default courier account. */
+export const saveShippingMethod = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ method: z.string().trim().max(60) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ accountId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
-    const { data: rows } = await a.from("pos_courier_accounts").select("id, settings").eq("workspace_id", ws).eq("courier", "confirmflow");
-    if (!rows?.length) throw new Error("Add ConfirmFlow in Courier Settings first");
-    for (const r of rows as any[]) {
-      const settings = { ...((r.settings ?? {}) as Record<string, unknown>), shippingMethod: data.method };
-      const { error } = await a.from("pos_courier_accounts").update({ settings, updated_at: new Date().toISOString() }).eq("id", r.id).eq("workspace_id", ws);
-      if (error) throw new Error("Could not save the shipping method");
-    }
-    await audit(a, ws, context.userId, "confirmflow_shipping_method", rows[0].id, { method: data.method });
-    return { ok: true, method: data.method };
+    const { data: acc } = await a.from("pos_courier_accounts").select("id, courier, label, is_active").eq("id", data.accountId).eq("workspace_id", ws).maybeSingle();
+    if (!acc || !acc.is_active) throw new Error("Choose an active courier account");
+    if (acc.courier === "manual") throw new Error("Choose ConfirmFlow or a courier with an API key");
+    const now = new Date().toISOString();
+    await a.from("pos_courier_accounts").update({ is_default: false, updated_at: now }).eq("workspace_id", ws).neq("id", acc.id);
+    const { error } = await a.from("pos_courier_accounts").update({ is_default: true, updated_at: now }).eq("id", acc.id).eq("workspace_id", ws);
+    if (error) throw new Error("Could not save the shipping method");
+    await audit(a, ws, context.userId, "shipping_method_selected", acc.id, { courier: acc.courier, label: acc.label });
+    return { ok: true };
   });
 
 export const saveCourierAccount = createServerFn({ method: "POST" })
@@ -131,9 +131,7 @@ export const saveCourierAccount = createServerFn({ method: "POST" })
     }
     if (data.isDefault) await a.from("pos_courier_accounts").update({ is_default: false }).eq("workspace_id", ws);
     const row = {
-      // The shipping method is saved from Shipments, so editing the account keeps it.
-      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, config,
-      settings: prev?.settings?.shippingMethod ? { ...data.settings, shippingMethod: prev.settings.shippingMethod } : data.settings,
+      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, settings: data.settings, config,
       is_active: data.isActive, is_default: data.isDefault, updated_at: new Date().toISOString(),
       webhook_token: prev?.webhook_token ?? (data.courier === "confirmflow" ? newToken() : null),
     };
