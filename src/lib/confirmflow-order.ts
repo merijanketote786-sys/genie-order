@@ -102,7 +102,7 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
   const delivery = round2(clamp(Number(s.delivery) || 0, 0, total));
 
   const lines = s.lines.filter((l) => cut(l.name, 255) && Number(l.qty) > 0);
-  const whole = lines.length >= 1 && lines.length <= 100 && lines.every((l) => Number.isInteger(Number(l.qty)) && Number(l.qty) >= 1 && Number(l.qty) <= 1000);
+  const whole = lines.length >= 1 && lines.length <= (delivery > 0 ? 99 : 100) && lines.every((l) => Number.isInteger(Number(l.qty)) && Number(l.qty) >= 1 && Number(l.qty) <= 1000);
   const order: ConfirmFlowOrder = {
     external_id: s.externalId,
     order_number: (s.orderNumber || s.externalId).slice(0, 50),
@@ -123,7 +123,7 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
       if (l.sku) it.sku = cut(l.sku, 100);
       return it;
     });
-    if (delivery > 0) order.items.push(lines.length < 100 ? { name: "Delivery charges", qty: 1, price: delivery } : order.items.pop()!);
+    if (delivery > 0) order.items.push({ name: "Delivery charges", qty: 1, price: delivery });
   } else {
     const fromLines = lines.map((l) => `${cut(l.name, 200)} x ${round2(Number(l.qty))}${l.unit ? ` ${cut(l.unit, 20)}` : ""}`).join(", ");
     const deliveryText = delivery > 0 ? ` + Delivery charges Rs ${delivery}` : "";
