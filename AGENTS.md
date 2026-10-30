@@ -15,7 +15,7 @@
 
 - POS stock is tracked per store in pos_store_stock (products.stock stays the total); the browser sends the selected store as x-pos-store and database stock moves use it, so existing sale/purchase/return functions work unchanged.
 - Billing entry strips use the shared `entry-bar` / `entry-add` utilities in src/styles.css instead of per-screen background classes; this keeps the most-used row on every POS billing screen visually identical and clearly the primary control.
-- Keep the `@supports not (translate / dvh / color-mix)` fallbacks at the end of src/styles.css and add new dvh sizes there; older Android browsers (e.g. Sony Xperia) lack these features, and without the fallbacks popups open off-screen on an opaque backdrop.
+- Hand-made centered overlays carry `app-popup` (dvh height, safe-area padding, scrolling panel) and grid children get min-width 0 globally; keep `@supports not (translate / dvh / color-mix)` fallbacks at the end of src/styles.css. Phones (iPhone toolbars, old Android) otherwise cut popups and pages off-screen.
 - Invoice typography overrides live in POS printing config and are applied in the shared HTML print renderer; this keeps preview, print, and PDF consistent without changing historical transaction data.
 - Custom invoice charges are opt-in per field, stored in each sale payload, and included in the saved grand total; this preserves reprints and all downstream balances/accounting.
 - “All stores” is a read-only combined-stock view; stock-moving actions require one concrete store so inventory remains attributable and atomic.
