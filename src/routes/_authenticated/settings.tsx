@@ -4,9 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { listCouriers } from "@/lib/courier-rates.functions";
 import {
-  exportMyRecordsCsv,
   getMySettings,
   saveMyProfileName,
   saveMySettings,
@@ -14,18 +12,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-  Database,
-  Download,
   KeyRound,
   Loader2,
   Moon,
-  Package,
-  ReceiptText,
   Save,
   Settings2,
   Sun,
-  Trash2,
-  UserCog,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
