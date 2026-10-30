@@ -178,7 +178,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     if (on) setEdits((e) => { const cur = { ...orig[id], ...e[id] }; applyMk(id, cur, f, { [f]: true }); return { ...e, [id]: cur }; });
   };
   const set = (id: string, k: string, v: string) => setEdits((e) => {
-    const cur = { ...orig[id], ...e[id], [k]: v };
+    const cur = setWithCodes({ ...orig[id], ...e[id] }, k, v);
     if (k === "stock_value") { const s = Number(cur.stock) || 0; if (s > 0 && v !== "") cur.purchase_price = String(Math.round((Number(v) / s) * 100) / 100); }
     else delete cur.stock_value;
     if (k === "purchase_price" || k === "stock_value") applyMk(id, cur);
