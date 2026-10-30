@@ -97,6 +97,8 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
   if (total > MAX_AMOUNT) return { order: null, missing, error: "Order total is too large for ConfirmFlow" };
   const cod = round2(clamp(Number(s.cod) || 0, 0, total));
   const advance = round2(total - cod);
+  // The ConfirmFlow portal adds delivery_charges on top of order_total, so delivery travels inside the
+  // total (as its own item line / summary note) and delivery_charges stays 0 — otherwise it is charged twice.
   const delivery = round2(clamp(Number(s.delivery) || 0, 0, total));
 
   const lines = s.lines.filter((l) => cut(l.name, 255) && Number(l.qty) > 0);
@@ -110,7 +112,7 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
     customer_address: cut(s.address, 2000),
     currency: "PKR",
     order_total: total,
-    delivery_charges: delivery,
+    delivery_charges: 0,
     advance_payment: advance,
     cod_amount: cod,
   };
@@ -121,9 +123,11 @@ export function buildConfirmFlowOrder(s: OrderSource, o: { dryRun?: boolean } = 
       if (l.sku) it.sku = cut(l.sku, 100);
       return it;
     });
+    if (delivery > 0) order.items.push(lines.length < 100 ? { name: "Delivery charges", qty: 1, price: delivery } : order.items.pop()!);
   } else {
     const fromLines = lines.map((l) => `${cut(l.name, 200)} x ${round2(Number(l.qty))}${l.unit ? ` ${cut(l.unit, 20)}` : ""}`).join(", ");
-    order.product_summary = cut(fromLines || s.summary || `Order ${s.externalId}`, 2000);
+    const deliveryText = delivery > 0 ? ` + Delivery charges Rs ${delivery}` : "";
+    order.product_summary = cut(`${fromLines || s.summary || `Order ${s.externalId}`}${deliveryText}`, 2000);
     order.qty = clamp(Math.trunc(Number(s.pieces) || 1), 1, 1000);
   }
   const note = cutNote(s.note, 4000);

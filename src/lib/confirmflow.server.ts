@@ -96,7 +96,8 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
     src = {
       externalId: draftExternalId(prefix, d.clientRef), name: overrides.name ?? d.name, phone: overrides.phone ?? d.phone,
       city: overrides.city ?? d.city, address: overrides.address ?? d.address, total, delivery: Number(d.delivery) || 0,
-      cod: d.kind === "quotation" ? total : Math.max(0, total - Math.max(0, Number(d.paid) || 0)), lines: d.lines, note: d.note,
+      // Paid amount on the bill (sale or estimate) is the advance; only the remaining credit is COD.
+      cod: Math.max(0, total - Math.max(0, Number(d.paid) || 0)), lines: d.lines, note: d.note,
     };
   } else if ("saleId" in target) {
     const s = await saleSource(a, ws, target.saleId);
