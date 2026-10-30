@@ -185,7 +185,7 @@ function ShipmentsPage() {
               const pick = rows.filter((r) => selected.has(r.id) && r.status !== "cancelled");
               for (const r of pick) await cf.pushAsync({ shipmentId: r.id, label: r.doc_number });
               setBulkPushing(false); refresh();
-            }}><Send className="size-4" /> {bulkPushing ? "Pushing…" : "Push to ConfirmFlow"}</Button> : null}
+            }}><Send className="size-4" /> {bulkPushing ? "Pushing…" : cf.label}</Button> : null}
             <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>Clear selection</Button>
           </div>
         ) : null}
@@ -323,7 +323,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
                 <Button size="sm" variant="outline" onClick={() => void act(update({ data: { id: r.id, action: "cancel" } }), "Marked cancelled")}>Mark cancelled</Button>
               </> : null}
               {cf.available && r.status !== "cancelled" && !(cfPush && (cfPush.status === "created" || cfPush.status === "duplicate")) ? (
-                <Button size="sm" variant="outline" disabled={cf.busy === r.id} onClick={() => void cf.pushAsync({ shipmentId: r.id, label: r.doc_number }).then(() => { void cfQ.refetch(); qc.invalidateQueries({ queryKey: ["shipment-detail", id] }); })}><Send className="size-4" /> {cf.busy === r.id ? "Pushing…" : "Push to ConfirmFlow"}</Button>
+                <Button size="sm" variant="outline" disabled={cf.busy === r.id} onClick={() => void cf.pushAsync({ shipmentId: r.id, label: r.doc_number }).then(() => { void cfQ.refetch(); qc.invalidateQueries({ queryKey: ["shipment-detail", id] }); })}><Send className="size-4" /> {cf.busy === r.id ? "Pushing…" : cf.label}</Button>
               ) : null}
               {canBook ? <Button size="sm" onClick={() => void act(book({ data: { id: r.id } }), "Booked")}><Send className="size-4" /> Book now</Button> : null}
               {!r.tracking_number && r.confirmation !== "cancelled" ? <Button size="sm" variant="outline" onClick={() => onTracking(r.id)}>Enter tracking no.</Button> : null}
