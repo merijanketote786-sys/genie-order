@@ -138,9 +138,9 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       if (fKind === "has_min" && p.minStock == null) return false;
       if (fKind === "no_min" && p.minStock != null) return false;
       if (fCat && p.category !== fCat) return false;
-      return !t || [p.name, p.sku, p.barcode, p.category, p.brand].some((v) => v.toLowerCase().includes(t));
+      return !t || [p.name, p.sku, p.barcode, p.category, p.brand, edits[p.id]?.sku ?? ""].some((v) => v.toLowerCase().includes(t));
     });
-  }, [pool, q, fKind, fCat]);
+  }, [pool, q, fKind, fCat, edits]);
   const rowOf = (id: string): Row => { const r = { ...orig[id], ...edits[id] }; return { ...r, stock_value: edits[id]?.stock_value ?? val(r) }; };
   // Auto pricing from purchase price: sale = purchase + sale%, wholesale = purchase + wholesale%
   const [mk, setMk] = useState({ salePct: "45", wsPct: "15", saleOn: true, wsOn: true, pctOn: true });
