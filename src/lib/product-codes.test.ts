@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { findByCode, productCode, setWithCodes } from "./product-codes";
+import { findByCode, nextCodes, productCode, setWithCodes } from "./product-codes";
 
 test("typing an item code fills the barcode", () => {
   assert.deepEqual(setWithCodes({ sku: "", barcode: "", name: "A" }, "sku", "1001"), { sku: "1001", barcode: "1001", name: "A" });
@@ -20,4 +20,14 @@ test("scanned barcode 8964000 finds the item with that code", () => {
 });
 test("a partial code does not pick an item", () => {
   assert.equal(findByCode([{ sku: "8964000", barcode: "8964000" }], "8964"), undefined);
+});
+
+test("auto codes continue after the highest existing number, 8 digits by default", () => {
+  assert.deepEqual(nextCodes(["00011595", "ABC", "", "00000012"], 3), ["00011596", "00011597", "00011598"]);
+  assert.deepEqual(nextCodes([], 2), ["00000001", "00000002"]);
+});
+
+test("auto codes skip codes already in use and respect prefix, start and digits", () => {
+  assert.deepEqual(nextCodes(["HB0005", "hb0007"], 3, { prefix: "HB", digits: 4, start: 6 }), ["HB0006", "HB0008", "HB0009"]);
+  assert.deepEqual(nextCodes(["HB12", "77"], 1, { prefix: "HB" }), ["HB00000013"]);
 });
