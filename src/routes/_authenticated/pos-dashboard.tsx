@@ -97,6 +97,7 @@ function PosDashboardPage() {
   const { data: mfg } = useMfgStatus();
   const [partiesOpen, setPartiesOpen] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [attOpen, setAttOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [payDir, setPayDir] = useState<"in" | "out">("in");
@@ -129,6 +130,7 @@ function PosDashboardPage() {
       { label: "Units", icon: Ruler, run: () => setPop({ title: "Units & conversions", kind: "units" }) },
       { label: "Categories", icon: Tags, run: () => setPop({ title: "Item categories", kind: "categories" }) },
       { label: "Inventory", icon: Boxes, run: page("/inventory", "Inventory"), show: can("edit_stock") },
+      { label: "Stock transfer", icon: ArrowRightLeft, run: () => setTransferOpen(true), show: can("edit_stock") },
       { label: "Manufacture", icon: Factory, run: () => setMfgOpen(true), show: !!mfg?.canManufacture },
     ]),
     G("People", [
@@ -181,6 +183,7 @@ function PosDashboardPage() {
           ) : null}
           <ManufactureDialog open={mfgOpen} onOpenChange={setMfgOpen} />
           <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} />
+          {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
           <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} />
           <PartiesDialog open={partiesOpen} onOpenChange={setPartiesOpen} />
           <PaymentInOutDialog open={payOpen} onOpenChange={setPayOpen} dir={payDir} onDirChange={setPayDir} />
