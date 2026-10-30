@@ -1,0 +1,177 @@
+/** ConfirmFlow Order Push (server-only): sends one order, records the result, keeps retries idempotent. */
+import { CONFIRMFLOW_ENDPOINT, CONFIRMFLOW_HOST, buildConfirmFlowOrder, classifyConfirmFlowReply, confirmFlowExternalId, type ConfirmFlowOrder, type MissingField, type OrderSource, type PushOutcome } from "./confirmflow-order";
+import { safeFetch, type SafeFetchOptions } from "./safe-fetch.server";
+import { codFromInvoice } from "./shipment-rules";
+
+type Admin = any;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface SendResult { outcome: PushOutcome; http: number | null; orderId: number | null; cfStatus: string | null; message: string }
+
+/** One POST with bounded backoff on timeouts / 5xx (same body + same Idempotency-Key every time). */
+export async function sendConfirmFlowOrder(apiKey: string, order: ConfirmFlowOrder, opts: Pick<SafeFetchOptions, "resolver" | "fetcher"> & { backoffMs?: number[] } = {}): Promise<SendResult> {
+  const backoff = opts.backoffMs ?? [800, 2000];
+  const body = JSON.stringify(order);
+  let last: SendResult = { outcome: "retry", http: null, orderId: null, cfStatus: null, message: "ConfirmFlow did not respond. Press Push again — the order will not be duplicated." };
+  for (let attempt = 0; attempt <= backoff.length; attempt++) {
+    try {
+      const r = await safeFetch(CONFIRMFLOW_ENDPOINT, {
+        method: "POST", body, allowHosts: [CONFIRMFLOW_HOST], maxRedirects: 0, timeoutMs: 20000, secrets: [apiKey],
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json", "Idempotency-Key": order.external_id },
+        resolver: opts.resolver, fetcher: opts.fetcher,
+      });
+      const c = classifyConfirmFlowReply(r.status, r.json);
+      last = { ...c, http: r.status };
+      if (!(c.outcome === "retry" && r.status >= 500)) return last;
+    } catch {
+      // Timeout / network: the order may or may not be saved — retrying with the same ID is safe.
+    }
+    if (attempt < backoff.length) await wait(backoff[attempt]!);
+  }
+  return last;
+}
+
+/** Synthetic dry run for "Test" in Courier Settings: checks the key, creates nothing. */
+export async function testConfirmFlowKey(apiKey: string) {
+  const { order } = buildConfirmFlowOrder({
+    externalId: "HBPOS-TEST-DRYRUN", name: "Integration Test", phone: "03001234567", city: "Lahore", address: "House 10, Example Road, Lahore",
+    total: 2500, delivery: 200, cod: 2000, lines: [{ name: "Example product", qty: 2, rate: 1150, sku: "SKU-1" }], note: "HB POS connection test",
+  }, { dryRun: true });
+  const r = await sendConfirmFlowOrder(apiKey, order!, { backoffMs: [] });
+  return r.outcome === "dry_run" || r.outcome === "created" || r.outcome === "duplicate"
+    ? { ok: true, message: "ConfirmFlow accepted the API key (dry run — no order was created)." }
+    : { ok: false, message: r.message };
+}
+
+export type PushTarget = { saleId: string } | { shipmentId: string };
+export interface Overrides { name?: string; phone?: string; city?: string; address?: string }
+
+export type PushResponse =
+  | { ok: true; already: boolean; orderId: number | null; externalId: string; message: string }
+  | { ok: false; needs: { missing: MissingField[]; name: string; phone: string; city: string; address: string } }
+  | { ok: false; error: string; retryable: boolean };
+
+async function saleSource(a: Admin, ws: string, saleId: string) {
+  const { data: sale } = await a.from("pos_sales").select("id, doc_type, doc_number, status, customer_id, customer_name, customer_phone, delivery, grand_total, balance, notes, payload").eq("id", saleId).eq("workspace_id", ws).maybeSingle();
+  if (!sale || sale.doc_type !== "sale") throw new Error("Invoice not found");
+  if (sale.status === "cancelled") throw new Error("This invoice is cancelled");
+  const { data: items } = await a.from("pos_sale_items").select("name, sku, unit, qty, rate").eq("sale_id", saleId).eq("workspace_id", ws).limit(200);
+  const ui = (sale.payload?.ui ?? sale.payload ?? {}) as Record<string, unknown>;
+  let cust: { city?: string | null; address?: string | null } | null = null;
+  if (sale.customer_id) cust = (await a.from("customers").select("city, address").eq("id", sale.customer_id).eq("workspace_id", ws).maybeSingle()).data;
+  return {
+    sale,
+    lines: ((items ?? []) as any[]).map((i) => ({ name: String(i.name ?? ""), qty: Number(i.qty), rate: Number(i.rate), sku: i.sku, unit: i.unit })),
+    name: String(sale.customer_name ?? ""), phone: String(sale.customer_phone ?? ""),
+    city: String(ui["customerCityArea"] || cust?.city || ""), address: String(ui["customerAddress"] || cust?.address || ""),
+  };
+}
+
+/** Builds the order for an invoice or shipment, then pushes it once. Already-pushed orders are returned, never re-created. */
+export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, target: PushTarget, overrides: Overrides = {}): Promise<PushResponse> {
+  const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).eq("courier", "confirmflow").eq("is_active", true).order("is_default", { ascending: false }).order("created_at").limit(1).maybeSingle();
+  if (!acc) return { ok: false, error: "Add ConfirmFlow in Shipments → Courier Settings first (paste your ConfirmFlow Order API key).", retryable: false };
+  const { credentialsFor } = await import("./courier-secrets.server");
+  const creds = await credentialsFor(a, acc);
+  if (!creds["apiKey"]) return { ok: false, error: "Save your ConfirmFlow Order API key in Shipments → Courier Settings → ConfirmFlow first.", retryable: false };
+  const prefix = creds["orderPrefix"];
+
+  let src: OrderSource;
+  let saleId: string | null = null;
+  let shipmentId: string | null = null;
+  let shipment: any = null;
+  if ("saleId" in target) {
+    const s = await saleSource(a, ws, target.saleId);
+    saleId = s.sale.id;
+    src = {
+      externalId: confirmFlowExternalId(prefix, s.sale.doc_number), name: overrides.name ?? s.name, phone: overrides.phone ?? s.phone,
+      city: overrides.city ?? s.city, address: overrides.address ?? s.address, total: Number(s.sale.grand_total), delivery: Number(s.sale.delivery),
+      cod: codFromInvoice(s.sale), lines: s.lines, note: s.sale.notes,
+    };
+  } else {
+    const { data: sh } = await a.from("pos_shipments").select("*").eq("id", target.shipmentId).eq("workspace_id", ws).maybeSingle();
+    if (!sh) throw new Error("Shipment not found");
+    if (sh.status === "cancelled") throw new Error("This shipment is cancelled");
+    shipment = sh; shipmentId = sh.id;
+    const base = { name: overrides.name ?? sh.consignee_name, phone: overrides.phone ?? sh.consignee_phone, city: overrides.city ?? sh.city, address: overrides.address ?? sh.consignee_address, cod: Number(sh.cod_amount), note: sh.remarks, pieces: Number(sh.pieces) };
+    if (sh.sale_id && !sh.additional_parcel) {
+      const s = await saleSource(a, ws, sh.sale_id);
+      saleId = s.sale.id;
+      src = { ...base, externalId: confirmFlowExternalId(prefix, s.sale.doc_number), total: Math.max(Number(sh.cod_amount), Number(s.sale.grand_total)), delivery: Number(s.sale.delivery), lines: s.lines };
+    } else {
+      src = { ...base, externalId: confirmFlowExternalId(prefix, sh.doc_number, String(sh.id).slice(0, 6)), total: Number(sh.cod_amount), delivery: Number(sh.shipping_charges ?? 0), lines: [], summary: sh.item_summary };
+    }
+  }
+
+  // An invoice that is already in ConfirmFlow (even under an older prefix) is never pushed twice.
+  const done = saleId
+    ? (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", saleId).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data
+    : (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("external_id", src.externalId).in("status", ["created", "duplicate"]).maybeSingle()).data;
+  if (done) {
+    if (shipmentId && !done.shipment_id) await a.from("pos_confirmflow_pushes").update({ shipment_id: shipmentId, updated_at: new Date().toISOString() }).eq("id", done.id);
+    return { ok: true, already: true, orderId: done.confirmflow_order_id, externalId: done.external_id, message: `Already in ConfirmFlow${done.confirmflow_order_id ? ` (order #${done.confirmflow_order_id})` : ""}.` };
+  }
+
+  const built = buildConfirmFlowOrder(src);
+  if (built.missing.length) return { ok: false, needs: { missing: built.missing, name: src.name ?? "", phone: src.phone ?? "", city: src.city ?? "", address: src.address ?? "" } };
+  if (!built.order) return { ok: false, error: built.error ?? "Order could not be prepared", retryable: false };
+
+  // Claim the push row (unique per firm + external_id) so double clicks cannot send twice at once.
+  const now = new Date().toISOString();
+  const { data: inserted } = await a.from("pos_confirmflow_pushes").upsert({
+    workspace_id: ws, account_id: acc.id, sale_id: saleId, shipment_id: shipmentId, external_id: src.externalId, order_number: built.order.order_number,
+    status: "sending", payload: built.order, attempts: 1, created_by: userId,
+  }, { onConflict: "workspace_id,external_id", ignoreDuplicates: true }).select("*");
+  let row = (inserted ?? [])[0];
+  let order = built.order;
+  if (!row) {
+    const { data: prev } = await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("external_id", src.externalId).maybeSingle();
+    if (!prev) return { ok: false, error: "Could not start the push. Please try again.", retryable: true };
+    if (prev.status === "created" || prev.status === "duplicate") return { ok: true, already: true, orderId: prev.confirmflow_order_id, externalId: prev.external_id, message: "Already in ConfirmFlow." };
+    if (prev.status === "sending" && Date.now() - new Date(prev.updated_at).getTime() < 60_000) return { ok: false, error: "This order is being sent to ConfirmFlow right now. Wait a moment.", retryable: true };
+    // After a timeout / 5xx / 429 the docs require the exact same body; after a rejection, send the corrected details.
+    if (prev.status === "retry" || prev.status === "sending") order = prev.payload as ConfirmFlowOrder;
+    const { data: claimed } = await a.from("pos_confirmflow_pushes").update({ status: "sending", payload: order, attempts: Number(prev.attempts) + 1, account_id: acc.id, shipment_id: prev.shipment_id ?? shipmentId, updated_at: now })
+      .eq("id", prev.id).eq("status", prev.status).eq("updated_at", prev.updated_at).select("*");
+    row = (claimed ?? [])[0];
+    if (!row) return { ok: false, error: "This order is being sent to ConfirmFlow right now. Wait a moment.", retryable: true };
+  }
+
+  const r = await sendConfirmFlowOrder(creds["apiKey"], order);
+  const status = r.outcome === "dry_run" ? "failed" : r.outcome;
+  await a.from("pos_confirmflow_pushes").update({
+    status, http_status: r.http, confirmflow_order_id: r.orderId, confirmflow_status: r.cfStatus, message: r.message.slice(0, 300), updated_at: new Date().toISOString(),
+  }).eq("id", row.id);
+  // Log only the ID, HTTP status and returned order ID — never the key or full customer data.
+  try {
+    await a.from("audit_log").insert({ workspace_id: ws, action: "confirmflow_push", entity: shipmentId ? "pos_shipments" : "pos_sales", entity_id: shipmentId ?? saleId, details: { external_id: src.externalId, http: r.http, outcome: r.outcome, order_id: r.orderId }, created_by: userId });
+  } catch { /* audit must not block */ }
+
+  const ok = r.outcome === "created" || r.outcome === "duplicate";
+  const sid = shipmentId ?? (saleId ? (await a.from("pos_shipments").select("id").eq("workspace_id", ws).eq("sale_id", saleId).neq("status", "cancelled").order("created_at", { ascending: false }).limit(1).maybeSingle()).data?.id : null);
+  if (sid) {
+    const core = await import("./courier-core.server");
+    const s = shipment ?? (await a.from("pos_shipments").select("*").eq("id", sid).maybeSingle()).data;
+    if (s) {
+      const note = ok ? `ConfirmFlow order${r.orderId ? ` #${r.orderId}` : ""} · ${src.externalId}` : r.message;
+      if (ok && s.courier === "confirmflow" && !s.tracking_number) {
+        await a.from("pos_shipments").update({ status: "sent_to_confirmflow", last_error: null, history: core.pushHistory(s.history, { status: "sent_to_confirmflow", note, by: "user" }), updated_at: new Date().toISOString() }).eq("id", s.id);
+      } else if (!ok && s.courier === "confirmflow") {
+        await a.from("pos_shipments").update({ last_error: r.message.slice(0, 300), updated_at: new Date().toISOString() }).eq("id", s.id);
+      }
+      await core.logEvent(a, s, { status: ok ? "sent_to_confirmflow" : "confirmflow_failed", note, by: "user", kind: "confirmflow", actorId: userId });
+    }
+  }
+  return ok
+    ? { ok: true, already: r.outcome === "duplicate", orderId: r.orderId, externalId: src.externalId, message: r.outcome === "duplicate" ? "Already in ConfirmFlow." : "Order pushed to ConfirmFlow (Pending Confirmation)." }
+    : { ok: false, error: r.message, retryable: r.outcome === "retry" };
+}
+
+/** Latest push per invoice / shipment for showing "In ConfirmFlow" badges. */
+export async function pushStatus(a: Admin, ws: string, q: { saleIds?: string[]; shipmentId?: string }) {
+  let query = a.from("pos_confirmflow_pushes").select("sale_id, shipment_id, status, confirmflow_order_id, external_id, message, updated_at").eq("workspace_id", ws).order("updated_at", { ascending: false }).limit(200);
+  if (q.shipmentId) query = query.eq("shipment_id", q.shipmentId);
+  else if (q.saleIds?.length) query = query.in("sale_id", q.saleIds);
+  else return [];
+  return ((await query).data ?? []) as { sale_id: string | null; shipment_id: string | null; status: string; confirmflow_order_id: number | null; external_id: string; message: string | null; updated_at: string }[];
+}
