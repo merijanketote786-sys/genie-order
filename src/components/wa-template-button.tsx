@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -32,7 +32,10 @@ Thank you for your order!`;
 
 const VARS = ["business", "invoice_number", "date", "customer_name", "customer_phone", "customer_address", "city", "items", "subtotal", "tax", "discount", "delivery", "grand_total", "paid", "balance", "payment", "notes"];
 const KEY = "pos_wa_templates";
-export function WaTemplateButton({ getReceipt, disabled, compact, label }: { getReceipt: () => ReceiptInput; disabled?: boolean; compact?: boolean; label?: string }) {
+/** Extra buttons in the popup footer (e.g. Push to ConfirmFlow). The popup closes before the action runs. */
+export type WaPopupAction = { label: string; icon?: ReactNode; disabled?: boolean; onClick: () => void };
+
+export function WaTemplateButton({ getReceipt, disabled, compact, label, actions }: { getReceipt: () => ReceiptInput; disabled?: boolean; compact?: boolean; label?: string; actions?: WaPopupAction[] }) {
   const [st, setSt] = useState<Stored>({ enabled: false, selected: null, templates: [] });
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<Tpl | null>(null);
@@ -152,6 +155,13 @@ export function WaTemplateButton({ getReceipt, disabled, compact, label }: { get
                     <Button variant="outline" onClick={() => { void navigator.clipboard.writeText(text).then(() => toast.success("Message copied")); }}><Copy /> Copy</Button>
                     <Button onClick={() => phone ? openWhatsAppApp(phone, text) : window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener")}><MessageCircle /> Send to WhatsApp</Button>
                   </div>
+                  {actions?.length ? (
+                    <div className="grid gap-2 border-t border-border pt-3">
+                      {actions.map((a) => (
+                        <Button key={a.label} variant="secondary" disabled={a.disabled} onClick={() => { setOpen(false); a.onClick(); }}>{a.icon} {a.label}</Button>
+                      ))}
+                    </div>
+                  ) : null}
                 </>
               )}
             </div>

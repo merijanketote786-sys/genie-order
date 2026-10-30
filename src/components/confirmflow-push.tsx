@@ -7,6 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { listCourierAccounts, pushOrderToConfirmFlow } from "@/lib/courier.functions";
+import type { PreviewAction } from "@/components/print-center";
+
+/** Invoices and open estimates can go to ConfirmFlow; converted estimates are pushed as their invoice. */
+export function canPushDoc(d: { doc_type?: string | null; status?: string | null }) {
+  return (d.doc_type === "sale" || d.doc_type === "quotation") && d.status !== "cancelled" && d.status !== "converted";
+}
 
 type Target = { saleId: string; label: string } | { shipmentId: string; label: string };
 type Needs = { missing: string[]; name: string; phone: string; city: string; address: string };
@@ -18,7 +24,7 @@ export function useConfirmFlowPush() {
   const qc = useQueryClient();
   const list = useServerFn(listCourierAccounts);
   const push = useServerFn(pushOrderToConfirmFlow);
-  const accQ = useQuery({ queryKey: ["courier-accounts"], queryFn: () => list(), staleTime: 5 * 60_000 });
+  const accQ = useQuery({ queryKey: ["courier-accounts"], queryFn: () => list(), staleTime: 30_000 });
   const available = (accQ.data?.accounts ?? []).some((a) => a.courier === "confirmflow" && a.isActive);
   const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ target: Target; needs: Needs } | null>(null);
@@ -44,7 +50,9 @@ export function useConfirmFlowPush() {
   }
 
   const node: ReactNode = ask ? <MissingDialog ask={ask} busy={!!busy} onClose={() => setAsk(null)} onSubmit={async (v) => { const clean = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x ?? "").trim()]).filter(([, x]) => x)); if (await run(ask.target, clean)) setAsk(null); }} /> : null;
-  return { available, busy, push: (t: Target) => void run(t), pushAsync: (t: Target) => run(t), node };
+  const previewActions = (saleId: string | null | undefined, label: string): PreviewAction[] | undefined =>
+    available && saleId ? [{ label: "Push to ConfirmFlow", icon: <Send />, onClick: () => void run({ saleId, label }) }] : undefined;
+  return { available, busy, push: (t: Target) => void run(t), pushAsync: (t: Target) => run(t), previewActions, node };
 }
 
 function MissingDialog({ ask, busy, onClose, onSubmit }: { ask: { target: Target; needs: Needs }; busy: boolean; onClose: () => void; onSubmit: (v: Partial<Needs>) => Promise<void> }) {
