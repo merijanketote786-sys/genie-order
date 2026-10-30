@@ -31,7 +31,7 @@ export function ReceivePaymentDialog({ sale, onClose, onDone }: { sale: { id: st
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4" onClick={() => !busy && onClose()}>
+    <div className="app-popup fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4" onClick={() => !busy && onClose()}>
       <div className="w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div>
           <p className="font-bold">Receive Payment — {sale.doc_number}</p>

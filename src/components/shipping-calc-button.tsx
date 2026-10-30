@@ -11,7 +11,7 @@ export function ShippingCalcButton({ onUse }: { onUse: (amount: number) => void 
         <Calculator className="size-4" />
       </button>
       {open ? createPortal(
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-foreground/40 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+        <div className="app-popup fixed inset-0 z-[100] grid place-items-center bg-foreground/40 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
           <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border bg-card shadow-xl">
             <div className="flex items-center justify-between px-4 py-3">
               <h3 className="font-semibold">Courier rate calculator</h3>

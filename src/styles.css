@@ -174,6 +174,12 @@
     border-color: var(--color-border);
   }
 
+  /* Grid cells may shrink to the screen width: without this a wide table or long text inside a
+     single-column grid stretches the whole column past the phone edge and cuts off the page. */
+  .grid > * {
+    min-width: 0;
+  }
+
   html,
   body {
     /* Mobile par rubber-band scroll aur address-bar resize loop rokta hai
@@ -318,7 +324,7 @@
 
 /* Prevent mobile browsers from auto-zooming when an input/textarea is focused:
    touch devices zoom in whenever the focused field's font-size is below 16px. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (max-width: 1366px) {
   input,
   textarea,
   select {
@@ -333,6 +339,10 @@
   padding-top: env(safe-area-inset-top, 0px);
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+}
+/* Narrow phones: slightly smaller header buttons so the page name has room. */
+@media (max-width: 420px) {
+  .app-header .size-10 { width: 2.25rem; height: 2.25rem; }
 }
 .app-main {
   padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
@@ -349,6 +359,22 @@
 }
 .app-fullscreen-popup {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+/* Centered popups (overlay + one panel): sized to the screen the user actually sees (iPhone toolbars
+   included), clear of the notch / home bar, and the panel scrolls instead of being cut at the top or bottom. */
+.app-popup {
+  height: 100dvh;
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-popup > * {
+  max-height: 100% !important;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .app-dialog {
   max-width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -503,6 +529,7 @@
   .app-dialog { max-height: calc(100vh - 5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important; }
   .app-dialog.ship-drawer { height: 100vh; max-height: 100vh !important; }
   .min-h-dvh { min-height: 100vh; }
+  .app-popup { height: auto; }
   .h-\[100dvh\] { height: 100vh; }
   .h-\[44dvh\] { height: 44vh; }
   .max-h-\[70dvh\] { max-height: 70vh; }

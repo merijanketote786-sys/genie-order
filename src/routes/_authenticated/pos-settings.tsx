@@ -192,7 +192,7 @@ function SettingsHub() {
         </div>
       ) : null}
       {confirm ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-foreground/50 p-4" role="alertdialog" aria-modal="true" aria-label="Confirm">
+        <div className="app-popup fixed inset-0 z-50 grid place-items-center bg-foreground/50 p-4" role="alertdialog" aria-modal="true" aria-label="Confirm">
           <div className="w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-4 shadow-xl">
             <p className="flex items-center gap-2 font-bold text-foreground"><AlertTriangle className="size-5 text-destructive" /> Important change — please confirm</p>
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{confirm.map((w) => <li key={w}>{w}</li>)}</ul>

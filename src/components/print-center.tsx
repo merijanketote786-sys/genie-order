@@ -95,7 +95,7 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   const bridge = printBridge();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label="Print preview">
+    <div className="app-popup fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label="Print preview">
       <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <p className="mr-auto font-bold text-foreground">Preview — {doc.title} {doc.number}</p>

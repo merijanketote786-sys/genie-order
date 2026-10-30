@@ -113,10 +113,12 @@ function InventoryPage() {
     const off = findByCode(data?.inactive ?? [], code);
     if (off && !findByCode(all, code)) { setQ(code); return toast.error(`${off.name} is inactive — turn it on again in Bulk update items`); }
     const p = findByCode(all, code);
-    if (p) { setQ(code); setFilter("all"); setCat(""); setSel(p.id); setEdit(toEdit(p)); setBulk(false); toast.success(p.name); return; }
+    if (p) { setQ(code); setFilter("all"); setCat(""); setSel(p.id); setEdit(toEdit(p)); setBulk(false); showDetail(); toast.success(p.name); return; }
     if (activeStore.isAllStores) { setQ(code); return toast.error(`No item with code ${code}`); }
     setNewCode(code); setAdding(true); toast.message(`No item with code ${code} — add it as a new item`);
   };
+  // Phones stack the list above the details: jump to the details after choosing a product.
+  const showDetail = () => { if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) window.setTimeout(() => document.getElementById("inv-detail")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); };
   const F = ({ k, label, dec }: { k: keyof Edit; label: string; dec?: boolean }) => (
     <label className="text-xs text-muted-foreground">{label}<input className={posInput} value={edit?.[k] ?? ""} inputMode={dec ? "decimal" : undefined} onChange={(e) => { const v = e.target.value; setEdit((x) => (x ? setWithCodes(x, k, v) : x)); }} /></label>
   );
@@ -139,28 +141,28 @@ function InventoryPage() {
         </div>
         {adding ? <NewPosProduct key={newCode} initialCode={newCode} onClose={() => { setAdding(false); setNewCode(""); }} onSaved={() => { setAdding(false); setNewCode(""); refresh(); }} /> : null}
         {bulk ? <BulkUpdateProducts products={all} inactiveProducts={(data?.inactive ?? []).map((p) => (activeStore.stock ? { ...p, stock: activeStore.stock.byId[p.id] ?? 0 } : p))} onClose={() => setBulk(false)} onSaved={refresh} /> : null}
-        <div className={`grid gap-3 lg:grid-cols-[1.2fr_1fr] ${bulk ? "hidden" : ""}`}>
-          <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+        <div className={`grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] ${bulk ? "hidden" : ""}`}>
+          <section className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3">
             <div className="flex flex-wrap gap-2">
-              <label className="flex h-10 min-w-48 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
+              <label className="flex h-10 min-w-0 basis-48 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
                 <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { const p = findByCode(all, q); if (p) { e.preventDefault(); setSel(p.id); setEdit(toEdit(p)); } } }} placeholder="Name, item code, barcode, category" aria-label="Search products" />
               </label>
               <ScanButton label="Scan item barcode" size="icon-sm" onCode={scanFind} />
-              <select className={`${posInput} w-36`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter"><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
-              <select className={`${posInput} w-40`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category"><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
+              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-36!`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter"><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
+              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-40!`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category"><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
               <Button variant="outline" onClick={exportCsv}><Download /> CSV</Button>
             </div>
             <div className="max-h-[32rem] overflow-auto">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-card"><tr className="text-left text-xs text-muted-foreground"><th>Product</th><th>Category</th><th className="text-right">Stock</th><th className="text-right">Cost</th><th className="text-right">Value</th><th></th></tr></thead>
+                <thead className="sticky top-0 bg-card"><tr className="text-left text-xs text-muted-foreground"><th>Product</th><th className="hidden sm:table-cell">Category</th><th className="text-right">Stock</th><th className="text-right">Cost</th><th className="hidden text-right sm:table-cell">Value</th><th></th></tr></thead>
                 <tbody>
                   {list.slice(0, 500).map((p) => (
-                    <tr key={p.id} onClick={() => { setSel(p.id); setEdit(toEdit(p)); }} className={`cursor-pointer border-t border-border hover:bg-accent ${sel === p.id ? "bg-accent" : ""}`}>
+                    <tr key={p.id} onClick={() => { setSel(p.id); setEdit(toEdit(p)); showDetail(); }} className={`cursor-pointer border-t border-border hover:bg-accent ${sel === p.id ? "bg-accent" : ""}`}>
                       <td className="py-1.5">{isLow(p) || p.stock <= 0 ? <AlertTriangle className="mr-1 inline size-3.5 text-destructive" /> : null}{p.name}<span className="block text-xs text-muted-foreground">{[p.sku, p.barcode].filter(Boolean).join(" · ")}</span></td>
-                      <td className="text-xs">{p.category}</td>
+                      <td className="hidden text-xs sm:table-cell">{p.category}</td>
                       <td className={`text-right ${p.stock <= 0 ? "text-destructive" : ""}`}>{p.stock} <span className="text-xs text-muted-foreground">{p.unit}</span></td>
                       <td className="text-right">{p.purchasePrice ?? "—"}</td>
-                      <td className="text-right">{rs(Math.max(0, p.stock) * (p.purchasePrice ?? 0))}</td>
+                      <td className="hidden text-right sm:table-cell">{rs(Math.max(0, p.stock) * (p.purchasePrice ?? 0))}</td>
                       <td className="pl-1 text-right">{mfgAdmin ? <Button size="sm" variant={hasRecipe.has(p.id) ? "outline" : "ghost"} className="h-7 px-2" title="Manufacture" aria-label={`Manufacture ${p.name}`} onClick={(e) => { e.stopPropagation(); setSel(p.id); setEdit(toEdit(p)); setMfgQty(""); setTimeout(() => document.getElementById("mfg-box")?.scrollIntoView({ block: "center" }), 50); }}><Factory className="size-3.5" /></Button> : null}</td>
                     </tr>
                   ))}
@@ -170,7 +172,7 @@ function InventoryPage() {
             </div>
           </section>
 
-          <section className="space-y-3 rounded-xl border border-border bg-card p-3">
+          <section id="inv-detail" className="min-w-0 scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-3">
             {!cur || !edit ? <p className="py-10 text-center text-sm text-muted-foreground">Select a product — details, stock adjustment and stock ledger here.</p> : (
               <>
                 <div><p className="font-bold text-foreground">{cur.name}</p><p className="text-xs text-muted-foreground">Stock {cur.stock} {cur.unit} · Sale price {rs(cur.salePrice)}</p></div>

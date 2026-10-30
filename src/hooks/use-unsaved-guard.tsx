@@ -19,7 +19,7 @@ export function UnsavedCloseDialog({ open, saving, onCancel, onLeave, onSave }: 
 }) {
   if (!open || typeof document === "undefined") return null;
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+    <div className="app-popup fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
       <div className="w-full max-w-md overflow-hidden rounded-xl border bg-card p-5 shadow-xl">
         <h2 className="text-base font-semibold">Unsaved entries</h2>
         <p className="mt-1.5 text-sm text-muted-foreground">

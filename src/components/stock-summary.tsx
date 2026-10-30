@@ -164,7 +164,7 @@ export function StockSummary({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       </div>
       {ask && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-foreground/50 p-3" role="dialog" aria-modal="true" aria-label="Choose fields">
+        <div className="app-popup fixed inset-0 z-[60] grid place-items-center bg-foreground/50 p-3" role="dialog" aria-modal="true" aria-label="Choose fields">
           <div className="w-full max-w-sm rounded-xl border border-border bg-card p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between"><p className="font-bold text-foreground">Choose fields</p><Button size="icon" variant="ghost" onClick={() => setAsk(null)} aria-label="Close"><X /></Button></div>
             <label className="mb-2 flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold"><input type="checkbox" checked={sel.length === COLS.length} onChange={(e) => setSel(e.target.checked ? COLS.map((c) => c.key) : [])} /> Select all</label>

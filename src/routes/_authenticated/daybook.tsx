@@ -225,7 +225,7 @@ function DenominationCounter({ onTotal }: { onTotal: (total: number) => void }) 
     <>
       <button type="button" onClick={() => setOpen(true)} className="shrink-0 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-accent">Count notes</button>
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4" onClick={() => setOpen(false)}>
+        <div className="app-popup fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4" onClick={() => setOpen(false)}>
           <div className="w-full max-w-xs rounded-xl border border-border bg-card p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <p className="mb-2 font-bold">Cash denomination count</p>
             <div className="max-h-[60vh] space-y-1 overflow-y-auto">
