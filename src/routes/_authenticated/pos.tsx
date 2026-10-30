@@ -1310,8 +1310,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("held", false)}><Pause /> Hold (F10)</Button>
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)}><FileText /> Quotation</Button>
             </div>
-            {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => pushDraft("")}><Send /> Push to ConfirmFlow</Button> : null}
-            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: "Push to ConfirmFlow", icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
+            {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => pushDraft("")}><Send /> {cf.label}</Button> : null}
+            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: cf.label, icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
             <p className="text-[11px] text-muted-foreground"><K>Ctrl+S</K> / <K>F9</K> save + print · <K>Ctrl+Enter</K> save without print · <K>Ctrl+Shift+H</K> hold · <K>Alt+N</K> new bill</p>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
               <Button variant="ghost" size="sm" onClick={() => setDocsOpen("held")}><FolderOpen /> Held bills</Button>
@@ -1328,7 +1328,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => share(last)}><Share2 /> Share</Button>
                 <Button size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
-                {cf.available && (lastDoc?.kind === "pos" || lastDoc?.kind === "quotation") && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber })}><Send /> Push to ConfirmFlow</Button> : null}
+                {cf.available && (lastDoc?.kind === "pos" || lastDoc?.kind === "quotation") && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber })}><Send /> {cf.label}</Button> : null}
               </div>
             ) : null}
 

@@ -224,7 +224,7 @@ function PosInvoicesPage() {
                     {Number(s.balance) > 0 ? <> · Balance <b className="text-destructive">{rs(Number(s.balance))}</b></> : null}
                   </div>
                 </div>
-                <WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: "Push to ConfirmFlow", icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number }) }] : undefined} />
+                <WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: cf.label, icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number }) }] : undefined} />
                 <div className="relative">
                   <button
                     title="Actions"
@@ -246,7 +246,7 @@ function PosInvoicesPage() {
                         {item(s, <Pencil className="size-4" />, "Edit", () => openInBilling(s, false))}
                         {isEstimate ? item(s, <FileInput className="size-4" />, "Convert to Invoice", () => openInBilling(s, true)) : null}
                         {s.doc_type === "sale" ? item(s, <Truck className="size-4" />, "Create Shipment", () => { const u = s.payload?.ui ?? s.payload; setBook({ saleId: s.id, docNumber: s.doc_number, name: s.customer_name ?? "", phone: s.customer_phone ?? "", address: u?.customerAddress ?? "", city: u?.customerCityArea ?? "", cod: codFromInvoice(s), shippingCharges: Number((u as { delivery?: unknown } | undefined)?.delivery) || 0, items: s.items.map((i) => `${i.name} x ${i.qty}`).join("\n") }); }) : null}
-                        {cfOk ? item(s, <Send className="size-4" />, "Push to ConfirmFlow", () => cf.push({ saleId: s.id, label: s.doc_number })) : null}
+                        {cfOk ? item(s, <Send className="size-4" />, cf.label, () => cf.push({ saleId: s.id, label: s.doc_number })) : null}
                         {item(s, <Truck className="size-4" />, "Convert to D-O", () => pc.preview(challanDoc(s), false))}
                         {!isEstimate ? item(s, <Ban className="size-4" />, "Cancel", () => void doCancel(s), true) : null}
                         {isEstimate ? item(s, <Trash2 className="size-4" />, "Delete", () => void doDelete(s), true) : null}

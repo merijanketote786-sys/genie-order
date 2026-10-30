@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePosAccess } from "@/components/pos-access";
+import { ShippingMethodPicker } from "@/components/shipping-method-picker";
 import {
   bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
   trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup, confirmFlowPushStatus,
@@ -150,6 +151,8 @@ function ShipmentsPage() {
           {accQ.data?.isAdmin ? <Button variant="secondary" onClick={() => setSettings(true)}><Settings2 className="size-4" /> Courier Settings</Button> : null}
         </div>
 
+        {cf.available ? <ShippingMethodPicker current={cf.method} canEdit={!!accQ.data?.isAdmin} couriers={(accQ.data?.accounts ?? []).filter((a) => a.courier !== "confirmflow").map((a) => a.label)} /> : null}
+
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
           <Stat label="Total" value={sm?.total} onClick={() => { setBooking("all"); setDelivery("all"); }} />
           <Stat label="Booked" value={sm?.booked} />
@@ -185,7 +188,7 @@ function ShipmentsPage() {
               const pick = rows.filter((r) => selected.has(r.id) && r.status !== "cancelled");
               for (const r of pick) await cf.pushAsync({ shipmentId: r.id, label: r.doc_number });
               setBulkPushing(false); refresh();
-            }}><Send className="size-4" /> {bulkPushing ? "Pushing…" : "Push to ConfirmFlow"}</Button> : null}
+            }}><Send className="size-4" /> {bulkPushing ? "Pushing…" : cf.label}</Button> : null}
             <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>Clear selection</Button>
           </div>
         ) : null}
@@ -323,7 +326,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
                 <Button size="sm" variant="outline" onClick={() => void act(update({ data: { id: r.id, action: "cancel" } }), "Marked cancelled")}>Mark cancelled</Button>
               </> : null}
               {cf.available && r.status !== "cancelled" && !(cfPush && (cfPush.status === "created" || cfPush.status === "duplicate")) ? (
-                <Button size="sm" variant="outline" disabled={cf.busy === r.id} onClick={() => void cf.pushAsync({ shipmentId: r.id, label: r.doc_number }).then(() => { void cfQ.refetch(); qc.invalidateQueries({ queryKey: ["shipment-detail", id] }); })}><Send className="size-4" /> {cf.busy === r.id ? "Pushing…" : "Push to ConfirmFlow"}</Button>
+                <Button size="sm" variant="outline" disabled={cf.busy === r.id} onClick={() => void cf.pushAsync({ shipmentId: r.id, label: r.doc_number }).then(() => { void cfQ.refetch(); qc.invalidateQueries({ queryKey: ["shipment-detail", id] }); })}><Send className="size-4" /> {cf.busy === r.id ? "Pushing…" : cf.label}</Button>
               ) : null}
               {canBook ? <Button size="sm" onClick={() => void act(book({ data: { id: r.id } }), "Booked")}><Send className="size-4" /> Book now</Button> : null}
               {!r.tracking_number && r.confirmation !== "cancelled" ? <Button size="sm" variant="outline" onClick={() => onTracking(r.id)}>Enter tracking no.</Button> : null}
