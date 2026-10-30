@@ -53,8 +53,8 @@ export function WaTemplateButton({ getReceipt, disabled, compact, label }: { get
   };
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      const v = data.user?.user_metadata?.[KEY] as Stored | undefined;
+    supabase.auth.getSession().then(({ data }) => {
+      const v = data.session?.user?.user_metadata?.[KEY] as Stored | undefined;
       if (v && Array.isArray(v.templates)) setSt(v);
     });
     try { const l = localStorage.getItem(KEY); if (l) setSt((p) => ({ ...p, ...JSON.parse(l) })); } catch { /* ignore */ }
