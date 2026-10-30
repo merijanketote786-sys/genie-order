@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Camera, CameraOff } from "lucide-react";
+import { Camera, CameraOff, ScanBarcode } from "lucide-react";
 
 type Detector = {
   detect: (source: CanvasImageSource) => Promise<Array<{ rawValue: string }>>;
@@ -140,5 +140,21 @@ export function BarcodeScannerDialog({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Small camera button that opens the scanner and hands back the scanned code. */
+export function ScanButton({ onCode, label = "Scan barcode", className, size = "icon" }: { onCode: (code: string) => void; label?: string; className?: string; size?: "icon" | "icon-sm" | "sm" }) {
+  const [open, setOpen] = useState(false);
+  const cb = useRef(onCode);
+  cb.current = onCode;
+  const handle = useCallback((code: string) => { setOpen(false); if (code) cb.current(code); }, []);
+  return (
+    <>
+      <Button type="button" variant="outline" size={size} className={className} aria-label={label} title={label} onClick={() => setOpen(true)}>
+        <ScanBarcode />{size === "sm" ? <span>Scan</span> : null}
+      </Button>
+      {open ? <BarcodeScannerDialog open={open} onOpenChange={setOpen} onCode={handle} /> : null}
+    </>
   );
 }

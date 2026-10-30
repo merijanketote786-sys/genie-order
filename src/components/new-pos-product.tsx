@@ -5,6 +5,7 @@ import { CategoryInput } from "@/components/category-input";
 import { createPosProduct } from "@/lib/inventory.functions";
 import { UNIT_GROUPS } from "@/lib/units";
 import { setWithCodes } from "@/lib/product-codes";
+import { ScanButton } from "@/components/barcode-scanner";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -12,8 +13,8 @@ import { toast } from "sonner";
 const EMPTY = { name: "", sku: "", barcode: "", category: "", brand: "", sale_price: "", purchase_price: "", wholesale_price: "", wholesale_min_qty: "", stock: "", min_stock: "", tax_percent: "" };
 type K = keyof typeof EMPTY;
 
-export function NewPosProduct({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState(EMPTY);
+export function NewPosProduct({ onClose, onSaved, initialCode = "" }: { onClose: () => void; onSaved: () => void; initialCode?: string }) {
+  const [f, setF] = useState(initialCode ? { ...EMPTY, sku: initialCode, barcode: initialCode } : EMPTY);
   const [group, setGroup] = useState(UNIT_GROUPS[0].group);
   const [unit, setUnit] = useState("piece");
   const [saving, setSaving] = useState(false);
@@ -38,7 +39,7 @@ export function NewPosProduct({ onClose, onSaved }: { onClose: () => void; onSav
           </select>
         </label>
         <label className="text-xs text-muted-foreground">Unit<UnitSelect className={posInput} value={unit} onChange={setUnit} group={group} /></label>
-        {I({ k: "sku", label: "Item code" })}{I({ k: "barcode", label: "Barcode" })}<label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={f.category} onChange={(v) => setF((x) => ({ ...x, category: v }))} /></label>{I({ k: "brand", label: "Brand" })}
+        {I({ k: "sku", label: "Item code" })}<label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><input className={posInput} value={f.barcode} onChange={(e) => { const v = e.target.value; setF((x) => setWithCodes(x, "barcode", v)); }} aria-label="Barcode" /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setF((x) => setWithCodes(x, "barcode", code))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={f.category} onChange={(v) => setF((x) => ({ ...x, category: v }))} /></label>{I({ k: "brand", label: "Brand" })}
         {I({ k: "sale_price", label: "Sale price", dec: true })}{I({ k: "purchase_price", label: "Purchase price", dec: true })}{I({ k: "wholesale_price", label: "Wholesale price", dec: true })}{I({ k: "wholesale_min_qty", label: "Min wholesale qty", dec: true })}{I({ k: "stock", label: "Opening stock", dec: true })}
         {I({ k: "min_stock", label: "Min stock", dec: true })}{I({ k: "tax_percent", label: "Tax %", dec: true })}
       </div>

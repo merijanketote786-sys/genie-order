@@ -8,6 +8,7 @@ import { posInput } from "@/components/pos-subnav";
 import { useActiveStore } from "@/components/store-switcher";
 import { bulkUpdateProducts, listInventory, type InvProduct } from "@/lib/inventory.functions";
 import { setWithCodes } from "@/lib/product-codes";
+import { ScanButton } from "@/components/barcode-scanner";
 
 type Form = Record<string, string>;
 const FIELDS: { k: string; label: string; num?: boolean }[] = [
@@ -87,6 +88,7 @@ export function ProductEditDialog({ name, onClose, onSaved }: { name: string | n
             {FIELDS.map((c) => (
               <label key={c.k} className={`block text-xs text-muted-foreground ${c.k === "name" ? "col-span-2 sm:col-span-3" : ""}`}>
                 {c.label}{c.k === "stock" && store.isAllStores ? " (select a store to change)" : ""}
+                <span className="flex gap-1">
                 <input
                   autoFocus={c.k === "name"}
                   className={`${posInput} mt-1 w-full ${c.num ? "text-right tabular-nums" : ""}`}
@@ -96,6 +98,8 @@ export function ProductEditDialog({ name, onClose, onSaved }: { name: string | n
                   onChange={(e) => setF(setWithCodes(f, c.k, e.target.value))}
                   aria-label={c.label}
                 />
+                {c.k === "barcode" ? <ScanButton label="Scan barcode for this item" size="icon-sm" className="mt-1 shrink-0" onCode={(code) => setF((x) => (x ? setWithCodes(x, "barcode", code) : x))} /> : null}
+                </span>
               </label>
             ))}
             <label className="block text-xs text-muted-foreground">Unit
