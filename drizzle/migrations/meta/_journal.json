@@ -645,6 +645,13 @@
       "when": 1793371217514,
       "tag": "0091_products_sync_item_code_barcode",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1793379174169,
+      "tag": "0092_pos_invoice_edit_keeps_number",
+      "breakpoints": true
     }
   ]
 }
