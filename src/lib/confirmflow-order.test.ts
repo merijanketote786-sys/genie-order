@@ -96,3 +96,16 @@ test("fractional quantities put delivery in the product summary", () => {
   assert.equal(order!.delivery_charges, 0);
   assert.match(order!.product_summary!, /Delivery charges Rs 300/);
 });
+
+test("1080 bill with 500 paid sends advance 500, COD 580 and shows the split in the note", () => {
+  const { order } = buildConfirmFlowOrder({ ...base, total: 1080, delivery: 300, cod: 580, lines: [{ name: "Aloe vera gel", qty: 1, rate: 780 }], note: "Thanks" });
+  assert.equal(order!.order_total, 1080);
+  assert.equal(order!.advance_payment, 500);
+  assert.equal(order!.cod_amount, 580);
+  assert.equal(order!.note, "Advance paid: Rs 500 | COD to collect: Rs 580\nThanks");
+});
+
+test("no advance line in the note when nothing is paid", () => {
+  const { order } = buildConfirmFlowOrder({ ...base, total: 1000, delivery: 0, cod: 1000 });
+  assert.equal(order!.note, undefined);
+});
