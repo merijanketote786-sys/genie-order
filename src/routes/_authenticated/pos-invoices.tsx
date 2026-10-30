@@ -72,6 +72,12 @@ function shareText(s: SaleRow): string {
   return lines.filter((l) => l !== "").join("\n");
 }
 
+/** Booking details for an invoice (Create Shipment, or Push when the shipping method is a courier). */
+function saleBook(s: SaleRow): BookSource {
+  const u = (s.payload?.ui ?? s.payload) as { customerAddress?: string; customerCityArea?: string; delivery?: unknown } | undefined;
+  return { saleId: s.id, docNumber: s.doc_number, name: s.customer_name ?? "", phone: s.customer_phone ?? "", address: u?.customerAddress ?? "", city: u?.customerCityArea ?? "", cod: codFromInvoice(s), shippingCharges: Number(u?.delivery) || 0, items: s.items.map((i) => `${i.name} x ${i.qty}`).join("\n") };
+}
+
 function PosInvoicesPage() {
   const pc = usePrintCenter();
   const cf = useConfirmFlowPush();
