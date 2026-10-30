@@ -252,7 +252,8 @@ function ShipmentsPage() {
           </>
         )}
       </div>
-      {detail ? <ShipmentDrawer id={detail} business={business} onClose={() => setDetail(null)} onTracking={(id) => setTracking({ id, value: "" })} run={run} /> : null}
+      {detail ? <ShipmentDrawer id={detail} business={business} cf={cf} onClose={() => setDetail(null)} onTracking={(id) => setTracking({ id, value: "" })} run={run} /> : null}
+      {cf.node}
       {tracking ? (
         <Dialog open onOpenChange={(o) => !o && setTracking(null)}>
           <DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Enter tracking number</DialogTitle><DialogDescription>For parcels booked on the courier's own portal.</DialogDescription></DialogHeader>
@@ -271,7 +272,7 @@ function Filter({ label, children }: { label: string; children: React.ReactNode 
   return <div className="space-y-0.5"><div className="text-[11px] text-muted-foreground">{label}</div>{children}</div>;
 }
 
-function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string; business: string; onClose: () => void; onTracking: (id: string) => void; run: (p: Promise<unknown>, ok: string) => Promise<void> }) {
+function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: string; business: string; cf: ReturnType<typeof useConfirmFlowPush>; onClose: () => void; onTracking: (id: string) => void; run: (p: Promise<unknown>, ok: string) => Promise<void> }) {
   const qc = useQueryClient();
   const get = useServerFn(getShipmentDetail);
   const book = useServerFn(bookShipmentNow);
@@ -280,6 +281,9 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
   const cancel = useServerFn(cancelShipmentNow);
   const pickup = useServerFn(requestCourierPickup);
   const q = useQuery({ queryKey: ["shipment-detail", id], queryFn: () => get({ data: { id } }) });
+  const cfStatus = useServerFn(confirmFlowPushStatus);
+  const cfQ = useQuery({ queryKey: ["confirmflow-status", "shipment", id], queryFn: () => cfStatus({ data: { shipmentId: id } }), enabled: cf.available });
+  const cfPush = (cfQ.data ?? [])[0];
   const r = q.data?.shipment;
   const events = q.data?.events ?? [];
   const act = (p: Promise<unknown>, ok: string) => run(p, ok).then(() => qc.invalidateQueries({ queryKey: ["shipment-detail", id] }));
@@ -309,6 +313,7 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
               {r.tracking_url ? <DRow k="Tracking link" v={r.tracking_url} /> : null}
               <DRow k="Source" v={r.sale ? `Invoice ${r.sale.doc_number} · ${r.sale.payment_status} · balance ${rs(Number(r.sale.balance))}` : "Manual order"} />
               {r.last_error ? <DRow k="Last error" v={r.last_error} /> : null}
+              {cfPush ? <DRow k="ConfirmFlow" v={cfPush.status === "created" || cfPush.status === "duplicate" ? `In ConfirmFlow${cfPush.confirmflow_order_id ? ` · order #${cfPush.confirmflow_order_id}` : ""} · ${cfPush.external_id}` : `Not pushed — ${cfPush.message ?? cfPush.status}`} /> : null}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {r.confirmation === "pending" ? <>
@@ -317,6 +322,9 @@ function ShipmentDrawer({ id, business, onClose, onTracking, run }: { id: string
                 <Button size="sm" onClick={() => void act(update({ data: { id: r.id, action: "confirm" } }), "Marked confirmed")}>Mark confirmed</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(update({ data: { id: r.id, action: "cancel" } }), "Marked cancelled")}>Mark cancelled</Button>
               </> : null}
+              {cf.available && r.status !== "cancelled" && !(cfPush && (cfPush.status === "created" || cfPush.status === "duplicate")) ? (
+                <Button size="sm" variant="outline" disabled={cf.busy === r.id} onClick={() => void cf.pushAsync({ shipmentId: r.id, label: r.doc_number }).then(() => { void cfQ.refetch(); qc.invalidateQueries({ queryKey: ["shipment-detail", id] }); })}><Send className="size-4" /> {cf.busy === r.id ? "Pushing…" : "Push to ConfirmFlow"}</Button>
+              ) : null}
               {canBook ? <Button size="sm" onClick={() => void act(book({ data: { id: r.id } }), "Booked")}><Send className="size-4" /> Book now</Button> : null}
               {!r.tracking_number && r.confirmation !== "cancelled" ? <Button size="sm" variant="outline" onClick={() => onTracking(r.id)}>Enter tracking no.</Button> : null}
               {r.tracking_number && ["postex", "trax", "leopards"].includes(r.courier) ? <Button size="sm" variant="outline" onClick={() => void act(track({ data: { id: r.id } }), "Status updated")}><RefreshCw className="size-4" /> Track</Button> : null}
