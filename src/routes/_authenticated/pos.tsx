@@ -683,7 +683,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
           if (kind === "sale" && cfg.sales.autoPdf) void pc.pdf(doc);
         }
         // Save aur Save + Print dono ke baad PDF preview (Print / Save PDF / WhatsApp / Email)
-        if (onSaved) savedDoc = doc; else pc.preview(doc, false, kind === "sale" && res.id && cf.available ? [{ label: "Push to ConfirmFlow", icon: <Send />, onClick: () => cf.push({ saleId: res.id, label: res.invoiceNumber }) }] : undefined);
+        if (onSaved) savedDoc = doc; else pc.preview(doc, false, cf.previewActions(res.id, res.invoiceNumber));
         toast.success(`${kind === "quotation" ? (estimate ? "Estimate" : "Quotation") : "Sale"} saved: ${res.invoiceNumber}${res.duplicate ? " (already saved)" : ""}${res.change > 0 ? ` — return change Rs ${money(res.change)}` : ""}`);
         setEstimate(false);
       }
@@ -692,6 +692,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       qc.invalidateQueries({ queryKey: ["pos-balance"] });
       reset();
       if (kind !== "held") onSaved?.(savedDoc);
+      return { id: res.id as string | undefined, number: res.invoiceNumber };
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Unable to save invoice. Please try again.");
     } finally {
@@ -799,6 +800,14 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  /** Saves the bill (or estimate) like Save, then sends it to ConfirmFlow in the same click. */
+  const saveAndPush = async () => {
+    const r = await checkout("sale", false);
+    if (!r || typeof r !== "object") return;
+    if (r.id) cf.push({ saleId: r.id, label: r.number });
+    else toast.info(`${r.number} saved on this device — push it to ConfirmFlow after it syncs`);
+  };
+  const pushLabel = estimate ? "Save Estimate + Push to ConfirmFlow" : "Save + Push to ConfirmFlow";
   const whatsapp = (r: ReceiptInput) => {
     const digits = (r.customerPhone ?? "").replace(/\D/g, "").replace(/^0/, "92");
     window.open(`https://wa.me/${digits}?text=${encodeURIComponent(receiptText(r))}`, "_blank");
@@ -1289,7 +1298,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("held", false)}><Pause /> Hold (F10)</Button>
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)}><FileText /> Quotation</Button>
             </div>
-            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} />
+            {cf.available ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => void saveAndPush()}><Send /> {pushLabel}</Button> : null}
+            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available ? [{ label: pushLabel, icon: <Send />, disabled: saving || !!cf.busy, onClick: () => void saveAndPush() }] : undefined} />
             <p className="text-[11px] text-muted-foreground"><K>Ctrl+S</K> / <K>F9</K> save + print · <K>Ctrl+Enter</K> save without print · <K>Ctrl+Shift+H</K> hold · <K>Alt+N</K> new bill</p>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
               <Button variant="ghost" size="sm" onClick={() => setDocsOpen("held")}><FolderOpen /> Held bills</Button>
@@ -1302,11 +1312,11 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
                 <span className="font-semibold">Last: {last.invoiceNumber}</span>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.print(lastDoc, { reprint: true })}><Printer /> Reprint</Button>
-                <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true)}><ReceiptText /> Preview</Button>
+                <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true, lastDoc.kind === "pos" || lastDoc.kind === "quotation" ? cf.previewActions(lastDoc.id, last.invoiceNumber) : undefined)}><ReceiptText /> Preview</Button>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => share(last)}><Share2 /> Share</Button>
                 <Button size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
-                {cf.available && lastDoc?.kind === "pos" && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber })}><Send /> Push to ConfirmFlow</Button> : null}
+                {cf.available && (lastDoc?.kind === "pos" || lastDoc?.kind === "quotation") && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber })}><Send /> Push to ConfirmFlow</Button> : null}
               </div>
             ) : null}
 
