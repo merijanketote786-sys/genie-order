@@ -52,7 +52,7 @@ export function usePinPrompt(): [ReactNode, (why: string) => Promise<string | nu
   };
 
   const node = open ? (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label="Manager PIN">
+    <div className="app-popup fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label="Manager PIN">
       <div className="w-full max-w-xs space-y-3 rounded-xl border border-border bg-card p-4 shadow-xl">
         <p className="flex items-center gap-2 font-bold text-foreground"><KeyRound className="size-4 text-primary" /> Manager PIN</p>
         <p className="text-xs text-muted-foreground">{open}</p>

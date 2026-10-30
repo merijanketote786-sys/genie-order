@@ -24,7 +24,7 @@ export function ShareDialog(props: Props) {
 
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-foreground/50 p-3" role="dialog" aria-modal="true" aria-label="Share">
+    <div className="app-popup fixed inset-0 z-[60] flex items-center justify-center bg-foreground/50 p-3" role="dialog" aria-modal="true" aria-label="Share">
       <div className="max-h-full w-full max-w-md overflow-auto rounded-2xl border border-border bg-card p-4 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
           <p className="mr-auto truncate font-bold text-foreground">Share {title}</p>

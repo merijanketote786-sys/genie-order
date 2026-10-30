@@ -82,7 +82,7 @@ export function BulkCsvImport({ headers, rows, fields, products, onApply, onClos
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-3" onClick={onClose}>
+    <div className="app-popup fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-3" onClick={onClose}>
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-auto rounded-xl border border-border bg-card p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center"><p className="mr-auto font-bold text-foreground">Import from file</p><Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X /></Button></div>
         <p className="text-xs text-muted-foreground">{cols.length} columns found in your file. Each column was auto-detected — change "Use as" if anything is wrong, or choose "Skip" to ignore it.</p>

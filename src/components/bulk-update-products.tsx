@@ -70,7 +70,7 @@ function CatPicker({ value, original, options, onPick, label }: { value: string;
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </button>
       {open && createPortal(
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4" onClick={() => setOpen(false)}>
+        <div className="app-popup fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4" onClick={() => setOpen(false)}>
           <div className="w-full max-w-xs rounded-xl border border-border bg-card p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className="truncate text-sm font-semibold text-foreground">{label}</p>

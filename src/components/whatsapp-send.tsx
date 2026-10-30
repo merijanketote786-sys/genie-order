@@ -113,7 +113,7 @@ export function WhatsAppSendDialog({ doc, onClose }: { doc: PrintDoc; business?:
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-foreground/50 p-2" role="dialog" aria-modal="true" aria-label="Send on WhatsApp">
+    <div className="app-popup fixed inset-0 z-[70] flex items-center justify-center bg-foreground/50 p-2" role="dialog" aria-modal="true" aria-label="Send on WhatsApp">
       <div className="flex max-h-full w-full max-w-md flex-col overflow-auto rounded-xl border border-border bg-card p-4 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
           <MessageCircle className="text-primary" />
@@ -160,7 +160,7 @@ export function EmailSendDialog({ doc, onClose }: { doc: PrintDoc; onClose: () =
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-foreground/50 p-2" role="dialog" aria-modal="true" aria-label="Email PDF">
+    <div className="app-popup fixed inset-0 z-[70] flex items-center justify-center bg-foreground/50 p-2" role="dialog" aria-modal="true" aria-label="Email PDF">
       <div className="flex max-h-full w-full max-w-md flex-col overflow-auto rounded-xl border border-border bg-card p-4 shadow-2xl">
         <div className="mb-3 flex items-center gap-2">
           <Mail className="text-primary" />

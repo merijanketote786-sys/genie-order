@@ -115,7 +115,7 @@ export function WaTemplateButton({ getReceipt, disabled, compact, label, actions
       </div>
       )}
       {open ? createPortal(
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-foreground/40 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+        <div className="app-popup fixed inset-0 z-[100] grid place-items-center bg-foreground/40 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
           <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-xl">
             <div className="flex items-center justify-between border-b px-4 py-3">
               <h3 className="font-semibold">WhatsApp message</h3>
