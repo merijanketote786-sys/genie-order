@@ -7,6 +7,8 @@ import { getAllStoresStock, getStoreStock, listStores } from "@/lib/stores.funct
 import { ALL_STORES_ID, useSelectedStoreId } from "@/lib/pos-store-client";
 import { rs } from "@/components/pos-subnav";
 import { Search, Store, SlidersHorizontal } from "lucide-react";
+import { ScanButton } from "@/components/barcode-scanner";
+import { findByCode } from "@/lib/product-codes";
 
 type StoreOpt = { id: string; name: string; kind: string };
 
@@ -49,6 +51,7 @@ export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         <DialogContent className="flex max-h-[92vh] w-[92vw] max-w-xl flex-col">
           <DialogHeader><DialogTitle>Items — all items</DialogTitle></DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
+            <ScanButton label="Scan item barcode" size="icon-sm" onCode={(code) => { const p = findByCode(q.data?.products ?? [], code); setTerm(code); if (p) setItem(p); else toast.error(`No item with code ${code}`); }} />
             <div className="relative min-w-[180px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search item" aria-label="Search item"
@@ -74,7 +77,8 @@ export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                   <button type="button" onClick={() => setItem(p)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted">
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-foreground">{p.name}</span>
-                      <span className="block text-[11px] text-muted-foreground">Sale {rs(p.salePrice || 0)} · Purchase {p.purchasePrice == null ? "—" : rs(p.purchasePrice)}</span>
+                      <span className="block text-[11px] text-muted-foreground">Item code {p.sku || "—"} · Barcode {p.barcode || "—"}</span>
+                      <span className="block text-[11px] text-muted-foreground">Sale {rs(p.salePrice || 0)} · Purchase {p.purchasePrice == null ? "—" : rs(p.purchasePrice)} · Wholesale {p.wholesalePrice == null ? "—" : rs(p.wholesalePrice)} · Min wholesale qty {p.wholesaleMinQty == null ? "—" : `${p.wholesaleMinQty} ${p.unit}`}</span>
                     </span>
                     <span className={`shrink-0 font-semibold ${stock < 0 ? "text-destructive" : stock === 0 ? "text-muted-foreground" : "text-success"}`}>{stock} {p.unit}</span>
                   </button>
@@ -181,7 +185,11 @@ function ItemHistoryDialog({ item, onClose, storeSel, setStoreSel, stores, stock
             {[["Stock quantity", `${stockOf(item)} ${item.unit}`, stockOf(item) < 0],
               ["Stock value", item.purchasePrice == null ? "—" : rs(stockOf(item) * item.purchasePrice), stockOf(item) < 0],
               ["Sale price", rs(item.salePrice || 0), false],
-              ["Purchase price", item.purchasePrice == null ? "—" : rs(item.purchasePrice), false]].map(([l, v, neg]) => (
+              ["Purchase price", item.purchasePrice == null ? "—" : rs(item.purchasePrice), false],
+              ["Wholesale price", item.wholesalePrice == null ? "—" : rs(item.wholesalePrice), false],
+              ["Min wholesale qty", item.wholesaleMinQty == null ? "—" : `${item.wholesaleMinQty} ${item.unit}`, false],
+              ["Item code", item.sku || "—", false],
+              ["Barcode", item.barcode || "—", false]].map(([l, v, neg]) => (
               <div key={l as string} className="rounded-lg border border-primary/30 bg-primary/5 p-2"><p className="text-[11px] text-muted-foreground">{l as string}</p><p className={`font-bold ${neg ? "text-destructive" : ""}`}>{v as string}</p></div>
             ))}
           </div>
