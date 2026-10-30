@@ -7,18 +7,18 @@ const base = { externalId: "HBPOS-INV-00054", name: "Ali", phone: "03001234567",
 test("order total includes delivery and COD equals total minus advance", () => {
   const { order } = buildConfirmFlowOrder({ ...base, total: 2500, delivery: 200, cod: 2000 });
   assert.equal(order!.order_total, 2500);
-  assert.equal(order!.delivery_charges, 200);
+  assert.equal(order!.delivery_charges, 0);
   assert.equal(order!.advance_payment, 500);
   assert.equal(order!.cod_amount, 2000);
   assert.equal(order!.currency, "PKR");
-  assert.deepEqual(order!.items, [{ name: "Soap", qty: 2, price: 1150, sku: "S1" }]);
+  assert.deepEqual(order!.items, [{ name: "Soap", qty: 2, price: 1150, sku: "S1" }, { name: "Delivery charges", qty: 1, price: 200 }]);
 });
 
 test("COD above the total is capped so advance is never negative", () => {
   const { order } = buildConfirmFlowOrder({ ...base, total: 1000, delivery: 1500, cod: 1800 });
   assert.equal(order!.cod_amount, 1000);
   assert.equal(order!.advance_payment, 0);
-  assert.equal(order!.delivery_charges, 1000);
+  assert.equal(order!.delivery_charges, 0);
 });
 
 test("fractional quantities (0.5 kg) go as a product summary, never rounded into items", () => {
@@ -79,4 +79,20 @@ test("a 422 rejection is not retried", async () => {
   const r = await sendConfirmFlowOrder("k", order!, { fetcher, resolver: async () => ["104.21.1.1"], backoffMs: [0, 0] });
   assert.equal(r.outcome, "failed");
   assert.equal(calls, 1);
+});
+
+test("bill 1000 + delivery 500, paid 700: total 1500, advance 700, COD 800, delivery not added twice", () => {
+  const { order } = buildConfirmFlowOrder({ ...base, lines: [{ name: "Soap", qty: 1, rate: 1000 }], total: 1500, delivery: 500, cod: 1500 - 700 });
+  assert.equal(order!.order_total, 1500);
+  assert.equal(order!.delivery_charges, 0);
+  assert.equal(order!.advance_payment, 700);
+  assert.equal(order!.cod_amount, 800);
+  const itemsSum = order!.items!.reduce((t, i) => t + i.qty * (i.price ?? 0), 0);
+  assert.equal(itemsSum, 1500);
+});
+
+test("fractional quantities put delivery in the product summary", () => {
+  const { order } = buildConfirmFlowOrder({ ...base, lines: [{ name: "Caustic", qty: 0.5, rate: 1000, unit: "kg" }], total: 800, delivery: 300, cod: 800 });
+  assert.equal(order!.delivery_charges, 0);
+  assert.match(order!.product_summary!, /Delivery charges Rs 300/);
 });

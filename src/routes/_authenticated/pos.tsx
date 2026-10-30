@@ -810,7 +810,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       draft: {
         clientRef: docRef.current, kind: estimate ? "quotation" : "sale", sourceSaleId: editing?.id || undefined,
         name: customerName.trim(), phone: customerPhone.trim(), city: customerCityArea.trim(), address: customerAddress.trim(),
-        total, delivery: n(delivery), paid: estimate ? 0 : Math.min(paidNum, total), note: message,
+        total, delivery: n(delivery), paid: Math.min(paidNum, total), note: message,
         lines: cart.map((l) => ({ name: l.name, qty: l.qty, rate: l.price, sku: l.sku || undefined, unit: packLabel(l) })),
       },
     });
