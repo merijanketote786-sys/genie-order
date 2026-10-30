@@ -9,6 +9,8 @@ import { Switch } from "@/components/ui/switch";
 import { getAllStoresStock, getStoreStock, listFirmStores, listStores, saveStore, setCommonProducts, transferFirmStock, transferStock, type PosStore } from "@/lib/stores.functions";
 import { listInventory } from "@/lib/inventory.functions";
 import { ALL_STORES_ID, setSelectedStoreId, useSelectedStoreId } from "@/lib/pos-store-client";
+import { ScanButton } from "@/components/barcode-scanner";
+import { findByCode } from "@/lib/product-codes";
 
 type Firm = { id: string; name: string; current: boolean; has_pin: boolean };
 const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
@@ -72,6 +74,18 @@ function StoresDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (b:
           <Button size="sm" variant={tab === "transfer" ? "default" : "outline"} onClick={() => setTab("transfer")}><ArrowRightLeft /> Stock transfer</Button>
         </div>
         {tab === "stores" ? <StoresTab /> : <TransferTab onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Stock transfer on its own (side menu / Quick actions). */
+export function StockTransferDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (b: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader><DialogTitle className="flex items-center gap-2"><ArrowRightLeft className="size-4" /> Stock transfer</DialogTitle></DialogHeader>
+        {open ? <TransferTab onDone={() => onOpenChange(false)} /> : null}
       </DialogContent>
     </Dialog>
   );
@@ -164,6 +178,14 @@ function TransferTab({ onDone }: { onDone: () => void }) {
     return (inv?.products ?? []).filter((p) => [p.name, p.sku, p.barcode].some((v) => v.toLowerCase().includes(t))).slice(0, 8);
   }, [q, inv]);
   const have = (id: string) => st?.byId[id] ?? 0;
+  const addItem = (p: { id: string; name: string; unit: string }) => setItems((x) => x.some((i) => i.id === p.id) ? x : [...x, { id: p.id, name: p.name, unit: p.unit, qty: "" }]);
+  // Camera or USB scanner: an exact item code / barcode adds the item straight away.
+  const addByCode = (code: string) => {
+    const p = findByCode(inv?.products ?? [], code);
+    if (!p) { setQ(code); return toast.error(`No item with code ${code}`); }
+    addItem(p); setQ(""); toast.success(`${p.name} added`);
+    setTimeout(() => document.querySelector<HTMLInputElement>(`[data-transfer-qty="${p.id}"]`)?.focus(), 50);
+  };
   const submit = async () => {
     const list = items.map((i) => ({ productId: i.id, qty: Number(i.qty) })).filter((i) => i.qty > 0);
     if (!from || !to) return toast.error("From aur To store select karein");
@@ -196,12 +218,16 @@ function TransferTab({ onDone }: { onDone: () => void }) {
         <label className="text-xs text-muted-foreground">To<select className={inp} value={to} onChange={(e) => setTo(e.target.value)}>{targetStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       </div>
       <div className="relative">
-        <input className={inp} placeholder="Search product to transfer" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search product" />
+        <div className="flex gap-2">
+          <input className={inp} placeholder="Search product, item code or scan barcode" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search product"
+            onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { e.preventDefault(); const p = findByCode(inv?.products ?? [], q); if (p) addByCode(q); else if (matches.length === 1) { addItem(matches[0]); setQ(""); } } }} />
+          <ScanButton label="Scan barcode to add item" size="icon-sm" className="h-9 w-9 shrink-0" onCode={addByCode} />
+        </div>
         {matches.length ? (
           <ul className="absolute z-10 mt-1 w-full rounded-md border border-border bg-popover shadow">
             {matches.map((p) => (
-              <li key={p.id}><button type="button" className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => { setItems((x) => x.some((i) => i.id === p.id) ? x : [...x, { id: p.id, name: p.name, unit: p.unit, qty: "" }]); setQ(""); }}>
-                <span className="text-foreground">{p.name}</span><span className="text-xs text-muted-foreground">in stock {have(p.id)} {p.unit}</span>
+              <li key={p.id}><button type="button" className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => { addItem(p); setQ(""); }}>
+                <span className="text-foreground">{p.name}{p.sku || p.barcode ? <span className="block text-[11px] text-muted-foreground">{[p.sku, p.barcode !== p.sku ? p.barcode : ""].filter(Boolean).join(" · ")}</span> : null}</span><span className="text-xs text-muted-foreground">in stock {have(p.id)} {p.unit}</span>
               </button></li>
             ))}
           </ul>
@@ -214,7 +240,7 @@ function TransferTab({ onDone }: { onDone: () => void }) {
             <tr key={i.id} className="border-t border-border">
               <td className="py-1 text-foreground">{i.name}</td>
               <td className="text-right text-muted-foreground">{have(i.id)} {i.unit}</td>
-              <td><input className={`${inp} text-right`} inputMode="decimal" value={i.qty} aria-label={`Qty ${i.name}`} onChange={(e) => setItems((x) => x.map((y) => y.id === i.id ? { ...y, qty: e.target.value } : y))} /></td>
+              <td><input className={`${inp} text-right`} inputMode="decimal" data-transfer-qty={i.id} value={i.qty} aria-label={`Qty ${i.name}`} onChange={(e) => setItems((x) => x.map((y) => y.id === i.id ? { ...y, qty: e.target.value } : y))} /></td>
               <td><Button size="icon-sm" variant="ghost" aria-label="Remove" onClick={() => setItems((x) => x.filter((y) => y.id !== i.id))}><Trash2 /></Button></td>
             </tr>
           ))}
