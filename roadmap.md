@@ -20,7 +20,7 @@
 - [ ] Phase E: remaining tests (failed API calls, retries, webhook signatures, partial bulk failures).
 
 ## Items, barcode scanning & stock transfer
-- [ ] Items list: show item code, barcode, sale, purchase, wholesale price and min wholesale qty per item.
-- [ ] Barcode scan buttons: Inventory search, New item, item edit, Items list, Purchases/purchase return entry.
-- [ ] Stock transfer button in POS side menu and dashboard Quick actions.
-- [ ] Barcode scan button in Stock transfer.
+- [x] Items list: show item code, barcode, sale, purchase, wholesale price and min wholesale qty per item.
+- [x] Barcode scan buttons: Inventory search, New item, item edit, Items list, Purchases/purchase return entry.
+- [x] Stock transfer button in POS side menu and dashboard Quick actions.
+- [x] Barcode scan button in Stock transfer.
