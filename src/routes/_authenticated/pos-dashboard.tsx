@@ -12,6 +12,8 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, Factory, Users as PartiesIcon } from "lucide-react";
 import { ItemsDialog } from "@/components/items-dialog";
+import { StockTransferDialog } from "@/components/store-switcher";
+import { ArrowRightLeft } from "lucide-react";
 import { AttendanceDialog } from "@/components/attendance";
 import { CalendarCheck } from "lucide-react";
 import { Package } from "lucide-react";
