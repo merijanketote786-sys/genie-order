@@ -30,7 +30,9 @@ import { Link } from "@tanstack/react-router";
 import type { PrintDoc } from "@/lib/print/render";
 import {
   RATE_TYPES,
+  applyProductEdit,
   autoRate,
+  type ProductEdit,
   customChargesTotal,
   isWholesale,
   receiptToDoc,
@@ -322,6 +324,43 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setSf({ qty: "1", price: pr != null ? String(pr) : "", unit: p.unit || "", size: "", weight: "", amount: pr != null ? String(pr) : "" });
     setSfPriceManual(false);
     scanRef.current?.focus();
+  };
+  // Pencil "Edit item" saved: carry the new details into lines already on this bill
+  // and into the item waiting in the search bar.
+  const onItemSaved = (oldName: string, c: Record<string, string>) => {
+    const num = (k: string) => (k in c ? (c[k] === "" || !Number.isFinite(Number(c[k])) ? null : Number(c[k])) : undefined);
+    const e: ProductEdit = {};
+    if (c.name) e.name = c.name;
+    if (c.unit) e.unit = c.unit;
+    if ("sku" in c) e.sku = c.sku;
+    if ("barcode" in c) e.barcode = c.barcode;
+    const sp = num("sale_price"), wp = num("wholesale_price"), wq = num("wholesale_min_qty"), mp = num("min_sale_price"), tx = num("tax_percent");
+    if (sp !== undefined) e.salePrice = sp;
+    if (wp !== undefined) e.wholesalePrice = wp;
+    if (wq !== undefined) e.wholesaleMinQty = wq;
+    if (mp !== undefined) e.minSalePrice = mp;
+    if (tx !== undefined) e.taxPercent = productTaxPercent(cfg.tax.enabled, tx, cfg.tax.defaultPct);
+    setCart((prev) => applyProductEdit(prev, oldName, e));
+    if (staged && staged.name.toLowerCase() === oldName.toLowerCase()) {
+      const next: DbProduct = {
+        ...staged,
+        name: e.name ?? staged.name,
+        unit: e.unit ?? staged.unit,
+        sku: e.sku ?? staged.sku,
+        barcode: e.barcode ?? staged.barcode,
+        sale: sp !== undefined ? sp : staged.sale,
+        wholesale: wp !== undefined ? wp : staged.wholesale,
+        wholesaleMinQty: wq !== undefined ? wq : staged.wholesaleMinQty,
+        minSalePrice: mp !== undefined ? mp : staged.minSalePrice,
+        taxPercent: tx !== undefined ? tx : staged.taxPercent,
+      };
+      setStaged(next);
+      if (e.name) setTerm(e.name);
+      if (!sfPriceManual) {
+        const pr = priceFor(next, rate);
+        if (pr != null) setSf((f) => ({ ...f, price: String(pr), amount: String(r2local(pr * (Number(f.qty) || 1))), unit: e.unit ?? f.unit }));
+      }
+    }
   };
   const r2local = (x: number) => Math.round(x * 100) / 100;
   const sfNum = (s: string) => { const n = Number(s); return Number.isFinite(n) ? n : null; };
@@ -734,7 +773,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       const savedPays = (ui as { pays?: { method: string; amount: string }[] }).pays;
       setPays(Array.isArray(savedPays) && savedPays.length ? savedPays.map((p) => ({ method: p.method as PayMethod, amount: String(p.amount ?? "") })) : [{ method: "Cash", amount: "" }]);
       const docType = (d as PosDocRow & { doc_type?: string }).doc_type ?? (docsOpen === "quotation" ? "quotation" : "held");
-      setManualNumber(docType === "quotation" ? (asInvoice ? estimateInvoiceNumber(d.doc_number) : d.doc_number) : "");
+      // Editing a saved invoice / return keeps its number (the database re-saves under it).
+      setManualNumber(docType === "quotation" ? (asInvoice ? estimateInvoiceNumber(d.doc_number) : d.doc_number) : docType === "sale" || docType === "return" ? d.doc_number : "");
       setEditing(asInvoice || docType === "quotation" ? { id: d.id, number: d.doc_number, docType } : null);
       if (docType === "quotation") setEstimate(!asInvoice);
       setDocsOpen(null);
@@ -839,7 +879,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     <Shell title="POS Billing" subtitle="Counter + phone sales" active="/pos" wide>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         {tabbed ? null : <PosSubnav />}
-        <ProductEditDialog name={editItem} onClose={() => setEditItem(null)} />
+        <ProductEditDialog name={editItem} onClose={() => setEditItem(null)} onSaved={onItemSaved} />
         {guideOpen ? <ShortcutGuide onClose={() => setGuideOpen(false)} /> : null}
         {pinNode}
         {pc.node}
@@ -1304,7 +1344,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               </div>
             ) : null}
 
-            {editing ? <p className="rounded-lg bg-accent p-2 text-xs text-accent-foreground">Open: <b>{editing.number}</b> — this will close when saved. <button className="underline" onClick={() => setEditing(null)}>Detach</button></p> : null}
+            {editing ? <p className="rounded-lg bg-accent p-2 text-xs text-accent-foreground">Open: <b>{editing.number}</b> — {editing.docType === "sale" || editing.docType === "return" ? "saving updates it under the same number and adjusts stock." : "this will close when saved."} <button className="underline" onClick={() => { if (editing.docType !== "quotation" && manualNumber.trim() === editing.number) setManualNumber(""); setEditing(null); }}>Detach</button></p> : null}
 
             <Button size="lg" className="h-12 w-full text-base" disabled={!cart.length || saving} onClick={() => checkout("sale", true)}><Printer /> {estimate ? "Save + Print Estimate (F9)" : "Save + Print (F9)"} — Rs {money(total)}</Button>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">

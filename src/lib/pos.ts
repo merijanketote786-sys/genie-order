@@ -51,6 +51,50 @@ export type CartLine = {
 };
 
 /** Quantity ke hisaab se rate: min wholesale qty par pohnchte hi wholesale rate khud lag jati hai. */
+/** Fields changed in the item editor (pencil); only keys present are applied. */
+export type ProductEdit = {
+  name?: string;
+  unit?: string;
+  sku?: string;
+  barcode?: string;
+  salePrice?: number | null;
+  wholesalePrice?: number | null;
+  wholesaleMinQty?: number | null;
+  minSalePrice?: number | null;
+  taxPercent?: number;
+};
+
+/**
+ * Applies an item edit to bill lines of that product: details always follow the item;
+ * the sale / wholesale rate follows unless the cashier typed a rate on the line by hand.
+ */
+export function applyProductEdit(lines: CartLine[], oldName: string, e: ProductEdit): CartLine[] {
+  const low = oldName.trim().toLowerCase();
+  return lines.map((l) => {
+    if (l.name.trim().toLowerCase() !== low) return l;
+    const n: CartLine = { ...l };
+    if (e.name && e.name !== l.name) {
+      n.name = e.name;
+      if (l.key.startsWith(l.name)) n.key = e.name + l.key.slice(l.name.length);
+    }
+    if (e.unit !== undefined && e.unit) n.unit = e.unit;
+    if (e.sku !== undefined) n.sku = e.sku || undefined;
+    if (e.barcode !== undefined) n.barcode = e.barcode || undefined;
+    if (e.minSalePrice !== undefined) n.minSalePrice = e.minSalePrice;
+    let priced = false;
+    if (l.rateType === "sale") {
+      if (e.salePrice != null) { n.basePrice = e.salePrice; priced = true; }
+      if (e.wholesalePrice !== undefined) { n.wholesalePrice = e.wholesalePrice; priced = true; }
+      if (e.wholesaleMinQty !== undefined) { n.wholesaleMinQty = e.wholesaleMinQty; priced = true; }
+    }
+    if (e.taxPercent !== undefined) n.taxPercent = e.taxPercent;
+    if (priced && !n.priceManual) n.price = autoRate(n);
+    if (n.minSalePrice != null && n.minSalePrice > 0 && n.price < n.minSalePrice) n.price = n.minSalePrice;
+    if (n.price !== l.price || n.taxPercent !== l.taxPercent) { delete n.savedTaxAmount; delete n.savedLineTotal; }
+    return n;
+  });
+}
+
 export function autoRate(line: Pick<CartLine, "qty" | "price" | "basePrice" | "wholesalePrice" | "wholesaleMinQty" | "priceManual">): number {
   if (line.priceManual) return line.price;
   const wp = line.wholesalePrice, mq = line.wholesaleMinQty;

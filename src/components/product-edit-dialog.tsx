@@ -36,7 +36,7 @@ function toForm(p: InvProduct, stock: number): Form {
 }
 
 /** Edits every field of one POS item from the billing search list (same save path as Bulk update). */
-export function ProductEditDialog({ name, onClose }: { name: string | null; onClose: () => void }) {
+export function ProductEditDialog({ name, onClose, onSaved }: { name: string | null; onClose: () => void; onSaved?: (oldName: string, changed: Record<string, string>) => void }) {
   const qc = useQueryClient();
   const store = useActiveStore();
   const { data, isLoading } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), enabled: !!name });
@@ -64,6 +64,8 @@ export function ProductEditDialog({ name, onClose }: { name: string | null; onCl
     try {
       await bulkUpdateProducts({ data: { rows: [row] } });
       toast.success("Item saved");
+      const { id: _id, ...changed } = row;
+      onSaved?.(p.name, changed);
       ["inventory", "pos-products", "products", "products-lite", "store-stock", "items-dialog"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     } catch (e) {
