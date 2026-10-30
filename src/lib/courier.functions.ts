@@ -409,6 +409,7 @@ export const pushOrderToConfirmFlow = createServerFn({ method: "POST" })
     draft: z.object({
       clientRef: z.string().uuid(),
       kind: z.enum(["sale", "quotation"]),
+      sourceSaleId: z.string().uuid().optional(),
       name: z.string().max(255).default(""),
       phone: z.string().max(50).default(""),
       city: z.string().max(100).default(""),

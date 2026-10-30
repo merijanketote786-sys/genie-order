@@ -46,7 +46,7 @@ export async function testConfirmFlowKey(apiKey: string) {
 
 /** An unsaved bill from the billing page (details exactly as shown in the WhatsApp popup). */
 export interface DraftOrder {
-  clientRef: string; kind: "sale" | "quotation"; name: string; phone: string; city: string; address: string;
+  clientRef: string; kind: "sale" | "quotation"; /** Saved bill being edited, if any. */ sourceSaleId?: string; name: string; phone: string; city: string; address: string;
   total: number; delivery: number; paid: number; note?: string;
   lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
 }
@@ -125,6 +125,10 @@ export async function pushToConfirmFlow(a: Admin, ws: string, userId: string, ta
   let done = saleId
     ? (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", saleId).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data
     : (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("external_id", src.externalId).in("status", ["created", "duplicate"]).maybeSingle()).data;
+  // Editing a saved bill that is already in ConfirmFlow: the order exists, so it is not sent again.
+  if (!done && "draft" in target && target.draft.sourceSaleId) {
+    done = (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).eq("sale_id", target.draft.sourceSaleId).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data;
+  }
   // A bill pushed from the WhatsApp popup before saving is the same ConfirmFlow order as the saved bill.
   if (!done && saleId && saleDoc?.client_ref) {
     done = (await a.from("pos_confirmflow_pushes").select("*").eq("workspace_id", ws).like("external_id", `%${draftTag(String(saleDoc.client_ref))}`).in("status", ["created", "duplicate"]).limit(1).maybeSingle()).data;
