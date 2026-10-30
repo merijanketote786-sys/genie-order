@@ -15,7 +15,9 @@ import {
   DEFAULT_FONT_FAMILY,
   FIELD_VARIABLES,
   FONT_FAMILIES,
+  ITEM_CODE_FIELD_ID,
   PRINTER_PRESETS,
+  itemCodeField,
   defaultConfig,
   renderTemplate,
   type LabelConfig,
@@ -42,6 +44,7 @@ import { createPortal } from "react-dom";
 
 import { toast } from "sonner";
 import { listProductsLite } from "@/lib/business.functions";
+import { productCode } from "@/lib/product-codes";
 
 export const Route = createFileRoute("/_authenticated/labels")({
   // The old Workspace labels page now always opens POS Labels.
@@ -119,7 +122,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     enabled: pos,
   });
   const itemOptions: ItemOption[] = useMemo(
-    () => (posItems.data?.products ?? []).map((p) => ({ name: p.name, code: p.barcode || p.sku || "", price: p.salePrice ? String(p.salePrice) : "" })),
+    () => (posItems.data?.products ?? []).map((p) => ({ name: p.name, code: productCode(p), itemCode: (p.sku ?? "").trim(), barcode: (p.barcode ?? "").trim(), price: p.salePrice ? String(p.salePrice) : "" })),
     [posItems.data],
   );
   const business = settings.data?.workspace.businessName?.trim() || "";
@@ -210,6 +213,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     currency,
     pack: r.pack,
     code: r.code.trim() || autoCode(r.name, r.pack),
+    itemcode: r.code.trim(),
     qty: String(r.qty),
     date: new Date().toLocaleDateString("en-GB"),
   });
@@ -273,6 +277,25 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
 
   const removeField = (id: string) =>
     setConfig((c) => ({ ...c, fields: c.fields.filter((f) => f.id !== id) }));
+
+  // "Item code on label" — adds / shows / hides the item code line and saves it for this user.
+  const itemCodeOn = config.fields.some((f) => f.id === ITEM_CODE_FIELD_ID && f.enabled);
+  const setItemCodeOn = (on: boolean) => {
+    const has = config.fields.some((f) => f.id === ITEM_CODE_FIELD_ID);
+    const next: LabelConfig = {
+      ...config,
+      fields: has
+        ? config.fields.map((f) => (f.id === ITEM_CODE_FIELD_ID ? { ...f, enabled: on } : f))
+        : on
+          ? [...config.fields, itemCodeField(printer)]
+          : config.fields,
+    };
+    setConfig(next);
+    persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config: next } }).then(
+      (res) => { if (!res.ok) toast.error(res.message); },
+      () => toast.error("Could not save the item code setting"),
+    );
+  };
 
   const selectedField =
     selection?.kind === "field" ? config.fields.find((f) => f.id === selection.id) ?? null : null;
@@ -343,6 +366,15 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
             >
               <Settings2 className="size-4" /> {showDesign ? "Close design" : "Edit design"}
             </button>
+            <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-xs font-semibold text-foreground">
+              <input
+                type="checkbox"
+                checked={itemCodeOn}
+                onChange={(e) => setItemCodeOn(e.target.checked)}
+                aria-label="Print item code on label"
+              />
+              Item code on label
+            </label>
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">
             Pressing Print opens the browser's print dialog — there, choose your printer (TSC 244 Pro or any
@@ -438,7 +470,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                 <LabelCanvas
                   config={config}
                   printer={printer}
-                  values={valuesFor(previewRow)}
+                  values={{ ...valuesFor(previewRow), itemcode: previewRow.code.trim() || valuesFor(previewRow).code }}
                   scale={zoom}
                   selection={selection}
                   onSelect={setSelection}
@@ -494,6 +526,18 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                 >
                   <Plus className="size-3.5" /> New headline
                 </button>
+                {!config.fields.some((f) => f.id === ITEM_CODE_FIELD_ID) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfig((c) => ({ ...c, fields: [...c.fields, itemCodeField(printer)] }));
+                      setSelection({ kind: "field", id: ITEM_CODE_FIELD_ID });
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-dashed border-border px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted"
+                  >
+                    <Plus className="size-3.5" /> Item code
+                  </button>
+                ) : null}
               </div>
             </div>
 
@@ -784,7 +828,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
               )}
               <input
                 className={inputCls}
-                placeholder="Code (blank = auto)"
+                placeholder="Item code / Barcode (blank = auto)"
                 value={manual.code}
                 onChange={(e) => setManual({ ...manual, code: e.target.value })}
               />
@@ -875,9 +919,9 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                       )}
                       <input
                         className={inputCls}
-                        placeholder="Barcode code"
+                        placeholder="Item code / Barcode"
                         value={r.code}
-                        aria-label="Barcode code"
+                        aria-label="Item code / Barcode"
                         onChange={(e) => update(r.id, { code: e.target.value })}
                       />
                       <input
@@ -1134,7 +1178,7 @@ function LabelCard({
   );
 }
 
-type ItemOption = { name: string; code: string; price: string };
+type ItemOption = { name: string; code: string; itemCode: string; barcode: string; price: string };
 
 /** POS item name field: click par saare POS items ki list, type karne par filter; custom naam bhi chalta hai. */
 function NameCombo({ value, options, onChange, onPick, className, wrapClass }: {
@@ -1143,7 +1187,7 @@ function NameCombo({ value, options, onChange, onPick, className, wrapClass }: {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const q = value.trim().toLowerCase();
-  const list = useMemo(() => (q ? options.filter((o) => o.name.toLowerCase().includes(q) || o.code.toLowerCase().includes(q)) : options).slice(0, 100), [q, options]);
+  const list = useMemo(() => (q ? options.filter((o) => [o.name, o.code, o.itemCode, o.barcode].some((v) => v.toLowerCase().includes(q))) : options).slice(0, 100), [q, options]);
   const pick = (o: ItemOption) => { onPick(o); setOpen(false); };
   return (
     <div className={`relative ${wrapClass ?? ""}`}>
@@ -1174,7 +1218,12 @@ function NameCombo({ value, options, onChange, onPick, className, wrapClass }: {
                 onMouseDown={(e) => { e.preventDefault(); pick(o); }}
                 className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm ${i === hi ? "bg-accent text-accent-foreground" : "hover:bg-muted"}`}
               >
-                <span className="truncate">{o.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{o.name}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    Item code: {o.itemCode || "—"} · Barcode: {o.barcode || "—"}
+                  </span>
+                </span>
                 {o.price ? <span className="shrink-0 text-xs text-muted-foreground">{o.price}</span> : null}
               </button>
             </li>
