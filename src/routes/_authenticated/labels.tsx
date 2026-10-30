@@ -816,7 +816,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                   value={manual.name}
                   options={itemOptions}
                   onChange={(name) => setManual({ ...manual, name })}
-                  onPick={(o) => setManual({ ...manual, name: o.name, code: manual.code || o.code, price: o.price || manual.price })}
+                  onPick={(o) => setManual({ ...manual, name: o.name, code: o.code || manual.code, price: o.price || manual.price })}
                 />
               ) : (
                 <input
@@ -906,7 +906,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                           value={r.name}
                           options={itemOptions}
                           onChange={(name) => update(r.id, { name })}
-                          onPick={(o) => update(r.id, { name: o.name, code: r.code || o.code, price: o.price || r.price })}
+                          onPick={(o) => update(r.id, { name: o.name, code: o.code || r.code, price: o.price || r.price })}
                         />
                       ) : (
                         <input
