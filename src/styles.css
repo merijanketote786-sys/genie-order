@@ -476,6 +476,21 @@
 @keyframes showcase-bar { from { width: 0 } to { width: 100% } }
 @media (prefers-reduced-motion: reduce) { .showcase-img { transition: opacity 300ms; transform: none !important; } .showcase-bar { animation: none; width: 100%; } }
 
+/* Notifications: always sharp, solid and fully readable on phones (iPhone Safari blurs scaled /
+   half-transparent layers). Text wraps instead of being cut, and the card sits above every popup. */
+[data-sonner-toaster] { z-index: 2147483000 !important; font-family: inherit; }
+[data-sonner-toast].hb-toast {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  -webkit-font-smoothing: antialiased; backface-visibility: hidden;
+  box-shadow: 0 10px 30px -8px color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+[data-sonner-toast].hb-toast [data-title] { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  [data-sonner-toast].hb-toast { font-size: 14px; padding: 12px 14px; border-width: 1.5px; }
+  [data-sonner-toast].hb-toast [data-title] { font-weight: 600; line-height: 1.35; }
+  [data-sonner-toast].hb-toast [data-close-button] { width: 24px; height: 24px; }
+}
+
 /* Older Android browsers (e.g. Chrome/WebView below 111 on Sony Xperia and similar phones) lack
    `translate`, `dvh` and `color-mix`. Without these fallbacks popups open off-centre, overflow the
    screen and sit on a fully opaque backdrop. Modern browsers skip every block below. */
