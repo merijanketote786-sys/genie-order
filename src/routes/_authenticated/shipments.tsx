@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePosAccess } from "@/components/pos-access";
+import { ShippingMethodPicker } from "@/components/shipping-method-picker";
 import {
   bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
   trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup, confirmFlowPushStatus,
@@ -149,6 +150,8 @@ function ShipmentsPage() {
           <Button variant="outline" onClick={() => void run(refreshAll(), "Tracking refreshed")}><RefreshCw className="size-4" /> Refresh tracking</Button>
           {accQ.data?.isAdmin ? <Button variant="secondary" onClick={() => setSettings(true)}><Settings2 className="size-4" /> Courier Settings</Button> : null}
         </div>
+
+        {cf.available ? <ShippingMethodPicker current={cf.method} canEdit={!!accQ.data?.isAdmin} couriers={(accQ.data?.accounts ?? []).filter((a) => a.courier !== "confirmflow").map((a) => a.label)} /> : null}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
           <Stat label="Total" value={sm?.total} onClick={() => { setBooking("all"); setDelivery("all"); }} />
