@@ -39,7 +39,7 @@ type Needs = { missing: string[]; name: string; phone: string; city: string; add
 const FIELD_LABEL: Record<string, string> = { name: "Customer name", phone: "Phone", city: "City", address: "Address" };
 
 /** One-click "Push to ConfirmFlow". Asks only for missing customer details, then pushes. */
-export function useConfirmFlowPush() {
+export function useConfirmFlowPush(business = "") {
   const qc = useQueryClient();
   const list = useServerFn(listCourierAccounts);
   const push = useServerFn(pushOrderToConfirmFlow);
@@ -64,8 +64,9 @@ export function useConfirmFlowPush() {
     if (!isConfirmFlow) {
       // Another courier: open its booking form prefilled; nothing is sent until the user presses Book.
       if (!methodAcc) return { ok: false };
-      if (!target.book) { toast.error(`Open Invoices → Create Shipment to book with ${method}`); return { ok: false }; }
-      setBooking(target.book);
+      const book = "book" in target ? target.book : undefined;
+      if (!book) { toast.error(`Open Invoices → Create Shipment to book with ${method}`); return { ok: false }; }
+      setBooking(book);
       return { ok: true };
     }
     const key = "saleId" in target ? target.saleId : "draft" in target ? target.draft.clientRef : target.shipmentId;
@@ -91,7 +92,7 @@ export function useConfirmFlowPush() {
   }
 
   const askNode: ReactNode = ask ? <MissingDialog label={label} ask={ask} busy={!!busy} onClose={() => setAsk(null)} onSubmit={async (v) => { const clean = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x ?? "").trim()]).filter(([, x]) => x)); if (await run(ask.target, clean)) setAsk(null); }} /> : null;
-  const node: ReactNode = <>{askNode}{booking && methodAcc ? <CourierBookingDialog source={booking} business="" accountId={methodAcc.id} onClose={() => setBooking(null)} /> : null}</>;
+  const node: ReactNode = <>{askNode}{booking && methodAcc ? <CourierBookingDialog source={booking} business={business} accountId={methodAcc.id} onClose={() => setBooking(null)} /> : null}</>;
   const previewActions = (saleId: string | null | undefined, docLabel: string, book?: BookSource): PreviewAction[] | undefined =>
     available && saleId ? [{ label, icon: <Send />, onClick: () => void run({ saleId, label: docLabel, book }) }] : undefined;
   return { available, isConfirmFlow, method, methodAccountId: methodAcc?.id ?? null, label, busy, push: (t: Target) => void run(t), pushAsync: (t: Target) => run(t), previewActions, node };
