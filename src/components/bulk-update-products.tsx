@@ -1,3 +1,4 @@
+import { setWithCodes } from "@/lib/product-codes";
 import { Button } from "@/components/ui/button";
 import { posInput, rs } from "@/components/pos-subnav";
 import { bulkUpdateProducts, deletePosProducts, type InvProduct } from "@/lib/inventory.functions";

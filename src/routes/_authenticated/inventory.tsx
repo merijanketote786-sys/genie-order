@@ -1,3 +1,4 @@
+import { setWithCodes } from "@/lib/product-codes";
 import { AppShell } from "@/components/app-shell";
 import { csvSafe } from "@/lib/csv-safe";
 import { MfgGate, useMfgStatus } from "@/components/mfg-gate";
