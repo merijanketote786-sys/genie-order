@@ -325,6 +325,43 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setSfPriceManual(false);
     scanRef.current?.focus();
   };
+  // Pencil "Edit item" saved: carry the new details into lines already on this bill
+  // and into the item waiting in the search bar.
+  const onItemSaved = (oldName: string, c: Record<string, string>) => {
+    const num = (k: string) => (k in c ? (c[k] === "" || !Number.isFinite(Number(c[k])) ? null : Number(c[k])) : undefined);
+    const e: ProductEdit = {};
+    if (c.name) e.name = c.name;
+    if (c.unit) e.unit = c.unit;
+    if ("sku" in c) e.sku = c.sku;
+    if ("barcode" in c) e.barcode = c.barcode;
+    const sp = num("sale_price"), wp = num("wholesale_price"), wq = num("wholesale_min_qty"), mp = num("min_sale_price"), tx = num("tax_percent");
+    if (sp !== undefined) e.salePrice = sp;
+    if (wp !== undefined) e.wholesalePrice = wp;
+    if (wq !== undefined) e.wholesaleMinQty = wq;
+    if (mp !== undefined) e.minSalePrice = mp;
+    if (tx !== undefined) e.taxPercent = productTaxPercent(cfg.tax.enabled, tx, cfg.tax.defaultPct);
+    setCart((prev) => applyProductEdit(prev, oldName, e));
+    if (staged && staged.name.toLowerCase() === oldName.toLowerCase()) {
+      const next: DbProduct = {
+        ...staged,
+        name: e.name ?? staged.name,
+        unit: e.unit ?? staged.unit,
+        sku: e.sku ?? staged.sku,
+        barcode: e.barcode ?? staged.barcode,
+        sale: sp !== undefined ? sp : staged.sale,
+        wholesale: wp !== undefined ? wp : staged.wholesale,
+        wholesaleMinQty: wq !== undefined ? wq : staged.wholesaleMinQty,
+        minSalePrice: mp !== undefined ? mp : staged.minSalePrice,
+        taxPercent: tx !== undefined ? tx : staged.taxPercent,
+      };
+      setStaged(next);
+      if (e.name) setTerm(e.name);
+      if (!sfPriceManual) {
+        const pr = priceFor(next, rate);
+        if (pr != null) setSf((f) => ({ ...f, price: String(pr), amount: String(r2local(pr * (Number(f.qty) || 1))), unit: e.unit ?? f.unit }));
+      }
+    }
+  };
   const r2local = (x: number) => Math.round(x * 100) / 100;
   const sfNum = (s: string) => { const n = Number(s); return Number.isFinite(n) ? n : null; };
   const stagedOverrides = () => {
