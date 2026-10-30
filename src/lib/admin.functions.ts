@@ -650,7 +650,7 @@ export const exportRecordsCsv = createServerFn({ method: "POST" })
 
     return {
       ok: true as const,
-      fileName: `${data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
+      fileName: `${data.kind === "pos_sales" ? "pos-invoices" : data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
       csv: toCsv((rows ?? []) as unknown as Record<string, unknown>[]),
       rows: rows?.length ?? 0,
       message: "",
