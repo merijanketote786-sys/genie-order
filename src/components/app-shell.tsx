@@ -8,30 +8,8 @@ import { PosSidebar } from "@/components/pos-subnav";
 import { FeatureAccessMenu } from "@/components/feature-access-menu";
 import { cn } from "@/lib/utils";
 import { useMySubscription } from "@/components/subscription";
-import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  Calculator,
-  Landmark,
-  Menu,
-  X,
-  ClipboardList,
-  FileCheck2,
-  FileScan,
-  FileSignature,
-  History,
-  LayoutDashboard,
-  PanelLeftClose,
-  PanelLeftOpen,
-  QrCode,
-  ReceiptText,
-  RefreshCw,
-  RotateCcw,
-  Settings2,
-  Shield,
-  Tag,
-  Users,
-  ShoppingCart,
-} from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { Menu, X, PanelLeftClose, PanelLeftOpen, RefreshCw, RotateCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getMyAccess } from "@/lib/admin.functions";
 import { getMySettings } from "@/lib/settings.functions";
