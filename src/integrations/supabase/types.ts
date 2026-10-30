@@ -972,6 +972,81 @@ export type Database = {
         }
         Relationships: []
       }
+      pos_confirmflow_pushes: {
+        Row: {
+          account_id: string | null
+          attempts: number
+          confirmflow_order_id: number | null
+          confirmflow_status: string | null
+          created_at: string
+          created_by: string | null
+          external_id: string
+          http_status: number | null
+          id: string
+          message: string | null
+          order_number: string | null
+          payload: Json
+          sale_id: string | null
+          shipment_id: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          account_id?: string | null
+          attempts?: number
+          confirmflow_order_id?: number | null
+          confirmflow_status?: string | null
+          created_at?: string
+          created_by?: string | null
+          external_id: string
+          http_status?: number | null
+          id?: string
+          message?: string | null
+          order_number?: string | null
+          payload?: Json
+          sale_id?: string | null
+          shipment_id?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          account_id?: string | null
+          attempts?: number
+          confirmflow_order_id?: number | null
+          confirmflow_status?: string | null
+          created_at?: string
+          created_by?: string | null
+          external_id?: string
+          http_status?: number | null
+          id?: string
+          message?: string | null
+          order_number?: string | null
+          payload?: Json
+          sale_id?: string | null
+          shipment_id?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_confirmflow_pushes_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "pos_courier_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_confirmflow_pushes_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "pos_shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pos_courier_accounts: {
         Row: {
           config: Json
