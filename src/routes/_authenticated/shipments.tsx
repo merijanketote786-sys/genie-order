@@ -7,6 +7,7 @@ import { RefreshCw, Settings2, Send, Search, Copy, MessageCircle, Plus, Download
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CourierBookingDialog } from "@/components/courier-booking-dialog";
 import { CourierSettings } from "@/components/courier-settings";
+import { useConfirmFlowPush } from "@/components/confirmflow-push";
 import { BOOKING_FILTERS, DELIVERY_FILTERS, PAYMENT_FILTERS, type BookingFilter, type DeliveryFilter } from "@/lib/shipment-rules";
 import { csvSafe } from "@/lib/csv-safe";
 import { AppShell } from "@/components/app-shell";
@@ -18,7 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { usePosAccess } from "@/components/pos-access";
 import {
   bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
-  trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup,
+  trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup, confirmFlowPushStatus,
 } from "@/lib/courier.functions";
 import { COURIER_NAMES, STATUS_LABEL, confirmMessage } from "@/lib/courier-ui";
 
@@ -96,6 +97,8 @@ function ShipmentsPage() {
   const pickup = useServerFn(requestCourierPickup);
   const accList = useServerFn(listCourierAccounts);
   const accQ = useQuery({ queryKey: ["courier-accounts"], queryFn: () => accList() });
+  const cf = useConfirmFlowPush();
+  const [bulkPushing, setBulkPushing] = useState(false);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(search.trim()), 300); return () => clearTimeout(t); }, [search]);
   useEffect(() => { setPage(1); setSelected(new Set()); }, [debounced, courier, booking, delivery, payment, pending, from, to, sort, dir]);
@@ -177,6 +180,12 @@ function ShipmentsPage() {
             <b>{selected.size} selected</b>
             <Button size="sm" variant="outline" onClick={exportSelected}><Download className="size-4" /> Export selected</Button>
             <Button size="sm" variant="outline" onClick={() => void run(pickup({ data: { ids: [...selected] } }).then((r) => openPdf(r.pdf, `postex-load-sheet-${new Date().toISOString().slice(0, 10)}.pdf`)), "Pickup requested — PostEx load sheet downloaded")}><Truck className="size-4" /> Request PostEx pickup</Button>
+            {cf.available ? <Button size="sm" variant="outline" disabled={bulkPushing} onClick={async () => {
+              setBulkPushing(true);
+              const pick = rows.filter((r) => selected.has(r.id) && r.status !== "cancelled");
+              for (const r of pick) await cf.pushAsync({ shipmentId: r.id, label: r.doc_number });
+              setBulkPushing(false); refresh();
+            }}><Send className="size-4" /> {bulkPushing ? "Pushing…" : "Push to ConfirmFlow"}</Button> : null}
             <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>Clear selection</Button>
           </div>
         ) : null}

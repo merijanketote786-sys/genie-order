@@ -23,6 +23,7 @@ import { isOnline, isQueued, runOrQueue } from "@/lib/offline-sync";
 import { saveParty } from "@/lib/records.functions";
 import { createPosProduct } from "@/lib/inventory.functions";
 import { newRef } from "@/lib/pos-errors";
+import { useConfirmFlowPush } from "@/components/confirmflow-push";
 import { usePrintCenter } from "@/components/print-center";
 import { getSyncOverview } from "@/lib/print-admin.functions";
 import { Link } from "@tanstack/react-router";
@@ -50,7 +51,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { BarcodeScannerDialog } from "@/components/barcode-scanner";
-import { Minus, Plus, Printer, ScanBarcode, Trash2, MessageCircle, LayoutGrid, ReceiptText, Save, StickyNote, Pause, FileText, FolderOpen, RotateCcw, Download, Share2, X, UserPlus, Keyboard, Zap, Pencil } from "lucide-react";
+import { Minus, Plus, Printer, ScanBarcode, Trash2, MessageCircle, LayoutGrid, ReceiptText, Save, StickyNote, Pause, FileText, FolderOpen, RotateCcw, Download, Share2, X, UserPlus, Keyboard, Zap, Pencil, Send } from "lucide-react";
 
 type PosDocRow = { id: string; doc_number: string; customer_name: string | null; customer_phone: string | null; grand_total: number; created_at: string; payload: string | null; status: string };
 
@@ -142,6 +143,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   const { data: me } = useQuery({ queryKey: ["my-settings"], queryFn: () => getMySettings() });
   const { can, config: posCfg, cfg } = usePosAccess();
   const pc = usePrintCenter();
+  const cf = useConfirmFlowPush();
   const [lastDoc, setLastDoc] = useState<PrintDoc | null>(null);
   const [pinNode, askPin] = usePinPrompt();
   const [unlocked, setUnlocked] = useState(false);
@@ -681,7 +683,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
           if (kind === "sale" && cfg.sales.autoPdf) void pc.pdf(doc);
         }
         // Save aur Save + Print dono ke baad PDF preview (Print / Save PDF / WhatsApp / Email)
-        if (onSaved) savedDoc = doc; else pc.preview(doc, false);
+        if (onSaved) savedDoc = doc; else pc.preview(doc, false, kind === "sale" && res.id && cf.available ? [{ label: "Push to ConfirmFlow", icon: <Send />, onClick: () => cf.push({ saleId: res.id, label: res.invoiceNumber }) }] : undefined);
         toast.success(`${kind === "quotation" ? (estimate ? "Estimate" : "Quotation") : "Sale"} saved: ${res.invoiceNumber}${res.duplicate ? " (already saved)" : ""}${res.change > 0 ? ` — return change Rs ${money(res.change)}` : ""}`);
         setEstimate(false);
       }
@@ -818,6 +820,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
         {guideOpen ? <ShortcutGuide onClose={() => setGuideOpen(false)} /> : null}
         {pinNode}
         {pc.node}
+        {cf.node}
         {guardNode}
         <PosAlerts cfg={cfg} products={products} credit={balance?.found && balance.creditLimit != null && balance.balance + Math.max(0, total - paidNum) > balance.creditLimit ? { limit: balance.creditLimit, after: balance.balance + Math.max(0, total - paidNum) } : null} />
 
@@ -1303,6 +1306,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => share(last)}><Share2 /> Share</Button>
                 <Button size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
+                {cf.available && lastDoc?.kind === "pos" && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber })}><Send /> Push to ConfirmFlow</Button> : null}
               </div>
             ) : null}
 
