@@ -21,9 +21,9 @@ import { askReason } from "@/lib/ask-reason";
 export const Route = createFileRoute("/_authenticated/accounting")({
   head: () => ({
     meta: [
-      { title: "Accounting — HB Chemicals Pakistan Workspace" },
+      { title: "Accounting — HB POS" },
       { name: "description", content: "Double-entry accounting: chart of accounts, journals, ledger, trial balance, P&L, balance sheet, AR and AP." },
-      { property: "og:title", content: "Accounting — HB Chemicals Pakistan Workspace" },
+      { property: "og:title", content: "Accounting — HB POS" },
       { property: "og:description", content: "Double-entry accounting linked to POS, purchases, payments and expenses." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

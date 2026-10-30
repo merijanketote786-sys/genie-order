@@ -133,7 +133,7 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
   }
   if (id === "pnl") {
     const sale = docRows(sales,"Sale"); const revenue = sale.reduce((n,r)=>n+r.revenue,0); const cost = sale.reduce((n,r)=>n+r.cost,0); const expense = expenseRows.reduce((n,r)=>n+r.amount,0); const income = !f.storeId ? cashAll.filter(e=>e.category === "Other income" && e.direction === "in" && inPeriod(e.entry_date)).reduce((n,e)=>n+num(e.amount),0) : 0;
-    notes.push("POS operational P&L: net invoice revenue excludes tax; saved costs, completed expenses and explicitly recorded Other income. No Workspace records, inventory purchases or loan principal are counted as expenses. Manual accounting adjustments are not included.");
+    notes.push("POS operational P&L: net invoice revenue excludes tax; saved costs, completed expenses and explicitly recorded Other income. No inventory purchases or loan principal are counted as expenses. Manual accounting adjustments are not included.");
     return result([{particular:"Net revenue",amount:round(revenue)},{particular:"Cost of goods sold",amount:round(-cost)},{particular:"Gross profit",amount:round(revenue-cost)},{particular:"Other income",amount:round(income)},{particular:"Expenses",amount:round(-expense)},{particular:"Net profit",amount:round(revenue-cost+income-expense)}],["particular","amount"]);
   }
   // Posted accounting reports are firm-wide. Never force balance by inventing equity.

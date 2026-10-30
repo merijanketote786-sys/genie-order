@@ -14,7 +14,7 @@ import { saveFixedAsset } from "@/lib/fixed-assets.functions";
 const LIST: [unknown, string][] = [
   [saveFixedAsset, "Fixed asset"],
   [inv.updateProductDetails, "Item edit"], [inv.bulkUpdateProducts, "Bulk item update"], [inv.adjustStock, "Stock adjust"], [inv.createPosProduct, "New item"],
-  [rec.saveParty, "Party"], [rec.saveOrder, "Order"], [rec.saveInvoice, "Workspace invoice"], [rec.setInvoiceStatus, "Invoice status"],
+  [rec.saveParty, "Party"], [rec.saveOrder, "Order"], [rec.saveInvoice, "Old invoice"], [rec.setInvoiceStatus, "Invoice status"],
   [biz.saveSupplier, "Supplier"], [biz.partyPayment, "Party payment"], [biz.receiveSalePayment, "Receive payment"],
   [biz.savePurchase, "Purchase"], [biz.saveSalesReturn, "Sales return"], [biz.saveUnlinkedSalesReturn, "Sales return"],
   [pos.savePosDoc, "Bill"], [pos.closePosDoc, "Bill update"],

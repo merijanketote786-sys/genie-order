@@ -8,7 +8,6 @@ import { PosSidebar } from "@/components/pos-subnav";
 import { FeatureAccessMenu } from "@/components/feature-access-menu";
 import { cn } from "@/lib/utils";
 import { useMySubscription } from "@/components/subscription";
-import { useNavigate } from "@tanstack/react-router";
 import { Menu, X, PanelLeftClose, PanelLeftOpen, RefreshCw, RotateCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getMyAccess } from "@/lib/admin.functions";
@@ -58,12 +57,10 @@ function AppShellInner({
 }: AppShellProps & { wide?: boolean }) {
   const [navHidden, setNavHidden] = useState(false);
   const [posMenuOpen, setPosMenuOpen] = useState(false);
-  const navigate = useNavigate();
   const sub = useMySubscription().data;
   void posContext;
   const isPos = true;
   const sideLocked = !!sub && sub.pos === false;
-  const otherLocked = true;
   useEffect(() => {
     if (!posMenuOpen) return;
     const close = (event: KeyboardEvent) => { if (event.key === "Escape") setPosMenuOpen(false); };
@@ -97,18 +94,11 @@ function AppShellInner({
         e.preventDefault();
         e.stopPropagation();
         toggleNav();
-      } else if (e.key.toLowerCase() === "p") {
-        e.preventDefault();
-        e.stopPropagation();
-
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [toggleNav, navigate, isPos, otherLocked]);
-  useEffect(() => {
-
-  }, [sideLocked, otherLocked, isPos, navigate]);
+  }, [toggleNav]);
   const access = useQuery({
     queryKey: ["my-access"],
     queryFn: () => getMyAccess(),

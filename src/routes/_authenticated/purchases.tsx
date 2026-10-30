@@ -26,9 +26,9 @@ import { purchaseSaveError } from "@/lib/purchase-save-guard";
 export const Route = createFileRoute("/_authenticated/purchases")({
   head: () => ({
     meta: [
-      { title: "Purchases — HB Chemicals Pakistan Workspace" },
+      { title: "Purchases — HB POS" },
       { name: "description", content: "Purchase invoice, supplier credit, purchase return — stock updates automatically." },
-      { property: "og:title", content: "Purchases — HB Chemicals Pakistan Workspace" },
+      { property: "og:title", content: "Purchases — HB POS" },
       { property: "og:description", content: "Purchase and purchase return history." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
