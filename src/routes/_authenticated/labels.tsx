@@ -189,7 +189,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     () =>
       rows
         .filter((r) => r.name.trim() || r.code.trim())
-        .flatMap((r) => Array.from({ length: Math.max(1, r.qty) }, (_, i) => ({ ...r, key: `${r.id}-${i}` }))),
+        .flatMap((r) => Array.from({ length: Math.max(1, r.qty) }, (_, i) => ({ ...r, key: `${r.id}-${i}`, copyIndex: i }))),
     [rows],
   );
 
@@ -379,6 +379,10 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           <p className="mt-2 text-[11px] text-muted-foreground">
             Pressing Print opens the browser's print dialog — there, choose your printer (TSC 244 Pro or any
             brand) and set paper size {printer.widthMm}x{printer.heightMm} mm, scale 100%, margins none.
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Phone with a Zebra printer on an OTG cable (e.g. LP 2844-Z)? Use <b>USB print</b> in Google Chrome — it
+            prints directly at {printer.dpi} dpi without the print dialog. Long-press it to pick a different printer.
           </p>
         </section>
 
@@ -880,6 +884,16 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
               ) : null}
               <button
                 type="button"
+                disabled={!printLabels.length || usbBusy}
+                onClick={() => void usbPrint(false)}
+                onContextMenu={(e) => { e.preventDefault(); void usbPrint(true); }}
+                title="Print straight to a Zebra (ZPL) printer on USB / OTG — long-press to choose another printer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                {usbBusy ? <Loader2 className="size-4 animate-spin" /> : <Usb className="size-4" />} USB print
+              </button>
+              <button
+                type="button"
                 disabled={!printLabels.length}
                 onClick={() => printLabelSheet(printer, printLabels.length)}
                 className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
@@ -978,7 +992,11 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
 
         <PrintSheet>
           {printLabels.map((r) => (
-            <div className="label-print-page" key={r.key}>
+            <div
+              className="label-print-page"
+              key={r.key}
+              data-usb-copies={r.copyIndex === 0 ? Math.max(1, r.qty) : undefined}
+            >
               <LabelCard config={config} printer={printer} values={valuesFor(r)} />
             </div>
           ))}
