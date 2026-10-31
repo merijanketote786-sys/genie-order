@@ -1,0 +1,374 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowRightLeft, Building2, ClipboardList, Copy, Inbox, MessageCircle, PackageCheck, Search, Send, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ScanButton } from "@/components/barcode-scanner";
+import { findByCode } from "@/lib/product-codes";
+import { listInventory } from "@/lib/inventory.functions";
+import { useActiveStore } from "@/components/store-switcher";
+import {
+  closeTransferOrder, createTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
+  type OpenedTransfer, type TransferLine, type TransferStatus,
+} from "@/lib/transfer-orders.functions";
+
+const inp = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground";
+const fmtQty = (n: number) => Number(n.toFixed(3)).toString();
+const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+
+function StatusBadge({ s }: { s: TransferStatus }) {
+  const map: Record<TransferStatus, string> = {
+    open: "bg-accent text-accent-foreground",
+    completed: "bg-primary/15 text-foreground",
+    cancelled: "bg-muted text-muted-foreground",
+    rejected: "bg-destructive/15 text-destructive",
+  };
+  const label: Record<TransferStatus, string> = { open: "Waiting", completed: "Transferred", cancelled: "Cancelled", rejected: "Rejected" };
+  return <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${map[s]}`}>{label[s]}</span>;
+}
+
+function shareText(ref: string, from: string, to: string, items: Array<{ name: string; qty: number; unit: string }>) {
+  return [`Stock transfer order ${ref}`, `From: ${from}`, `To: ${to}`, "Items:", ...items.map((i) => `- ${i.name}: ${fmtQty(i.qty)} ${i.unit}`), "", `Enter reference ${ref} in Stock transfer → Send stock to transfer.`].join("\n");
+}
+const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast.success("Copied"), () => toast.error("Copy failed"));
+const whatsapp = (t: string) => window.open(`https://wa.me/?text=${encodeURIComponent(t)}`, "_blank", "noopener");
+
+const refresh = (qc: ReturnType<typeof useQueryClient>) =>
+  ["transfer-orders", "store-stock", "inventory", "stock-ledger"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+
+/** Stock transfer works only through transfer orders: the receiving store requests, the sending store enters the reference to send. */
+export function StockTransferOrders() {
+  const [tab, setTab] = useState<"request" | "send" | "orders">("send");
+  const { data: lists } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
+  const waiting = (lists?.incoming ?? []).filter((o) => o.status === "open").length;
+  return (
+    <div className="min-w-0 space-y-3">
+      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Stock transfer">
+        <Button size="sm" role="tab" aria-selected={tab === "send"} variant={tab === "send" ? "default" : "outline"} onClick={() => setTab("send")}>
+          <Send /> Send{waiting ? <span className="rounded-full bg-secondary px-1.5 text-[10px] text-secondary-foreground">{waiting}</span> : null}
+        </Button>
+        <Button size="sm" role="tab" aria-selected={tab === "request"} variant={tab === "request" ? "default" : "outline"} onClick={() => setTab("request")}><Inbox /> Request</Button>
+        <Button size="sm" role="tab" aria-selected={tab === "orders"} variant={tab === "orders" ? "default" : "outline"} onClick={() => setTab("orders")}><ClipboardList /> My orders</Button>
+      </div>
+      {tab === "send" ? <SendTab /> : tab === "request" ? <RequestTab onCreated={() => setTab("orders")} /> : <OrdersTab />}
+    </div>
+  );
+}
+
+/* ---------------- Request (receiving store) ---------------- */
+function RequestTab({ onCreated }: { onCreated: () => void }) {
+  const qc = useQueryClient();
+  const { store: activeStore } = useActiveStore();
+  const { data: targets } = useQuery({ queryKey: ["transfer-targets"], queryFn: () => listTransferTargets(), staleTime: 60_000 });
+  const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory() });
+  const mine = (targets ?? []).find((f) => f.current);
+  const myStores = mine?.stores ?? [];
+  const [to, setTo] = useState("");
+  const [from, setFrom] = useState("");
+  const [q, setQ] = useState("");
+  const [note, setNote] = useState("");
+  const [items, setItems] = useState<Array<{ id: string; name: string; unit: string; qty: string }>>([]);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ ref: string; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!to && myStores.length) setTo(myStores.find((s) => s.id === activeStore?.id)?.id ?? myStores[0].id);
+  }, [myStores, activeStore, to]);
+  const fromOptions = (targets ?? []).map((f) => ({ ...f, stores: f.stores.filter((s) => s.id !== to) })).filter((f) => f.stores.length);
+  useEffect(() => {
+    if (fromOptions.length && !fromOptions.some((f) => f.stores.some((s) => s.id === from))) setFrom(fromOptions[0].stores[0].id);
+  }, [fromOptions, from]);
+
+  const matches = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!t) return [];
+    return (inv?.products ?? []).filter((p) => [p.name, p.sku, p.barcode].some((v) => v.toLowerCase().includes(t))).slice(0, 8);
+  }, [q, inv]);
+  const addItem = (p: { id: string; name: string; unit: string }) => {
+    setItems((x) => (x.some((i) => i.id === p.id) ? x : [...x, { id: p.id, name: p.name, unit: p.unit, qty: "" }]));
+    setQ("");
+    setTimeout(() => document.querySelector<HTMLInputElement>(`[data-sto-qty="${p.id}"]`)?.focus(), 50);
+  };
+  const addByCode = (code: string) => {
+    const p = findByCode(inv?.products ?? [], code);
+    if (!p) { setQ(code); return toast.error(`No item with code ${code}`); }
+    addItem(p); toast.success(`${p.name} added`);
+  };
+  const fromLabel = () => {
+    for (const f of targets ?? []) { const s = f.stores.find((x) => x.id === from); if (s) return f.current ? s.name : `${s.name} (${f.firmName})`; }
+    return "";
+  };
+
+  const submit = async () => {
+    const list = items.map((i) => ({ productId: i.id, qty: Number(i.qty) })).filter((i) => i.qty > 0);
+    if (!to || !from) return toast.error("Select both stores");
+    if (!list.length) return toast.error("Add items with a quantity");
+    if (list.length !== items.length) return toast.error("Enter a quantity for every item, or remove it");
+    setBusy(true);
+    try {
+      const r = await createTransferOrder({ data: { fromStore: from, toStore: to, note, items: list } });
+      const toName = myStores.find((s) => s.id === to)?.name ?? "";
+      setDone({ ref: r.refNo, text: shareText(r.refNo, fromLabel(), toName, items.map((i) => ({ name: i.name, qty: Number(i.qty), unit: i.unit }))) });
+      setItems([]); setNote("");
+      refresh(qc);
+      toast.success(`Transfer order ${r.refNo} sent`);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+
+  if (done) return (
+    <div className="space-y-3 rounded-lg border border-border p-4 text-center">
+      <PackageCheck className="mx-auto size-8 text-primary" />
+      <p className="text-sm text-muted-foreground">Transfer order created. Share this reference with the sending store — stock moves only after they enter it.</p>
+      <p className="font-display text-3xl font-bold tracking-wider text-foreground" aria-label="Reference number">{done.ref}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button variant="outline" onClick={() => copy(done.ref)}><Copy /> Copy</Button>
+        <Button variant="secondary" onClick={() => whatsapp(done.text)}><MessageCircle /> WhatsApp</Button>
+        <Button onClick={() => { setDone(null); onCreated(); }}>Done</Button>
+      </div>
+    </div>
+  );
+  if (!targets) return <p className="py-6 text-center text-sm text-muted-foreground">Loading stores…</p>;
+  if (!fromOptions.length) return <p className="py-6 text-center text-sm text-muted-foreground">Add at least 2 stores/godowns (or another firm) to request stock.</p>;
+
+  return (
+    <div className="min-w-0 space-y-3">
+      <p className="text-xs text-muted-foreground">Request stock for your store. The sending store will see this order and can transfer only with its reference number.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="min-w-0 text-xs text-muted-foreground">Send to (my store)
+          <select className={inp} value={to} onChange={(e) => setTo(e.target.value)} aria-label="Receiving store">
+            {myStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-xs text-muted-foreground">Request from
+          <select className={inp} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Sending store">
+            {fromOptions.map((f) => (
+              <optgroup key={f.firmId} label={f.current ? `${f.firmName} (this firm)` : f.firmName}>
+                {f.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      </div>
+      {fromOptions.find((f) => f.stores.some((s) => s.id === from) && !f.current) ? (
+        <p className="flex items-center gap-1 text-xs text-muted-foreground"><Building2 className="size-3" /> Other firm: items are matched by name in that firm.</p>
+      ) : null}
+      <div className="relative">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" />
+            <input className={`${inp} pl-8`} placeholder="Search item, item code or scan barcode" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search item"
+              onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { e.preventDefault(); const p = findByCode(inv?.products ?? [], q); if (p) addItem(p); else if (matches.length === 1) addItem(matches[0]); } }} />
+          </div>
+          <ScanButton label="Scan barcode to add item" size="icon-sm" className="h-9 w-9 shrink-0" onCode={addByCode} />
+        </div>
+        {matches.length ? (
+          <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover shadow">
+            {matches.map((p) => (
+              <li key={p.id}><button type="button" className="flex w-full justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => addItem(p)}>
+                <span className="min-w-0 text-foreground">{p.name}{p.sku ? <span className="block text-[11px] text-muted-foreground">{p.sku}</span> : null}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{p.unit}</span>
+              </button></li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {items.map((i) => (
+          <li key={i.id} className="flex items-center gap-2 p-2">
+            <span className="min-w-0 flex-1 text-sm text-foreground">{i.name}</span>
+            <input className={`${inp} w-24 text-right`} inputMode="decimal" data-sto-qty={i.id} placeholder="Qty" value={i.qty} aria-label={`Qty ${i.name}`}
+              onChange={(e) => setItems((x) => x.map((y) => (y.id === i.id ? { ...y, qty: e.target.value } : y)))} />
+            <span className="w-10 text-xs text-muted-foreground">{i.unit}</span>
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${i.name}`} onClick={() => setItems((x) => x.filter((y) => y.id !== i.id))}><Trash2 /></Button>
+          </li>
+        ))}
+        {!items.length ? <li className="py-4 text-center text-xs text-muted-foreground">No items yet.</li> : null}
+      </ul>
+      <input className={inp} placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
+      <Button className="w-full" onClick={submit} disabled={busy}><Inbox /> Create transfer order</Button>
+    </div>
+  );
+}
+
+/* ---------------- Send (sending store) ---------------- */
+function SendTab() {
+  const qc = useQueryClient();
+  const { data: lists } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
+  const [ref, setRef] = useState("");
+  const [order, setOrder] = useState<OpenedTransfer | null>(null);
+  const [qty, setQty] = useState<Record<number, string>>({});
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const refInput = useRef<HTMLInputElement>(null);
+
+  const open = async (value = ref) => {
+    if (!value.trim()) { refInput.current?.focus(); return toast.error("Enter the transfer order reference number"); }
+    setBusy(true);
+    try {
+      const o = await openTransferOrder({ data: { ref: value } });
+      setOrder(o); setRef(o.refNo); setNote("");
+      setQty(Object.fromEntries(o.items.map((l) => [l.line, fmtQty(Math.max(0, Math.min(l.qty, Number(l.available ?? 0))))])));
+    } catch (e) { setOrder(null); toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const close = () => { setOrder(null); setRef(""); setQty({}); setTimeout(() => refInput.current?.focus(), 50); };
+
+  const send = async () => {
+    if (!order) return;
+    const items = order.items.map((l) => ({ line: l.line, qty: Number(qty[l.line] || 0) }));
+    if (items.some((i) => !Number.isFinite(i.qty) || i.qty < 0)) return toast.error("Check the quantities");
+    const over = order.items.find((l) => Number(qty[l.line] || 0) > l.qty);
+    if (over) return toast.error(`Cannot send more than ordered: ${over.name}`);
+    if (!items.some((i) => i.qty > 0)) return toast.error("Enter a quantity for at least one item");
+    setBusy(true);
+    try {
+      const r = await fulfilTransferOrder({ data: { ref: order.refNo, note, items } });
+      toast.success(`${r.count} items transferred against ${r.refNo}`);
+      refresh(qc); close();
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const reject = async () => {
+    if (!order) return;
+    const reason = window.prompt("Reason for rejecting this order (optional)") ?? null;
+    if (reason === null) return;
+    setBusy(true);
+    try { await closeTransferOrder({ data: { id: order.id, ref: order.refNo, reason } }); toast.success(`${order.refNo} rejected`); refresh(qc); close(); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const waiting = (lists?.incoming ?? []).filter((o) => o.status === "open");
+  const history = (lists?.incoming ?? []).filter((o) => o.status !== "open").slice(0, 10);
+
+  return (
+    <div className="min-w-0 space-y-3">
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void open(); }}>
+        <input ref={refInput} className={`${inp} h-10 flex-1 font-semibold uppercase tracking-wide`} placeholder="Reference no. e.g. STO-00012" value={ref} autoFocus
+          onChange={(e) => { setRef(e.target.value); if (order) setOrder(null); }} aria-label="Transfer order reference number" autoComplete="off" />
+        <ScanButton label="Scan reference" size="icon-sm" className="h-10 w-10 shrink-0" onCode={(c) => { setRef(c); void open(c); }} />
+        <Button type="submit" className="h-10" disabled={busy}><Search /> Open</Button>
+      </form>
+      {!order ? <p className="text-xs text-muted-foreground">Stock can be transferred only against a transfer order. Enter the reference number given by the receiving store.</p> : null}
+
+      {order ? (
+        <div className="space-y-3 rounded-lg border border-border p-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-display text-lg font-bold text-foreground">{order.refNo} <StatusBadge s={order.status} /></p>
+              <p className="text-xs text-muted-foreground">{order.fromStore} → {order.toStore}{order.otherFirm ? ` (${order.toFirm})` : ""} · {fmtDate(order.createdAt)}</p>
+              {order.note ? <p className="mt-1 text-xs text-foreground">Note: {order.note}</p> : null}
+            </div>
+            <Button size="icon-sm" variant="ghost" aria-label="Close order" onClick={close}><X /></Button>
+          </div>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {order.items.map((l: TransferLine) => {
+              const short = Number(l.available ?? 0) < l.qty;
+              return (
+                <li key={l.line} className="grid grid-cols-[1fr_auto] items-center gap-2 p-2 sm:grid-cols-[1fr_auto_auto]">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">{l.name}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Ordered {fmtQty(l.qty)} {l.unit} · <span className={short ? "font-semibold text-destructive" : ""}>In stock {fmtQty(Number(l.available ?? 0))}</span>
+                      {l.found === false ? <span className="font-semibold text-destructive"> · Item not in this firm</span> : null}
+                      {order.status !== "open" ? ` · Sent ${fmtQty(l.sent_qty)}` : null}
+                    </p>
+                  </div>
+                  {order.status === "open" ? (
+                    <label className="flex items-center gap-1 text-xs text-muted-foreground">Send
+                      <input className={`${inp} w-20 text-right`} inputMode="decimal" value={qty[l.line] ?? ""} disabled={l.found === false}
+                        onChange={(e) => setQty((x) => ({ ...x, [l.line]: e.target.value }))} aria-label={`Send qty ${l.name}`} />
+                    </label>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {order.status === "open" ? (
+            <>
+              <input className={inp} placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="Transfer note" />
+              <div className="grid grid-cols-[auto_1fr] gap-2">
+                <Button variant="outline" onClick={reject} disabled={busy}>Reject</Button>
+                <Button onClick={send} disabled={busy}><ArrowRightLeft /> Transfer stock</Button>
+              </div>
+            </>
+          ) : <p className="text-xs text-muted-foreground">This order is already closed{order.closeNote ? ` — ${order.closeNote}` : ""}.</p>}
+        </div>
+      ) : null}
+
+      <section className="space-y-1.5">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Orders waiting at your stores ({waiting.length})</h3>
+        {waiting.length ? (
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {waiting.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm">
+                <span className="min-w-0 text-foreground">{o.fromStore} → <b>{o.toStore}</b>{o.otherFirm ? <span className="text-muted-foreground"> ({o.toFirm})</span> : null}</span>
+                <span className="text-xs text-muted-foreground">{o.itemCount} item{o.itemCount === 1 ? "" : "s"} · {fmtDate(o.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-xs text-muted-foreground">No orders waiting.</p>}
+        {waiting.length ? <p className="text-[11px] text-muted-foreground">Ask the receiving store for the reference number to open an order.</p> : null}
+      </section>
+      {history.length ? (
+        <section className="space-y-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Recently handled</h3>
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {history.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm">
+                <span className="min-w-0 text-foreground"><b>{o.refNo}</b> · {o.fromStore} → {o.toStore}</span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">{fmtDate(o.closedAt)} <StatusBadge s={o.status} /></span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+/* ---------------- My orders (receiving store) ---------------- */
+function OrdersTab() {
+  const qc = useQueryClient();
+  const { data: lists, isLoading } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
+  const [busy, setBusy] = useState<string | null>(null);
+  const cancel = async (id: string, refNo: string) => {
+    const reason = window.prompt(`Cancel ${refNo}? Reason (optional)`);
+    if (reason === null) return;
+    setBusy(id);
+    try { await closeTransferOrder({ data: { id, ref: null, reason } }); toast.success(`${refNo} cancelled`); refresh(qc); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+  };
+  const rows = lists?.requests ?? [];
+  if (isLoading) return <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>;
+  if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">No transfer orders yet. Use Request to ask another store for stock.</p>;
+  return (
+    <ul className="space-y-2">
+      {rows.map((o) => {
+        const text = shareText(o.refNo, o.otherFirm ? `${o.fromStore} (${o.fromFirm})` : o.fromStore, o.toStore, o.items);
+        return (
+          <li key={o.id} className="space-y-1.5 rounded-lg border border-border p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-display text-base font-bold text-foreground">{o.refNo} <StatusBadge s={o.status} /></span>
+              <span className="text-xs text-muted-foreground">{fmtDate(o.createdAt)}</span>
+            </div>
+            <p className="text-xs text-muted-foreground">From <b className="text-foreground">{o.fromStore}</b>{o.otherFirm ? ` (${o.fromFirm})` : ""} → {o.toStore}</p>
+            <ul className="text-xs text-foreground">
+              {o.items.map((l) => (
+                <li key={l.line} className="flex justify-between gap-2">
+                  <span className="min-w-0">{l.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{o.status === "completed" ? `${fmtQty(l.sent_qty)} / ` : ""}{fmtQty(l.qty)} {l.unit}</span>
+                </li>
+              ))}
+            </ul>
+            {o.closeNote ? <p className="text-xs text-muted-foreground">Note: {o.closeNote}</p> : null}
+            {o.status === "open" ? (
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => copy(o.refNo)}><Copy /> Copy ref</Button>
+                <Button size="sm" variant="secondary" onClick={() => whatsapp(text)}><MessageCircle /> WhatsApp</Button>
+                <Button size="sm" variant="ghost" disabled={busy === o.id} onClick={() => cancel(o.id, o.refNo)}><X /> Cancel</Button>
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

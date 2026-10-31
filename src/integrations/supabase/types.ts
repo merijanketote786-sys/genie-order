@@ -2033,6 +2033,78 @@ export type Database = {
         }
         Relationships: []
       }
+      pos_transfer_orders: {
+        Row: {
+          close_note: string | null
+          closed_at: string | null
+          closed_by: string | null
+          created_at: string
+          from_store_id: string
+          from_workspace: string
+          id: string
+          items: Json
+          movement_ref: string | null
+          note: string | null
+          ref_no: string
+          requested_by: string | null
+          root_id: string
+          status: string
+          to_store_id: string
+          workspace_id: string
+        }
+        Insert: {
+          close_note?: string | null
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          from_store_id: string
+          from_workspace: string
+          id?: string
+          items: Json
+          movement_ref?: string | null
+          note?: string | null
+          ref_no: string
+          requested_by?: string | null
+          root_id: string
+          status?: string
+          to_store_id: string
+          workspace_id: string
+        }
+        Update: {
+          close_note?: string | null
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          from_store_id?: string
+          from_workspace?: string
+          id?: string
+          items?: Json
+          movement_ref?: string | null
+          note?: string | null
+          ref_no?: string
+          requested_by?: string | null
+          root_id?: string
+          status?: string
+          to_store_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_transfer_orders_from_store_id_fkey"
+            columns: ["from_store_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pos_transfer_orders_to_store_id_fkey"
+            columns: ["to_store_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pos_units: {
         Row: {
           created_at: string
@@ -2818,10 +2890,15 @@ export type Database = {
         Returns: string
       }
       pos_close_doc: { Args: { _id: string }; Returns: undefined }
+      pos_close_transfer_order: {
+        Args: { _id: string; _reason: string; _ref: string }
+        Returns: undefined
+      }
       pos_convert_purchase_order: { Args: { _p: Json }; Returns: Json }
       pos_courier_has_plaintext: { Args: { _c: Json }; Returns: boolean }
       pos_create_firm: { Args: { _name: string }; Returns: string }
       pos_create_product: { Args: { _p: Json }; Returns: string }
+      pos_create_transfer_order: { Args: { _p: Json }; Returns: Json }
       pos_default_store: { Args: { _ws: string }; Returns: string }
       pos_delete_doc: { Args: { _id: string }; Returns: undefined }
       pos_delete_doc_v2: { Args: { _id: string }; Returns: undefined }
@@ -2835,10 +2912,22 @@ export type Database = {
         Args: { _phone: string; _ws: string }
         Returns: string
       }
+      pos_firm_group: {
+        Args: { _ws: string }
+        Returns: {
+          id: string
+        }[]
+      }
+      pos_firm_name: { Args: { _ws: string }; Returns: string }
+      pos_fulfil_transfer_order: {
+        Args: { _items: Json; _note: string; _ref: string }
+        Returns: Json
+      }
       pos_is_admin: { Args: never; Returns: boolean }
       pos_list_firm_stores: { Args: { _firm: string }; Returns: Json }
       pos_list_firms: { Args: never; Returns: Json }
       pos_list_stores: { Args: never; Returns: Json }
+      pos_list_transfer_orders: { Args: never; Returns: Json }
       pos_log_event: {
         Args: {
           _action: string
@@ -2865,6 +2954,8 @@ export type Database = {
         Returns: undefined
       }
       pos_my_access: { Args: never; Returns: Json }
+      pos_norm_sto_ref: { Args: { _ref: string }; Returns: string }
+      pos_open_transfer_order: { Args: { _ref: string }; Returns: Json }
       pos_party_payment: {
         Args: {
           _amount: number
@@ -2972,6 +3063,7 @@ export type Database = {
         }
         Returns: number
       }
+      pos_transfer_order_targets: { Args: never; Returns: Json }
       pos_transfer_stock: {
         Args: { _from: string; _items: Json; _note: string; _to: string }
         Returns: number

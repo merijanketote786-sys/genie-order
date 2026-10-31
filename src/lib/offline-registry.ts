@@ -7,7 +7,6 @@ import * as led from "@/lib/ledger.functions";
 import * as money from "@/lib/money-accounts.functions";
 import * as prod from "@/lib/products.functions";
 import * as att from "@/lib/attendance.functions";
-import * as stores from "@/lib/stores.functions";
 import * as labels from "@/lib/label-settings.functions";
 import { saveFixedAsset } from "@/lib/fixed-assets.functions";
 
@@ -21,7 +20,7 @@ const LIST: [unknown, string][] = [
   [led.saveExpense, "Expense"], [led.cancelExpense, "Expense cancel"], [led.saveCashEntry, "Day Book entry"], [led.cancelCashEntry, "Day Book cancel"], [led.saveCustomerAccount, "Customer account"],
   [money.saveCashCount, "Cash count"], [prod.saveProductPrices, "Rates"], [prod.saveProductPricesBulk, "Rates"],
   [att.saveLabour, "Labour"], [att.saveDayAttendance, "Attendance"], [att.payLabour, "Labour payment"],
-  [stores.transferStock, "Stock transfer"], [labels.saveMyLabelSettings, "Label settings"],
+  [labels.saveMyLabelSettings, "Label settings"],
 ];
 
 let map: Map<string, string> | null = null;
