@@ -14,6 +14,7 @@ const SODA = "33333333-3333-3333-3333-333333333333";
 const SODA_B = "33333333-3333-3333-3333-bbbbbbbbbbbb";
 
 function migrationSql() {
+  if (process.env.STO_SQL) return readFileSync(process.env.STO_SQL, "utf8");
   const dir = new URL("../../drizzle/migrations/", import.meta.url);
   const f = readdirSync(dir).find((n) => /stock_transfer_orders\.sql$/.test(n));
   if (!f) throw new Error("transfer orders migration missing");
@@ -27,8 +28,7 @@ async function setup() {
     CREATE SCHEMA auth;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '${OWNER}'::uuid $$;
     CREATE TABLE public.t_ctx(ws uuid);
-    INSERT INTO public.t_ctx VALUES ('${MAIN.replace(/./g, (c) => c)}');
-    UPDATE public.t_ctx SET ws = '${OWNER}';
+    INSERT INTO public.t_ctx VALUES ('${OWNER}');
     CREATE FUNCTION public.current_workspace() RETURNS uuid LANGUAGE sql AS $$ SELECT ws FROM public.t_ctx $$;
     CREATE FUNCTION public.pos_can(p text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
     CREATE FUNCTION public.sub_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$;
