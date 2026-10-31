@@ -210,6 +210,8 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   }, [pos, printLabels, printer]);
 
   const [usbBusy, setUsbBusy] = useState(false);
+  const [usbState, setUsbState] = useState<ReturnType<typeof usbBlocker>>("ok");
+  useEffect(() => { setUsbState(usbBlocker()); }, []);
   const usbPrint = async (chooseAnother: boolean) => {
     if (!printLabels.length) { toast.error("Add at least one label to print"); return; }
     const blocker = usbBlocker();
