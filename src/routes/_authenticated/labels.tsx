@@ -47,7 +47,7 @@ import { toast } from "sonner";
 import { listProductsLite } from "@/lib/business.functions";
 import { productCode } from "@/lib/product-codes";
 import { mmToDots, packMonochrome, zplLabel } from "@/lib/zpl";
-import { pickUsbPrinter, printerName, sendRawToUsb } from "@/lib/usb-label-printer";
+import { chromeIntentUrl, pickUsbPrinter, printerName, sendRawToUsb, usbBlocker } from "@/lib/usb-label-printer";
 
 export const Route = createFileRoute("/_authenticated/labels")({
   // The old Workspace labels page now always opens POS Labels.
@@ -210,8 +210,22 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   }, [pos, printLabels, printer]);
 
   const [usbBusy, setUsbBusy] = useState(false);
+  const [usbState, setUsbState] = useState<ReturnType<typeof usbBlocker>>("ok");
+  useEffect(() => { setUsbState(usbBlocker()); }, []);
   const usbPrint = async (chooseAnother: boolean) => {
     if (!printLabels.length) { toast.error("Add at least one label to print"); return; }
+    const blocker = usbBlocker();
+    if (blocker === "ios") {
+      toast.error("iPhone cannot print to a USB/OTG label printer. Use an Android phone in Google Chrome, or a computer.", { duration: 10000 });
+      return;
+    }
+    if (blocker === "android-other-browser") {
+      toast.error("This browser cannot reach USB printers. Open this page in Google Chrome.", {
+        duration: 15000,
+        action: { label: "Open in Chrome", onClick: () => { window.location.href = chromeIntentUrl(window.location.href); } },
+      });
+      return;
+    }
     setUsbBusy(true);
     try {
       // Ask for the device first — the browser only shows its chooser right after a tap.
@@ -404,6 +418,18 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
             Phone with a Zebra printer on an OTG cable (e.g. LP 2844-Z)? Use <b>USB print</b> in Google Chrome — it
             prints directly at {printer.dpi} dpi without the print dialog. Long-press it to pick a different printer.
           </p>
+          {usbState === "android-other-browser" ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-accent bg-accent/15 p-2 text-xs text-foreground">
+              <span className="min-w-0 flex-1">USB print only works in Google Chrome. This browser cannot reach the printer.</span>
+              <a href={typeof window === "undefined" ? "#" : chromeIntentUrl(window.location.href)} className="rounded-md bg-primary px-3 py-1.5 font-semibold text-primary-foreground">
+                Open in Chrome
+              </a>
+            </div>
+          ) : usbState === "ios" ? (
+            <div className="mt-2 rounded-lg border border-accent bg-accent/15 p-2 text-xs text-foreground">
+              iPhone cannot send labels to a USB/OTG printer. Print labels from an Android phone (Google Chrome) or a computer.
+            </div>
+          ) : null}
         </section>
 
         {showDesign ? (
