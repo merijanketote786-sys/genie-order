@@ -1,10 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { chromeIntentUrl } from "./usb-label-printer";
 
-describe("chromeIntentUrl", () => {
-  it("opens the same page in Google Chrome on Android", () => {
-    const url = chromeIntentUrl("https://www.hbpos.click/pos-labels?x=1");
-    expect(url.startsWith("intent://www.hbpos.click/pos-labels?x=1#Intent;scheme=https;package=com.android.chrome;")).toBe(true);
-    expect(url.endsWith(";end")).toBe(true);
-  });
+test("Open in Chrome link reopens the same page in Google Chrome on Android", () => {
+  const url = chromeIntentUrl("https://www.hbpos.click/pos-labels?x=1");
+  assert.ok(url.startsWith("intent://www.hbpos.click/pos-labels?x=1#Intent;scheme=https;package=com.android.chrome;"));
+  assert.ok(url.endsWith(";end"));
 });
