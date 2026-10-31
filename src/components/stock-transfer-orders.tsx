@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { ScanButton } from "@/components/barcode-scanner";
 import { findByCode } from "@/lib/product-codes";
 import { listInventory } from "@/lib/inventory.functions";
-import { getStoreStock } from "@/lib/stores.functions";
 import { useActiveStore } from "@/components/store-switcher";
 import {
   closeTransferOrder, createTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
@@ -372,9 +371,4 @@ function OrdersTab() {
       })}
     </ul>
   );
-}
-
-/** Live stock of a store, used by callers that want to show availability. */
-export function useStoreStock(storeId: string) {
-  return useQuery({ queryKey: ["store-stock", storeId], queryFn: () => getStoreStock({ data: { storeId } }), enabled: !!storeId });
 }
