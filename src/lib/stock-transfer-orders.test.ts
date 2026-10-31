@@ -16,7 +16,7 @@ const SODA_B = "33333333-3333-3333-3333-bbbbbbbbbbbb";
 function migrationSql() {
   if (process.env.STO_SQL) return readFileSync(process.env.STO_SQL, "utf8");
   const dir = new URL("../../drizzle/migrations/", import.meta.url);
-  const f = readdirSync(dir).find((n) => /stock_transfer_orders\.sql$/.test(n));
+  const f = readdirSync(dir).find((n) => /stock_transfer_orders_setup\.sql$/.test(n));
   if (!f) throw new Error("transfer orders migration missing");
   return readFileSync(new URL(f, dir), "utf8");
 }
