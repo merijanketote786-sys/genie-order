@@ -11,7 +11,7 @@ const SLIDES = [
   { img: billing, tag: "Billing", title: "Fast counter billing", text: "Multiple bill tabs, barcode scanning, split payments and instant thermal or A4 printing — for any shop." },
   { img: stock, tag: "Inventory", title: "Multi-store stock control", text: "Grocery, pharmacy, fashion or hardware — per-store stock, transfers, purchase orders and low-stock alerts." },
   { img: reports, tag: "Reports", title: "40+ business reports", text: "Profit, day book, party ledgers, cash flow and balance sheet — export to Excel or PDF." },
-  { img: parties, tag: "Parties", title: "Customers & suppliers ledger", text: "Balances, payments, statements and WhatsApp reminders for every party." },
+  { img: parties, tag: "Parties", title: "Customers & suppliers ledger", text: "Balances, payments, statements and WhatsApp sharing for every party." },
   { img: labels, tag: "Labels", title: "Barcode labels in seconds", text: "Design your own label and print on Zebra, TSC or any label printer." },
   { img: mobile, tag: "Anywhere", title: "Works offline, syncs automatically", text: "Use it on PC, tablet or phone. Sales keep saving even when the internet drops." },
 ];
