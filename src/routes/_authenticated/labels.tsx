@@ -1027,6 +1027,46 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   );
 }
 
+/**
+ * Renders each distinct label in the hidden print sheet to a 1-bit bitmap at the
+ * printer's dpi and wraps it in ZPL (copies via ^PQ), so the printed label looks
+ * exactly like the on-screen design.
+ */
+async function buildZplJob(printer: PrinterProfile): Promise<{ zpl: string; total: number }> {
+  const sheet = document.getElementById("label-sheet");
+  const pages = sheet ? Array.from(sheet.querySelectorAll<HTMLElement>(".label-print-page[data-usb-copies]")) : [];
+  if (!pages.length) throw new Error("Labels are not ready. Please try again.");
+  // Let barcodes finish drawing (jsbarcode loads lazily).
+  await new Promise((r) => window.setTimeout(r, 120));
+  const { toCanvas } = await import("html-to-image");
+  const w = mmToDots(printer.widthMm, printer.dpi);
+  const h = mmToDots(printer.heightMm, printer.dpi);
+  let zpl = "";
+  let total = 0;
+  for (const page of pages) {
+    const card = page.querySelector<HTMLElement>(".label-card") ?? page;
+    const src = await toCanvas(card, {
+      backgroundColor: "#ffffff",
+      pixelRatio: printer.dpi / 96,
+      skipFonts: true,
+      cacheBust: false,
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("This phone could not prepare the label image.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(src, 0, 0, w, h);
+    const { bytesPerRow, data } = packMonochrome(ctx.getImageData(0, 0, w, h).data, w, h);
+    const copies = Math.max(1, Number(page.dataset.usbCopies) || 1);
+    zpl += zplLabel({ widthDots: w, heightDots: h, bytesPerRow, data, copies });
+    total += copies;
+  }
+  return { zpl, total };
+}
+
 function printLabelSheet(printer: PrinterProfile, expectedCount: number) {
   const sheet = document.getElementById("label-sheet");
   if (!sheet) return;
