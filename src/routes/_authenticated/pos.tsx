@@ -1268,7 +1268,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                 ))}
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => setPays((all) => [...all, { method: all.some((x) => x.method === "Cash") ? "Bank" : "Cash", amount: "" }])}><Plus /> Split payment</Button>
-                  <Button size="sm" variant="outline" onClick={() => setPays([{ method: "Credit", amount: "" }])}>Full credit</Button>
+                  <Button size="sm" variant="outline" onClick={() => setPays([{ method: "Credit", amount: "0" }])}>Full credit</Button>
                 </div>
               </div>
               {balance?.found ? <div className={`border-t border-border pt-3 text-xs ${balance.balance > 0 ? "text-destructive" : "text-muted-foreground"}`}>Previous balance: <b>Rs {money(balance.balance)}</b>{balance.creditLimit ? ` · Credit limit Rs ${money(balance.creditLimit)}` : ""}</div> : null}
