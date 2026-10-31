@@ -38,6 +38,7 @@ import {
   Save,
   Settings2,
   Trash2,
+  Usb,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -45,6 +46,8 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { listProductsLite } from "@/lib/business.functions";
 import { productCode } from "@/lib/product-codes";
+import { mmToDots, packMonochrome, zplLabel } from "@/lib/zpl";
+import { pickUsbPrinter, printerName, sendRawToUsb } from "@/lib/usb-label-printer";
 
 export const Route = createFileRoute("/_authenticated/labels")({
   // The old Workspace labels page now always opens POS Labels.
@@ -189,7 +192,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     () =>
       rows
         .filter((r) => r.name.trim() || r.code.trim())
-        .flatMap((r) => Array.from({ length: Math.max(1, r.qty) }, (_, i) => ({ ...r, key: `${r.id}-${i}` }))),
+        .flatMap((r) => Array.from({ length: Math.max(1, r.qty) }, (_, i) => ({ ...r, key: `${r.id}-${i}`, copyIndex: i }))),
     [rows],
   );
 
@@ -205,6 +208,23 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [pos, printLabels, printer]);
+
+  const [usbBusy, setUsbBusy] = useState(false);
+  const usbPrint = async (chooseAnother: boolean) => {
+    if (!printLabels.length) { toast.error("Add at least one label to print"); return; }
+    setUsbBusy(true);
+    try {
+      // Ask for the device first — the browser only shows its chooser right after a tap.
+      const device = await pickUsbPrinter(chooseAnother);
+      const job = await buildZplJob(printer);
+      await sendRawToUsb(device, job.zpl);
+      toast.success(`${job.total} label${job.total === 1 ? "" : "s"} sent to ${printerName(device)}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "USB print failed");
+    } finally {
+      setUsbBusy(false);
+    }
+  };
 
   const valuesFor = (r: LabelRow): LabelValues => ({
     business,
@@ -379,6 +399,10 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           <p className="mt-2 text-[11px] text-muted-foreground">
             Pressing Print opens the browser's print dialog — there, choose your printer (TSC 244 Pro or any
             brand) and set paper size {printer.widthMm}x{printer.heightMm} mm, scale 100%, margins none.
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Phone with a Zebra printer on an OTG cable (e.g. LP 2844-Z)? Use <b>USB print</b> in Google Chrome — it
+            prints directly at {printer.dpi} dpi without the print dialog. Long-press it to pick a different printer.
           </p>
         </section>
 
@@ -880,6 +904,16 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
               ) : null}
               <button
                 type="button"
+                disabled={!printLabels.length || usbBusy}
+                onClick={() => void usbPrint(false)}
+                onContextMenu={(e) => { e.preventDefault(); void usbPrint(true); }}
+                title="Print straight to a Zebra (ZPL) printer on USB / OTG — long-press to choose another printer"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                {usbBusy ? <Loader2 className="size-4 animate-spin" /> : <Usb className="size-4" />} USB print
+              </button>
+              <button
+                type="button"
                 disabled={!printLabels.length}
                 onClick={() => printLabelSheet(printer, printLabels.length)}
                 className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
@@ -978,7 +1012,11 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
 
         <PrintSheet>
           {printLabels.map((r) => (
-            <div className="label-print-page" key={r.key}>
+            <div
+              className="label-print-page"
+              key={r.key}
+              data-usb-copies={r.copyIndex === 0 ? Math.max(1, r.qty) : undefined}
+            >
               <LabelCard config={config} printer={printer} values={valuesFor(r)} />
             </div>
           ))}
@@ -987,6 +1025,46 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
 
     </AppShell>
   );
+}
+
+/**
+ * Renders each distinct label in the hidden print sheet to a 1-bit bitmap at the
+ * printer's dpi and wraps it in ZPL (copies via ^PQ), so the printed label looks
+ * exactly like the on-screen design.
+ */
+async function buildZplJob(printer: PrinterProfile): Promise<{ zpl: string; total: number }> {
+  const sheet = document.getElementById("label-sheet");
+  const pages = sheet ? Array.from(sheet.querySelectorAll<HTMLElement>(".label-print-page[data-usb-copies]")) : [];
+  if (!pages.length) throw new Error("Labels are not ready. Please try again.");
+  // Let barcodes finish drawing (jsbarcode loads lazily).
+  await new Promise((r) => window.setTimeout(r, 120));
+  const { toCanvas } = await import("html-to-image");
+  const w = mmToDots(printer.widthMm, printer.dpi);
+  const h = mmToDots(printer.heightMm, printer.dpi);
+  let zpl = "";
+  let total = 0;
+  for (const page of pages) {
+    const card = page.querySelector<HTMLElement>(".label-card") ?? page;
+    const src = await toCanvas(card, {
+      backgroundColor: "#ffffff",
+      pixelRatio: printer.dpi / 96,
+      skipFonts: true,
+      cacheBust: false,
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("This phone could not prepare the label image.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(src, 0, 0, w, h);
+    const { bytesPerRow, data } = packMonochrome(ctx.getImageData(0, 0, w, h).data, w, h);
+    const copies = Math.max(1, Number(page.dataset.usbCopies) || 1);
+    zpl += zplLabel({ widthDots: w, heightDots: h, bytesPerRow, data, copies });
+    total += copies;
+  }
+  return { zpl, total };
 }
 
 function printLabelSheet(printer: PrinterProfile, expectedCount: number) {
