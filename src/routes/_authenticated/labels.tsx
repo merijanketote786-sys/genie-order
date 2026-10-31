@@ -38,6 +38,7 @@ import {
   Save,
   Settings2,
   Trash2,
+  Usb,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -45,6 +46,8 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { listProductsLite } from "@/lib/business.functions";
 import { productCode } from "@/lib/product-codes";
+import { mmToDots, packMonochrome, zplLabel } from "@/lib/zpl";
+import { pickUsbPrinter, printerName, sendRawToUsb } from "@/lib/usb-label-printer";
 
 export const Route = createFileRoute("/_authenticated/labels")({
   // The old Workspace labels page now always opens POS Labels.
@@ -205,6 +208,23 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [pos, printLabels, printer]);
+
+  const [usbBusy, setUsbBusy] = useState(false);
+  const usbPrint = async (chooseAnother: boolean) => {
+    if (!printLabels.length) { toast.error("Add at least one label to print"); return; }
+    setUsbBusy(true);
+    try {
+      // Ask for the device first — the browser only shows its chooser right after a tap.
+      const device = await pickUsbPrinter(chooseAnother);
+      const job = await buildZplJob(printer);
+      await sendRawToUsb(device, job.zpl);
+      toast.success(`${job.total} label${job.total === 1 ? "" : "s"} sent to ${printerName(device)}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "USB print failed");
+    } finally {
+      setUsbBusy(false);
+    }
+  };
 
   const valuesFor = (r: LabelRow): LabelValues => ({
     business,
