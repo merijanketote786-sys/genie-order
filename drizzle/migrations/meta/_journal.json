@@ -652,6 +652,13 @@
       "when": 1793379174169,
       "tag": "0092_pos_invoice_edit_keeps_number",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1793457857700,
+      "tag": "0093_stock_transfer_orders",
+      "breakpoints": true
     }
   ]
 }
