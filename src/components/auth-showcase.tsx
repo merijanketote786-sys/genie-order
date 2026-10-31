@@ -2,12 +2,17 @@ import { useEffect, useState } from "react";
 import billing from "@/assets/slide-billing.webp";
 import stock from "@/assets/slide-stock.webp";
 import reports from "@/assets/slide-reports.webp";
+import parties from "@/assets/slide-parties.webp";
+import labels from "@/assets/slide-labels.webp";
 import mobile from "@/assets/slide-mobile.webp";
 
+// Real HB POS screens shown over shops from different trades (grocery, pharmacy, electronics, fashion, hardware, bakery).
 const SLIDES = [
-  { img: billing, tag: "Billing", title: "Fast counter billing", text: "Multiple invoice tabs, barcode scanning, split payments and instant thermal or A4 printing." },
-  { img: stock, tag: "Inventory", title: "Multi-store stock control", text: "Per-store stock, transfers, purchase orders, manufacturing and low-stock alerts." },
+  { img: billing, tag: "Billing", title: "Fast counter billing", text: "Multiple bill tabs, barcode scanning, split payments and instant thermal or A4 printing — for any shop." },
+  { img: stock, tag: "Inventory", title: "Multi-store stock control", text: "Grocery, pharmacy, fashion or hardware — per-store stock, transfers, purchase orders and low-stock alerts." },
   { img: reports, tag: "Reports", title: "40+ business reports", text: "Profit, day book, party ledgers, cash flow and balance sheet — export to Excel or PDF." },
+  { img: parties, tag: "Parties", title: "Customers & suppliers ledger", text: "Balances, payments, statements and WhatsApp sharing for every party." },
+  { img: labels, tag: "Labels", title: "Barcode labels in seconds", text: "Design your own label and print on Zebra, TSC or any label printer." },
   { img: mobile, tag: "Anywhere", title: "Works offline, syncs automatically", text: "Use it on PC, tablet or phone. Sales keep saving even when the internet drops." },
 ];
 
@@ -40,7 +45,7 @@ export function AuthShowcase({ compact = false }: { compact?: boolean }) {
           className={`showcase-img absolute inset-0 size-full object-cover ${k === i ? "is-active" : ""}`}
         />
       ))}
-      <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-sidebar via-sidebar/60 to-sidebar/10" />
+      <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-sidebar from-5% via-sidebar/70 via-30% to-transparent to-55%" />
       <div className={`absolute inset-x-0 bottom-0 text-sidebar-foreground ${compact ? "px-5 pt-5 pb-12" : "p-12"}`}>
         <div key={i} className="auth-rise max-w-lg">
           <span className="inline-flex items-center gap-2 rounded-full border border-sidebar-border bg-sidebar/60 px-3 py-1 text-xs font-medium backdrop-blur">
