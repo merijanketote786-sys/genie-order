@@ -38,6 +38,25 @@ export function usbPrintSupported(): boolean {
   return !!usb();
 }
 
+/** Why USB printing is unavailable on this device, for a clear message. */
+export function usbBlocker(): "ok" | "ios" | "android-other-browser" | "other" {
+  if (usb()) return "ok";
+  if (typeof navigator === "undefined") return "other";
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  if (ios) return "ios";
+  if (/Android/i.test(ua)) return "android-other-browser";
+  return "other";
+}
+
+/** Android intent link that opens the same page in Google Chrome. */
+export function chromeIntentUrl(href: string): string {
+  const u = new URL(href);
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.replace(":", "")};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(
+    "https://play.google.com/store/apps/details?id=com.android.chrome",
+  )};end`;
+}
+
 export function printerName(d: UsbPrinter): string {
   return [d.manufacturerName, d.productName].filter(Boolean).join(" ") || "USB printer";
 }

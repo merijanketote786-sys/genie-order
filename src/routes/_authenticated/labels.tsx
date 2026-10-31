@@ -47,7 +47,7 @@ import { toast } from "sonner";
 import { listProductsLite } from "@/lib/business.functions";
 import { productCode } from "@/lib/product-codes";
 import { mmToDots, packMonochrome, zplLabel } from "@/lib/zpl";
-import { pickUsbPrinter, printerName, sendRawToUsb } from "@/lib/usb-label-printer";
+import { chromeIntentUrl, pickUsbPrinter, printerName, sendRawToUsb, usbBlocker } from "@/lib/usb-label-printer";
 
 export const Route = createFileRoute("/_authenticated/labels")({
   // The old Workspace labels page now always opens POS Labels.
@@ -212,6 +212,18 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   const [usbBusy, setUsbBusy] = useState(false);
   const usbPrint = async (chooseAnother: boolean) => {
     if (!printLabels.length) { toast.error("Add at least one label to print"); return; }
+    const blocker = usbBlocker();
+    if (blocker === "ios") {
+      toast.error("iPhone cannot print to a USB/OTG label printer. Use an Android phone in Google Chrome, or a computer.", { duration: 10000 });
+      return;
+    }
+    if (blocker === "android-other-browser") {
+      toast.error("This browser cannot reach USB printers. Open this page in Google Chrome.", {
+        duration: 15000,
+        action: { label: "Open in Chrome", onClick: () => { window.location.href = chromeIntentUrl(window.location.href); } },
+      });
+      return;
+    }
     setUsbBusy(true);
     try {
       // Ask for the device first — the browser only shows its chooser right after a tap.
