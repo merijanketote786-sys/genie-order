@@ -1,6 +1,7 @@
 import { FirmSwitcher } from "@/components/firm-switcher";
 import { useMySubscription } from "@/components/subscription";
 import { useEffect, useRef, useState } from "react";
+import { useSideWork } from "@/components/side-work";
 import { ItemsDialog } from "@/components/items-dialog";
 import { StockTransferDialog } from "@/components/store-switcher";
 import { AttendanceDialog } from "@/components/attendance";
@@ -141,6 +142,8 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const orderRef = useRef<string[]>([]);
   const [q, setQ] = useState("");
   const navigate = useNavigate();
+  // On Billing, other screens open over the open bills instead of leaving the page.
+  const side = useSideWork();
 
   useEffect(() => {
     try { const s = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]"); if (Array.isArray(s)) setOrder(s); } catch { /* ignore */ }
@@ -172,6 +175,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
     else if (k === "stock-transfer") { setTransferOpen(true); }
     else if (k === "attendance-mark") setAttOpen(true);
     else if (k === "/admin") { void navigate({ to: "/admin", search: { from: "pos" } }); onNavigate?.(); }
+    else if (side?.open(k)) onNavigate?.();
     else { void navigate({ to: k }); onNavigate?.(); }
   };
   orderRef.current = sortByOrder(ALL_KEYS, order);
@@ -217,7 +221,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
           if (k === "/admin" || k === "/pos-guide") {
             const Icon = k === "/admin" ? Shield : CircleHelp;
             body = <Button asChild variant="ghost" className={`${rowCls} ${pathname === k ? "bg-sidebar-accent text-sidebar-accent-foreground" : idle} justify-start`}>
-              <Link to={k} search={k === "/admin" ? { from: "pos" } : {}} onClick={() => { setQ(""); onNavigate?.(); }} aria-current={pathname === k ? "page" : undefined}><Icon className="size-4 shrink-0" />{label(k)}</Link>
+              <Link to={k} search={k === "/admin" ? { from: "pos" } : {}} onClick={(e) => { if (k !== "/admin" && side?.open(k)) e.preventDefault(); setQ(""); onNavigate?.(); }} aria-current={pathname === k ? "page" : undefined}><Icon className="size-4 shrink-0" />{label(k)}</Link>
             </Button>;
           } else if (k === "items") {
             body = <button type="button" onClick={() => openKey("items")} className={`${rowCls} ${idle} text-left`}><Package className="size-4 shrink-0" /> Items</button>;
@@ -230,7 +234,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
             if (!i) return null;
             const active = pathname === i.to;
             body = (
-              <Link to={i.to} onClick={() => { setQ(""); onNavigate?.(); }} aria-current={active ? "page" : undefined}
+              <Link to={i.to} onClick={(e) => { if (side?.open(i.to)) e.preventDefault(); setQ(""); onNavigate?.(); }} aria-current={active ? "page" : undefined}
                 className={`${rowCls} ${active ? "bg-sidebar-accent text-sidebar-accent-foreground" : idle}`}>
                 <i.icon className="size-4 shrink-0" /> {i.label}
               </Link>
