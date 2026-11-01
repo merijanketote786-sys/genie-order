@@ -3,8 +3,10 @@ import { usePosAccess } from "@/components/pos-access";
 import { buildPdfBlob, pdfFileName } from "@/lib/print/dispatch";
 import type { ResolvedCfg } from "@/lib/pos-config";
 import type { PrintDoc } from "@/lib/print/render";
-import { Loader2, Mail, MessageCircle, X } from "lucide-react";
-import { useState } from "react";
+import { Loader2, Mail, MessageCircle, Paperclip, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { waDigits, withPdfLink } from "@/lib/whatsapp-link";
+import { isMobileDevice, openWhatsApp, uploadSharedPdf } from "@/lib/whatsapp-open";
 import { toast } from "sonner";
 
 /** Pakistani numbers → international digits (03xx → 923xx). */
@@ -16,13 +18,9 @@ export function waNumber(raw?: string) {
   return d;
 }
 
-/** Open the installed WhatsApp app: mobile uses the whatsapp:// deep link, desktop wa.me (opens the installed app if present). */
+/** Opens the installed WhatsApp app instantly (any device); without a valid number WhatsApp asks which chat. */
 export function openWhatsAppApp(num: string, text: string) {
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-  const url = mobile
-    ? `whatsapp://send?phone=${num}&text=${encodeURIComponent(text)}`
-    : `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
-  window.open(url, "_blank", "noopener");
+  openWhatsApp(num, text);
 }
 
 export function waMessage(doc: PrintDoc, business: string) {
@@ -57,61 +55,139 @@ function downloadBlob(blob: Blob, name: string) {
 }
 
 /**
- * Document ko PDF bana kar share karta hai (text nahi).
- * Mobile: share sheet (PDF attached). Desktop: PDF download + WhatsApp app / email app khulta hai.
+ * Email share: PDF banata hai. Mobile: share sheet (PDF attached). Desktop: PDF download + email app.
  * Returns false agar user ne share sheet cancel kar di.
  */
-export async function sharePdf(doc: PrintDoc, cfg: ResolvedCfg, o: { via: "whatsapp"; phone: string } | { via: "email"; email?: string }): Promise<boolean> {
+export async function sharePdf(doc: PrintDoc, cfg: ResolvedCfg, o: { via: "email"; email?: string }): Promise<boolean> {
   const blob = await buildPdfBlob(doc, cfg);
   const name = pdfFileName(doc);
   const title = `${doc.title} ${doc.number}`.trim();
   const file = new File([blob], name, { type: "application/pdf" });
-  const text = o.via === "whatsapp" ? waMessage(doc, cfg.business.name) : title;
   const nav = navigator as Navigator & { canShare?: (d: { files: File[]; text?: string }) => boolean };
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-  // Mobile: share sheet sends PDF + full bill text to WhatsApp (no download). PC: customer's chat opens directly with the text.
-  if (mobile && typeof nav.share === "function" && nav.canShare?.({ files: [file] })) {
-    if (o.via === "whatsapp") { try { await navigator.clipboard?.writeText(text); } catch { /* ignore */ } }
+  if (isMobileDevice() && typeof nav.share === "function" && nav.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title, text });
-      toast.success(o.via === "whatsapp" ? "Shared — choose WhatsApp and the customer's chat (bill text is also copied)" : "PDF shared — select your email app");
+      await navigator.share({ files: [file], title, text: title });
+      toast.success("PDF shared — select your email app");
       return true;
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return false;
-      // share failed (e.g. not allowed here) — fall back below
     }
   }
   downloadBlob(blob, name);
-  if (o.via === "whatsapp") {
-    openWhatsAppApp(waNumber(o.phone), text);
-    toast.success("WhatsApp opened with the bill details — attach the downloaded PDF and send");
-  } else {
-    const to = o.email?.trim() ? encodeURIComponent(o.email.trim()) : "";
-    window.location.href = `mailto:${to}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(`Please find attached ${title} (${name}).`)}`;
-    toast.success("PDF downloaded — attach it to the email and send");
-  }
+  const to = o.email?.trim() ? encodeURIComponent(o.email.trim()) : "";
+  window.location.href = `mailto:${to}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(`Please find attached ${title} (${name}).`)}`;
+  toast.success("PDF downloaded — attach it to the email and send");
   return true;
 }
 
-/** WhatsApp share: document ko PDF banata hai aur installed WhatsApp app mein customer ki chat ke saath share karta hai. */
-export function WhatsAppSendDialog({ doc, onClose }: { doc: PrintDoc; business?: string; onClose: () => void }) {
-  const { cfg } = usePosAccess();
-  const [phone, setPhone] = useState(doc.party?.phone ?? "");
-  const [busy, setBusy] = useState(false);
-  const valid = waNumber(phone).length >= 10;
+// ---- WhatsApp PDF: prepared in the background as soon as the popup opens, so the button opens WhatsApp instantly ----
 
-  const send = async () => {
-    if (!valid || busy) return;
-    setBusy(true);
-    try {
-      if (await sharePdf(doc, cfg, { via: "whatsapp", phone })) onClose();
-    } catch {
-      toast.error("PDF could not be created. Please try again.");
-    } finally {
-      setBusy(false);
-    }
+type Prepared = { file: Promise<File>; link: Promise<string | null> };
+const prepared = new Map<string, Prepared>();
+
+function docKey(doc: PrintDoc, cfg: ResolvedCfg) {
+  const s = JSON.stringify([doc, cfg.business.name, cfg.printing]);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return `${s.length}:${(h >>> 0).toString(36)}`;
+}
+
+/** Same document → same PDF and the same link, however many times WhatsApp is pressed. */
+function preparePdf(doc: PrintDoc, cfg: ResolvedCfg): Prepared {
+  const key = docKey(doc, cfg);
+  const hit = prepared.get(key);
+  if (hit) return hit;
+  const file = buildPdfBlob(doc, cfg).then((b) => new File([b], pdfFileName(doc), { type: "application/pdf" }));
+  const link = file.then((f) => uploadSharedPdf(f)).catch(() => null);
+  const entry = { file, link };
+  file.catch(() => prepared.delete(key));
+  link.then((l) => { if (!l) prepared.delete(key); });
+  prepared.set(key, entry);
+  if (prepared.size > 12) prepared.delete(prepared.keys().next().value as string);
+  return entry;
+}
+
+type Ready = { file: File | null; link: string | null; linkDone: boolean; failed: boolean };
+
+function usePreparedPdf(doc: PrintDoc, cfg: ResolvedCfg): Ready {
+  const [st, setSt] = useState<Ready>({ file: null, link: null, linkDone: false, failed: false });
+  useEffect(() => {
+    let live = true;
+    setSt({ file: null, link: null, linkDone: false, failed: false });
+    const p = preparePdf(doc, cfg);
+    p.file.then((file) => { if (live) setSt((s) => ({ ...s, file })); }, () => { if (live) setSt((s) => ({ ...s, failed: true, linkDone: true })); });
+    p.link.then((link) => { if (live) setSt((s) => ({ ...s, link, linkDone: true })); });
+    return () => { live = false; };
+  }, [doc, cfg]);
+  return st;
+}
+
+/** Phone input + "Open WhatsApp" + (mobile) "Attach PDF file". Used by every PDF WhatsApp popup. */
+export function WhatsAppPdfSection({ doc, phone: initial, onSent }: { doc: PrintDoc; phone?: string | null; onSent?: () => void }) {
+  const { cfg } = usePosAccess();
+  const [phone, setPhone] = useState(initial ?? doc.party?.phone ?? "");
+  const pdf = usePreparedPdf(doc, cfg);
+  const [canAttach, setCanAttach] = useState(false);
+  const typed = phone.replace(/\D/g, "").length > 0;
+  const num = waDigits(phone);
+  const badNumber = typed && !num;
+
+  useEffect(() => {
+    const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+    const probe = new File([new Blob(["%PDF"], { type: "application/pdf" })], "x.pdf", { type: "application/pdf" });
+    setCanAttach(isMobileDevice() && typeof nav.share === "function" && !!nav.canShare?.({ files: [probe] }));
+  }, []);
+
+  const text = withPdfLink(waMessage(doc, cfg.business.name), pdf.link);
+
+  const openChat = () => {
+    if (badNumber) return toast.error("Enter a valid WhatsApp number, or clear it to choose the chat in WhatsApp");
+    openWhatsApp(num, text);
+    onSent?.();
   };
 
+  const attach = () => {
+    const file = pdf.file;
+    if (!file) return;
+    const nav = navigator as Navigator & { canShare?: (d: { files: File[]; text?: string }) => boolean };
+    const plain = waMessage(doc, cfg.business.name);
+    void navigator.clipboard?.writeText(plain).catch(() => undefined);
+    const data = nav.canShare?.({ files: [file], text: plain }) ? { files: [file], text: plain } : { files: [file] };
+    navigator.share(data).then(
+      () => { toast.success("PDF shared — the bill text is also copied"); onSent?.(); },
+      (e) => { if (!(e instanceof Error && e.name === "AbortError")) toast.error("Could not open the share list. Use Open WhatsApp instead."); },
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      <label className="block text-xs text-muted-foreground">WhatsApp number (optional)
+        <input className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground" value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && pdf.linkDone) openChat(); }} placeholder="03xx xxxxxxx — leave empty to pick the chat" inputMode="tel" />
+      </label>
+      {badNumber ? <p className="text-xs text-destructive">This number looks incomplete.</p> : null}
+      <Button className="h-11 w-full gap-1.5" disabled={!pdf.linkDone} onClick={openChat}>
+        {pdf.linkDone ? <MessageCircle /> : <Loader2 className="animate-spin" />}
+        {pdf.linkDone ? (num ? "Open WhatsApp chat" : "Open WhatsApp & choose chat") : "Preparing PDF…"}
+      </Button>
+      {canAttach ? (
+        <Button variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={attach}>
+          {pdf.file ? <Paperclip /> : <Loader2 className="animate-spin" />} Attach PDF file
+        </Button>
+      ) : null}
+      <p className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted-foreground">
+        {!pdf.linkDone
+          ? "Getting the PDF ready…"
+          : pdf.link
+            ? <>The message includes a <b>PDF link</b> — the customer taps it to open the bill. Nothing is downloaded on this device.</>
+            : "PDF link is not available right now (offline, or demo). The bill details are sent as text."}
+        {canAttach ? <> <b>Attach PDF file</b> sends the file itself — pick WhatsApp, then the chat.</> : null}
+      </p>
+    </div>
+  );
+}
+
+/** WhatsApp share popup for a document (preview window). */
+export function WhatsAppSendDialog({ doc, onClose }: { doc: PrintDoc; business?: string; onClose: () => void }) {
   return (
     <div className="app-popup fixed inset-0 z-[70] flex items-center justify-center bg-foreground/50 p-2" role="dialog" aria-modal="true" aria-label="Send on WhatsApp">
       <div className="flex max-h-full w-full max-w-md flex-col overflow-auto rounded-xl border border-border bg-card p-4 shadow-2xl">
@@ -120,22 +196,8 @@ export function WhatsAppSendDialog({ doc, onClose }: { doc: PrintDoc; business?:
           <p className="mr-auto font-bold text-foreground">Send on WhatsApp</p>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X /></Button>
         </div>
-        <div className="space-y-3">
-          <label className="block text-xs text-muted-foreground">Party WhatsApp number
-            <input className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="03xx xxxxxxx" inputMode="tel" />
-          </label>
-          <div className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted-foreground">
-            <p className="font-semibold text-foreground">{doc.title} {doc.number}</p>
-            <p className="mt-1">The document will be sent as a <b>PDF file</b>, not as text.</p>
-            <p className="mt-1">On mobile, the share sheet opens — choose WhatsApp and the customer's chat. On PC, the installed WhatsApp app opens the customer's chat with the full bill details typed in — drag the PDF (saved in Downloads) into the chat and send.</p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={!valid || busy} onClick={send} className="gap-1.5">
-            {busy ? <Loader2 className="animate-spin" /> : <MessageCircle />} {busy ? "Preparing PDF…" : "Send PDF on WhatsApp"}
-          </Button>
-        </div>
+        <p className="mb-3 text-sm font-semibold text-foreground">{doc.title} {doc.number}</p>
+        <WhatsAppPdfSection doc={doc} onSent={onClose} />
       </div>
     </div>
   );
