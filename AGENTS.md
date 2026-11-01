@@ -48,4 +48,3 @@
 - Courier booking/shipments are written only via admin-checked courier.functions.ts and never touch stock or accounting; detailed courier security rules live in src/lib/AGENTS.md.
 - Subdirectories have their own AGENTS.md (e.g. src/lib); read it before changing files there.
 - Product item code (sku) and barcode are one value, mirrored by the products_sync_codes trigger (item code wins conflicts) and setWithCodes in forms, so scans, searches and labels agree.
-- Every WhatsApp button goes through openWhatsApp in src/lib/whatsapp-open.ts (whatsapp:// deep link launched inside the click, WhatsApp Web fallback toast) and PDF sends prepare the PDF + private shared-docs upload when the popup opens, sending a /d/<random id> link; browsers block app launches after an await and cannot attach files to a specific chat.
