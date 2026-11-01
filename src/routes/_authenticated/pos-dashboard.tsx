@@ -21,28 +21,11 @@ import { PartiesDialog } from "@/components/parties-dialog";
 import { PaymentInOutDialog } from "@/components/payment-in-out-dialog";
 import { ManufactureDialog } from "@/components/manufacture-dialog";
 import { useMfgStatus } from "@/components/mfg-gate";
-import { FullScreenPopup } from "@/components/fullscreen-popup";
 import { CashCountPanel, MoneyAccountsPanel } from "@/components/money-accounts";
 import { ChevronDown, LayoutGrid, Ruler, Tags } from "lucide-react";
-import { lazy, Suspense, type ComponentType } from "react";
-import { EmbeddedShell } from "@/components/app-shell";
+import { EMBED_PAGES, EmbedPage, GuardedPopup } from "@/components/side-work";
 import { UnitsPanel, CategoriesPanel } from "@/components/units-categories";
-import { EmbeddedUnsavedCtx, UnsavedCloseDialog, type UnsavedGuardState } from "@/hooks/use-unsaved-guard";
 
-type RouteMod = { Route: { options: { component?: unknown } } };
-const embed = (load: () => Promise<RouteMod>) => lazy(async () => ({ default: (await load()).Route.options.component as ComponentType }));
-const PAGES: Record<string, ComponentType> = {
-  "/pos": embed(() => import("./pos")),
-  "/returns": embed(() => import("./returns")),
-  "/pos-invoices": embed(() => import("./pos-invoices")),
-  "/purchases": embed(() => import("./purchases")),
-  "/expenses": embed(() => import("./expenses")),
-  "/daybook": embed(() => import("./daybook")),
-  "/accounting": embed(() => import("./accounting")),
-  "/inventory": embed(() => import("./inventory")),
-  "/ledger": embed(() => import("./ledger")),
-  "/reports": embed(() => import("./reports")),
-};
 
 export const Route = createFileRoute("/_authenticated/pos-dashboard")({
   head: () => ({
@@ -194,7 +177,7 @@ function PosDashboardPage() {
               : pop?.kind === "bank" ? <div className="mx-auto max-w-3xl p-4"><MoneyAccountsPanel /></div>
               : pop?.kind === "units" ? <UnitsPanel />
               : pop?.kind === "categories" ? <CategoriesPanel />
-              : pop?.to && PAGES[pop.to] ? <EmbedPage to={pop.to} /> : null}
+              : pop?.to && EMBED_PAGES[pop.to] ? <EmbedPage to={pop.to} /> : null}
           </GuardedPopup>
         </div>
 
@@ -280,47 +263,5 @@ function PosDashboardPage() {
         )}
       </div>
     </AppShell>
-  );
-}
-
-/** Full-screen quick-action popup that warns before closing when the embedded page has unsaved entries. */
-function GuardedPopup({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
-  const [guard, setGuard] = useState<UnsavedGuardState>(null);
-  const [warn, setWarn] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const ctxValue = useMemo(() => ({ setGuard }), []);
-
-  const requestClose = () => {
-    if (guard?.dirty) setWarn(true);
-    else onClose();
-  };
-  const leave = () => { setWarn(false); onClose(); };
-  const save = async () => {
-    if (!guard?.onSave) return leave();
-    setSaving(true);
-    try {
-      await guard.onSave();
-      leave();
-    } catch {
-      setWarn(false); // save failed (page already toasted); keep popup open
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <EmbeddedUnsavedCtx.Provider value={ctxValue}>
-      <FullScreenPopup open={open} title={title} onClose={requestClose}>{children}</FullScreenPopup>
-      <UnsavedCloseDialog open={warn} saving={saving} onCancel={() => setWarn(false)} onLeave={leave} onSave={save} />
-    </EmbeddedUnsavedCtx.Provider>
-  );
-}
-
-function EmbedPage({ to }: { to: string }) {
-  const Page = PAGES[to];
-  return (
-    <EmbeddedShell.Provider value={true}>
-      <Suspense fallback={<p className="p-6 text-center text-sm text-muted-foreground">Opening…</p>}><Page /></Suspense>
-    </EmbeddedShell.Provider>
   );
 }
