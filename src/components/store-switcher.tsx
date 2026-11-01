@@ -17,6 +17,7 @@ export function useStores() {
 
 /** Selected store (falls back to default) + its stock, for the sale/estimate/inventory screens. */
 export function useActiveStore() {
+  const queryClient = useQueryClient();
   const { data } = useStores();
   const sel = useSelectedStoreId();
   const stores = data?.stores ?? [];
@@ -25,6 +26,17 @@ export function useActiveStore() {
     ?? stores.find((s) => s.id === data?.myDefault && s.isActive)
     ?? stores.find((s) => s.isDefault && s.isActive)
     ?? stores.find((s) => s.isActive) ?? null;
+  // Admin-chosen default store: selected once each time the POS is opened; the user can still switch after that.
+  useEffect(() => {
+    const def = data?.myDefault;
+    if (!def || !stores.some((s) => s.id === def && s.isActive)) return;
+    try {
+      const k = "pos-store-default-applied";
+      if (sessionStorage.getItem(k) === def) return;
+      sessionStorage.setItem(k, def);
+    } catch { /* ignore */ }
+    if (sel !== def) { setSelectedStoreId(def); queryClient.invalidateQueries({ queryKey: ["store-stock"] }); }
+  }, [data?.myDefault, stores, sel, queryClient]);
   const stock = useQuery({
     queryKey: ["store-stock", isAllStores ? ALL_STORES_ID : store?.id],
     queryFn: () => isAllStores ? getAllStoresStock() : getStoreStock({ data: { storeId: store?.id ?? "" } }),
@@ -38,18 +50,6 @@ export function StoreSwitcher() {
   const sel = useSelectedStoreId();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const { data: storeData } = useStores();
-  // Admin-chosen default store: selected once each time the POS is opened; the user can still switch after that.
-  useEffect(() => {
-    const def = storeData?.myDefault;
-    if (!def || !stores.some((s) => s.id === def && s.isActive)) return;
-    try {
-      const k = "pos-store-default-applied";
-      if (sessionStorage.getItem(k) === def) return;
-      sessionStorage.setItem(k, def);
-    } catch { /* ignore */ }
-    if (sel !== def) { setSelectedStoreId(def); qc.invalidateQueries({ queryKey: ["store-stock"] }); }
-  }, [storeData?.myDefault, stores, sel, qc]);
   // keep saved selection valid
   useEffect(() => { if (store && sel !== ALL_STORES_ID && sel !== store.id) setSelectedStoreId(store.id); }, [store, sel]);
   const change = (id: string) => {
