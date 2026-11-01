@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -35,7 +36,7 @@ function shareText(ref: string, from: string, to: string, items: Array<{ name: s
   return [`Stock transfer order ${ref}`, `From: ${from}`, `To: ${to}`, "Items:", ...items.map((i) => `- ${i.name}: ${fmtQty(i.qty)} ${i.unit}`), "", `Enter reference ${ref} in Stock transfer → Send stock to transfer.`].join("\n");
 }
 const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast.success("Copied"), () => toast.error("Copy failed"));
-const whatsapp = (t: string) => window.open(`https://wa.me/?text=${encodeURIComponent(t)}`, "_blank", "noopener");
+const whatsapp = (t: string) => openWhatsApp(null, t);
 
 const refresh = (qc: ReturnType<typeof useQueryClient>) =>
   ["transfer-orders", "store-stock", "inventory", "stock-ledger"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));

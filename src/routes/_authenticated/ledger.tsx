@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/app-shell";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
 import { partyPayment } from "@/lib/business.functions";
@@ -81,10 +82,9 @@ function LedgerPage() {
   };
   const whatsapp = () => {
     if (!cur) return;
-    const ph = cur.phone.replace(/\D/g, "").replace(/^0/, "92");
     const tpl = cfg.customers.reminderText || "Assalam o Alaikum {name}, your outstanding balance is {balance}. Thank you.";
     const msg = tpl.replace(/\{name\}/g, cur.name).replace(/\{balance\}/g, `Rs ${cur.balance.toLocaleString("en-PK")}`);
-    window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, "_blank");
+    openWhatsApp(cur.phone, msg);
   };
 
   return (
