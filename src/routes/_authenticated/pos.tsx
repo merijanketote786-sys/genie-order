@@ -1448,15 +1448,11 @@ function Row({ a, b, bold }: { a: string; b: string; bold?: boolean }) {
 
 function PosAlerts({ cfg, products, credit }: { cfg: ReturnType<typeof usePosAccess>["cfg"]; products: DbProduct[]; credit: { limit: number; after: number } | null }) {
   const low = cfg.notify.lowStock && cfg.inventory.trackStock ? products.filter((p) => p.stock != null && p.stock > 0 && p.stock <= cfg.inventory.lowStockThreshold).length : 0;
-  const { data: sync } = useQuery({ queryKey: ["sync-overview"], queryFn: () => getSyncOverview(), enabled: cfg.notify.syncFailed, staleTime: 5 * 60_000 });
-  const lastSync = sync?.logs[0];
-  const syncBad = cfg.notify.syncFailed && lastSync && (lastSync.status !== "success" || lastSync.errors > 0);
-  if (!low && !credit && !syncBad) return null;
+  if (!low && !credit) return null;
   return (
     <div className="flex flex-wrap gap-2 text-xs">
       {credit && cfg.notify.creditLimit ? <span className="rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-destructive">Credit limit {money(credit.limit)} — outstanding after this bill {money(credit.after)}{cfg.sales.enforceCreditLimit ? " (will not save)" : ""}</span> : null}
       {low ? <Link to="/inventory" className="rounded-full border border-border bg-muted px-3 py-1 text-foreground">{low} products low stock (≤ {cfg.inventory.lowStockThreshold})</Link> : null}
-      {syncBad ? <Link to="/sync" className="rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-destructive">Vyapar sync issue: {lastSync!.status} · {lastSync!.errors} errors</Link> : null}
     </div>
   );
 }

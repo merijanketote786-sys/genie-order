@@ -2,7 +2,7 @@ import { DOC_LABEL, FORMAT_LABEL, TEMPLATE_LABEL, type DocKind, type PaperFormat
 
 export type SectionId =
    | "business" | "pos" | "sales" | "purchases" | "inventory" | "customers" | "payments" | "taxes"
-  | "invoices" | "printing" | "printers" | "users" | "notifications" | "backup" | "vyapar" | "audit" | "attendance" | "advanced";
+  | "invoices" | "printing" | "printers" | "users" | "notifications" | "backup" | "audit" | "attendance" | "advanced";
 
 export const SECTIONS: { id: SectionId; label: string; keywords: string }[] = [
   { id: "business", label: "Business", keywords: "business name logo address phone email website ntn gst tax id currency" },
@@ -19,7 +19,6 @@ export const SECTIONS: { id: SectionId; label: string; keywords: string }[] = [
   { id: "users", label: "Users & Permissions", keywords: "user staff role permission pin manager cashier salesman" },
   { id: "notifications", label: "Notifications", keywords: "notification alert low stock reminder credit limit sync failed printer error" },
   { id: "backup", label: "Backup & Data", keywords: "backup export csv excel data import products customers sales" },
-  { id: "vyapar", label: "Vyapar Sync", keywords: "vyapar sync products history error retry automatic manual" },
   { id: "audit", label: "Audit Logs", keywords: "audit log history reprint cancellation settings change price discount" },
   { id: "attendance", label: "Attendance & Salary", keywords: "attendance biometric machine zkteco fingerprint face labour staff salary wages daily weekly monthly half day leave usb wifi expense" },
   { id: "advanced", label: "Advanced", keywords: "advanced decimal precision timezone date format time currency formatting api session" },
@@ -114,7 +113,6 @@ export const FIELDS: Field[] = [
   // Notifications
   { s: "notifications", path: "notify.lowStock", label: "Low stock alert (in POS)", type: "bool", def: true },
   { s: "notifications", path: "notify.creditLimit", label: "Credit limit warning (in billing)", type: "bool", def: true },
-  { s: "notifications", path: "notify.syncFailed", label: "Vyapar sync fail alert", type: "bool", def: true },
   { s: "notifications", path: "notify.printErrors", label: "Printer error alert", type: "bool", def: true },
   { s: "notifications", path: "notify.paymentReminders", label: "Payment reminder button (in ledger)", type: "bool", def: true },
 
