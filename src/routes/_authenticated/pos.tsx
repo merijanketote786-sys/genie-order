@@ -26,7 +26,6 @@ import { createPosProduct } from "@/lib/inventory.functions";
 import { newRef } from "@/lib/pos-errors";
 import { receiptBook, useConfirmFlowPush } from "@/components/confirmflow-push";
 import { usePrintCenter } from "@/components/print-center";
-import { getSyncOverview } from "@/lib/print-admin.functions";
 import { Link } from "@tanstack/react-router";
 import type { PrintDoc } from "@/lib/print/render";
 import {
