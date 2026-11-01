@@ -1,6 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { usePosAccess } from "@/components/pos-access";
-import { openWhatsAppApp, sharePdf, waNumber } from "@/components/whatsapp-send";
+import { sharePdf, WhatsAppPdfSection } from "@/components/whatsapp-send";
+import { waDigits } from "@/lib/whatsapp-link";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import type { PrintDoc } from "@/lib/print/render";
 import { FileDown, Loader2, Mail, MessageCircle, X } from "lucide-react";
 import { useState } from "react";
@@ -40,22 +42,18 @@ const inputCls = "h-10 min-w-0 flex-1 rounded-md border border-border bg-backgro
 
 function PdfShareDialog({ title, phone, doc, onOpenPdf, onClose }: Props & { doc: PrintDoc }) {
   const { cfg } = usePosAccess();
-  const [to, setTo] = useState(phone ?? doc.party?.phone ?? "");
   const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState<"wa" | "email" | null>(null);
-  const waValid = waNumber(to).length >= 10;
+  const [busy, setBusy] = useState(false);
 
-  const go = async (kind: "wa" | "email") => {
+  const sendEmail = async () => {
     if (busy) return;
-    if (kind === "wa" && !waValid) return toast.error("Enter a valid WhatsApp number");
-    setBusy(kind);
+    setBusy(true);
     try {
-      const ok = await sharePdf(doc, cfg, kind === "wa" ? { via: "whatsapp", phone: to } : { via: "email", email });
-      if (ok) onClose();
+      if (await sharePdf(doc, cfg, { via: "email", email })) onClose();
     } catch {
       toast.error("PDF could not be created. Please try again.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
@@ -65,12 +63,7 @@ function PdfShareDialog({ title, phone, doc, onOpenPdf, onClose }: Props & { doc
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
           <MessageCircle className="size-4 text-success" /> WhatsApp (PDF)
         </div>
-        <div className="flex gap-2">
-          <input className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="03xx xxxxxxx" inputMode="tel" />
-          <Button onClick={() => go("wa")} disabled={!waValid || !!busy} className="gap-1.5">
-            {busy === "wa" ? <Loader2 className="size-4 animate-spin" /> : <MessageCircle className="size-4" />} Send
-          </Button>
-        </div>
+        <WhatsAppPdfSection doc={doc} phone={phone} onSent={onClose} />
       </div>
       <div className="rounded-xl border border-border p-3">
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -78,8 +71,8 @@ function PdfShareDialog({ title, phone, doc, onOpenPdf, onClose }: Props & { doc
         </div>
         <div className="flex gap-2">
           <input className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="party@email.com (optional)" inputMode="email" />
-          <Button variant="outline" onClick={() => go("email")} disabled={!!busy} className="gap-1.5">
-            {busy === "email" ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} Send
+          <Button variant="outline" onClick={sendEmail} disabled={busy} className="gap-1.5">
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} Send
           </Button>
         </div>
       </div>
@@ -92,7 +85,6 @@ function PdfShareDialog({ title, phone, doc, onOpenPdf, onClose }: Props & { doc
         </Button>
         <p className="mt-1.5 text-[11px] text-muted-foreground">Opens the PDF preview — print, save the PDF, or share it from there.</p>
       </div>
-      <p className="text-[11px] text-muted-foreground">The document is sent as a PDF file, not as text. On PC the PDF downloads and the app opens — attach the PDF there.</p>
     </Shell>
   );
 }
@@ -100,12 +92,12 @@ function PdfShareDialog({ title, phone, doc, onOpenPdf, onClose }: Props & { doc
 function TextShareDialog({ title, text = "", phone, onClose }: Props) {
   const [to, setTo] = useState(phone ?? "");
   const [email, setEmail] = useState("");
-  const num = waNumber(to);
-  const waValid = num.length >= 10;
+  const num = waDigits(to);
+  const badNumber = to.replace(/\D/g, "").length > 0 && !num;
 
-  const openWhatsApp = () => {
-    if (!waValid) return toast.error("Enter a valid WhatsApp number");
-    openWhatsAppApp(num, text);
+  const sendWhatsApp = () => {
+    if (badNumber) return toast.error("Enter a valid WhatsApp number, or clear it to choose the chat in WhatsApp");
+    openWhatsApp(num, text);
   };
 
   const openEmail = () => {
@@ -134,8 +126,8 @@ function TextShareDialog({ title, text = "", phone, onClose }: Props) {
           <MessageCircle className="size-4 text-success" /> WhatsApp
         </div>
         <div className="flex gap-2">
-          <input className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="03xx xxxxxxx" inputMode="tel" />
-          <Button onClick={openWhatsApp} disabled={!waValid} className="gap-1.5"><MessageCircle className="size-4" /> Send</Button>
+          <input className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} placeholder="03xx xxxxxxx (optional)" inputMode="tel" />
+          <Button onClick={sendWhatsApp} className="gap-1.5"><MessageCircle className="size-4" /> Send</Button>
         </div>
       </div>
       <div className="rounded-xl border border-border p-3">
