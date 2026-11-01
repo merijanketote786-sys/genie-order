@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useSideWork } from "@/components/side-work";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Printer, ReceiptText, Download, Share2, Search, RotateCcw, MoreVertical, Ban, Trash2, FileInput, Truck, Pencil, X, Wallet, Send } from "lucide-react";
@@ -93,6 +94,7 @@ function PosInvoicesPage() {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editSale, setEditSale] = useState<SaleRow | null>(null);
+  const side = useSideWork();
   const [receive, setReceive] = useState<SaleRow | null>(null);
   const q = useQuery({ queryKey: ["pos-sales", search, estimates, range], queryFn: () => listPosSales({ data: { search, estimates, ...rangeToIso(range) } }) });
   const sales = ((q.data?.sales ?? []) as SaleRow[]).filter((s) => s.status !== "cancelled");
@@ -160,7 +162,9 @@ function PosInvoicesPage() {
       pays: pays.length ? pays : undefined,
     });
     sessionStorage.setItem("pos-open-doc", JSON.stringify({ id: s.id, doc_number: s.doc_number, doc_type: s.doc_type, customer_name: s.customer_name, customer_phone: s.customer_phone, grand_total: s.grand_total, created_at: s.created_at, payload, status: s.status, convert: navigateAway && s.doc_type === "quotation" }));
-    if (navigateAway) navigate({ to: "/pos" });
+    // Opened from Billing's "Other work": edit / convert in a new bill tab next to the open bills.
+    if (side) side.openBill();
+    else if (navigateAway) navigate({ to: "/pos" });
     else setEditSale(s);
   };
 

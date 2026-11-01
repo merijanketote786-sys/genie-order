@@ -1,15 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { Plus, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowDownLeft, ArrowRightLeft, ArrowUpRight, BarChart3, BookOpen, Boxes, BriefcaseBusiness, ChevronDown, FileCheck2,
+  Notebook, Package, Plus, QrCode, Receipt, Truck, Undo2, Users, X, Package2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { usePosAccess } from "@/components/pos-access";
+import { ItemsDialog } from "@/components/items-dialog";
+import { StockTransferDialog } from "@/components/store-switcher";
+import { PaymentInOutDialog } from "@/components/payment-in-out-dialog";
+import { EMBED_PAGES, EmbedPage, GuardedPopup, SideWorkCtx, type SideWork } from "@/components/side-work";
 import { EmbeddedUnsavedCtx, UnsavedCloseDialog, useUnsavedGuard, type UnsavedGuardState } from "@/hooks/use-unsaved-guard";
 
 type PageProps = { tabbed?: boolean; active?: boolean };
 type Tab = { id: number; label: number };
 
-/** Each tab is its own independent bill; hidden tabs stay mounted so entries survive switching. */
+type Dlg = "items" | "transfer" | "pay";
+
+/**
+ * Each tab is its own independent bill; hidden tabs stay mounted so entries survive switching.
+ * "Other work" (and the POS side menu) open other screens over the bills, so in-progress
+ * bills are never unmounted and can be continued after the other work is closed.
+ */
 export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
   const seq = useRef(1);
   const [tabs, setTabs] = useState<Tab[]>([{ id: 1, label: 1 }]);
@@ -19,6 +37,13 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
   const [saving, setSaving] = useState(false);
   const tabRefs = useRef(new Map<number, HTMLButtonElement>());
   const focusTab = useRef(false);
+  const { can } = usePosAccess();
+  const qc = useQueryClient();
+  const [pop, setPop] = useState<string | null>(null);
+  const [dlg, setDlg] = useState<Dlg | null>(null);
+  const [payDir, setPayDir] = useState<"in" | "out">("in");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const away = !!pop || !!dlg;
   useEffect(() => {
     const tab = tabRefs.current.get(active);
     tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -72,11 +97,67 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
     } finally { setSaving(false); }
   };
 
+  // Stock, prices and balances may change in the other screen; bills pick up fresh data on return.
+  const refreshBills = () => {
+    for (const k of ["pos-products", "products", "pos-docs", "pos-balance", "pos-customers"]) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const addTabRef = useRef(addTab);
+  addTabRef.current = addTab;
+  const side = useMemo<SideWork>(() => ({
+    open: (to) => {
+      if (to === "/pos") { setPop(null); return true; }
+      if (!EMBED_PAGES[to]) return false;
+      setPop(to);
+      return true;
+    },
+    openBill: () => { setPop(null); refreshBills(); addTabRef.current(); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+  const closeWork = () => { setPop(null); setDlg(null); refreshBills(); };
+
+  // Alt+W opens the Other work menu from anywhere on Billing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== "w" || pop || dlg) return;
+      e.preventDefault();
+      setMenuOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pop, dlg]);
+
+  type Work = { label: string; icon: typeof Plus; run: () => void; show: boolean };
+  const page = (to: string) => () => setPop(to);
+  const work: { title: string; items: Work[] }[] = [
+    { title: "Sales", items: [
+      { label: "Invoices & estimates (edit old)", icon: FileCheck2, run: page("/pos-invoices"), show: can("view_pos") },
+      { label: "Sale return", icon: Undo2, run: page("/returns"), show: can("create_sale") },
+      { label: "Payment in", icon: ArrowDownLeft, run: () => { setPayDir("in"); setDlg("pay"); }, show: true },
+      { label: "Shipments", icon: Package2, run: page("/shipments"), show: can("view_pos") },
+    ] },
+    { title: "Purchases & money", items: [
+      { label: "Purchase", icon: Truck, run: page("/purchases"), show: can("manage_purchases") },
+      { label: "Payment out", icon: ArrowUpRight, run: () => { setPayDir("out"); setDlg("pay"); }, show: true },
+      { label: "Expense", icon: Receipt, run: page("/expenses"), show: can("manage_expenses") },
+      { label: "Credit", icon: BookOpen, run: page("/ledger"), show: can("view_balances") },
+      { label: "Day Book", icon: Notebook, run: page("/daybook"), show: can("view_reports") },
+    ] },
+    { title: "Stock & parties", items: [
+      { label: "Stock transfer", icon: ArrowRightLeft, run: () => setDlg("transfer"), show: can("edit_stock") },
+      { label: "Inventory", icon: Boxes, run: page("/inventory"), show: can("edit_stock") },
+      { label: "Items", icon: Package, run: () => setDlg("items"), show: can("view_pos") },
+      { label: "Labels", icon: QrCode, run: page("/pos-labels"), show: can("view_pos") },
+      { label: "Parties", icon: Users, run: page("/parties"), show: can("view_pos") },
+      { label: "Reports", icon: BarChart3, run: page("/reports"), show: can("view_reports") },
+    ] },
+  ].map((g) => ({ ...g, items: g.items.filter((i) => i.show) })).filter((g) => g.items.length);
+
   // Leaving the POS screen while any bill tab has entries shows the same warning.
   const anyDirty = Object.values(guards).some((g) => g?.dirty);
   const guardNode = useUnsavedGuard(anyDirty, guards[active]?.dirty ? guards[active]?.onSave : undefined);
 
   return (
+    <SideWorkCtx.Provider value={side}>
     <AppShell title="POS Billing" subtitle="Counter + phone sales" active="/pos" wide>
       <div className="flex min-h-0 flex-1 flex-col pt-3">
         <PosSubnav />
@@ -111,15 +192,43 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
           <Button type="button" size="icon-sm" variant="outline" onClick={addTab} aria-label="New bill" title="New bill" className="mb-1 ml-1 shrink-0 rounded-md">
             <Plus className="size-4" />
           </Button>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="sm" variant="secondary" aria-label="Other work" className="mb-1 ml-auto shrink-0 gap-1.5" title="Open purchase, invoices, stock transfer and more — your bills stay open (Alt+W)">
+                <BriefcaseBusiness className="size-4" /><span className="hidden sm:inline">Other work</span><span className="sm:hidden">Work</span><ChevronDown className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-[70dvh] w-64 overflow-y-auto">
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">Your open bills stay as they are. Close the screen to continue billing.</p>
+              {work.map((g, gi) => (
+                <div key={g.title}>
+                  {gi ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuLabel className="text-[11px] uppercase text-muted-foreground">{g.title}</DropdownMenuLabel>
+                  {g.items.map((it) => (
+                    <DropdownMenuItem key={it.label} onSelect={() => it.run()} className="min-h-10">
+                      <it.icon className="size-4" /> {it.label}
+                    </DropdownMenuItem>
+                  ))}
+                </div>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         {tabs.map((t) => (
           <div key={t.id} id={`bill-panel-${t.id}`} role="tabpanel" aria-labelledby={`bill-tab-${t.id}`} hidden={t.id !== active} className={t.id === active ? "flex min-h-0 flex-1 flex-col" : ""}>
             <EmbeddedUnsavedCtx.Provider value={ctxFor(t.id)}>
-              <Page tabbed active={t.id === active} />
+              <Page tabbed active={t.id === active && !away} />
             </EmbeddedUnsavedCtx.Provider>
           </div>
         ))}
+        <GuardedPopup open={!!pop} title={pop ? `${EMBED_PAGES[pop]?.title ?? ""} · bills kept open` : ""} closeLabel="Back to bills" onClose={closeWork}>
+          {pop ? <EmbedPage to={pop} /> : null}
+        </GuardedPopup>
+        {dlg === "items" ? <ItemsDialog open onOpenChange={(o) => { if (!o) closeWork(); }} /> : null}
+        {dlg === "transfer" ? <StockTransferDialog open onOpenChange={(o) => { if (!o) closeWork(); }} /> : null}
+        {dlg === "pay" ? <PaymentInOutDialog open onOpenChange={(o) => { if (!o) closeWork(); }} dir={payDir} onDirChange={setPayDir} /> : null}
       </div>
     </AppShell>
+    </SideWorkCtx.Provider>
   );
 }
