@@ -56,7 +56,9 @@ export function usePrintCenter() {
     <PrintPreviewDialog doc={previewDoc.doc} actions={previewDoc.actions} onClose={() => setPreviewDoc(null)} onPrint={async (output, o) => { await print(output, { ...o, reprint: previewDoc.reprint }); setPreviewDoc(null); }} onPdf={(output, o) => pdf(output, o)} />
   ) : null;
 
-  return { cfg, print, pdf, preview, afterSave, node };
+  const close = useCallback(() => setPreviewDoc(null), []);
+
+  return { cfg, print, pdf, preview, afterSave, close, open: !!previewDoc, node };
 }
 
 /** Extra buttons shown in the preview footer (e.g. Edit / Cancel for a just-saved document). */

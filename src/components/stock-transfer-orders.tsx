@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRightLeft, Building2, ClipboardList, Copy, Inbox, MessageCircle, PackageCheck, Search, Send, Trash2, X } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { ArrowRightLeft, Ban, Building2, ClipboardList, Copy, Eye, Inbox, MessageCircle, PackageCheck, Search, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScanButton } from "@/components/barcode-scanner";
 import { findByCode } from "@/lib/product-codes";
 import { listInventory } from "@/lib/inventory.functions";
 import { useActiveStore } from "@/components/store-switcher";
+import { usePrintCenter, type PreviewAction } from "@/components/print-center";
+import type { PrintDoc } from "@/lib/print/render";
+import { transferDoc } from "@/lib/transfer-doc";
 import {
   closeTransferOrder, createTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
   type OpenedTransfer, type TransferLine, type TransferStatus,
@@ -35,6 +39,29 @@ const whatsapp = (t: string) => window.open(`https://wa.me/?text=${encodeURIComp
 
 const refresh = (qc: ReturnType<typeof useQueryClient>) =>
   ["transfer-orders", "store-stock", "inventory", "stock-ledger"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+
+/** Print preview layered above the stock-transfer dialog (a nested dialog keeps focus and clicks working). */
+function useTransferPreview() {
+  const pc = usePrintCenter();
+  const node = pc.open ? (
+    <DialogPrimitive.Root open onOpenChange={(v) => { if (!v) pc.close(); }}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className="outline-none">
+          <DialogPrimitive.Title className="sr-only">Stock transfer order preview</DialogPrimitive.Title>
+          {pc.node}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  ) : null;
+  return { show: (doc: PrintDoc, actions?: PreviewAction[]) => pc.preview(doc, false, actions), node };
+}
+
+const cancelOrder = async (qc: ReturnType<typeof useQueryClient>, id: string, refNo: string) => {
+  const reason = window.prompt(`Cancel ${refNo}? Reason (optional)`);
+  if (reason === null) return false;
+  try { await closeTransferOrder({ data: { id, ref: null, reason } }); toast.success(`${refNo} cancelled`); refresh(qc); return true; }
+  catch (e) { toast.error((e as Error).message); return false; }
+};
 
 /** Stock transfer works only through transfer orders: the receiving store requests, the sending store enters the reference to send. */
 export function StockTransferOrders() {
@@ -70,6 +97,7 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
   const [items, setItems] = useState<Array<{ id: string; name: string; unit: string; qty: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ref: string; text: string } | null>(null);
+  const pv = useTransferPreview();
 
   useEffect(() => {
     if (!to && myStores.length) setTo(myStores.find((s) => s.id === activeStore?.id)?.id ?? myStores[0].id);
@@ -108,7 +136,14 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
     try {
       const r = await createTransferOrder({ data: { fromStore: from, toStore: to, note, items: list } });
       const toName = myStores.find((s) => s.id === to)?.name ?? "";
-      setDone({ ref: r.refNo, text: shareText(r.refNo, fromLabel(), toName, items.map((i) => ({ name: i.name, qty: Number(i.qty), unit: i.unit }))) });
+      const lines = items.map((i) => ({ name: i.name, qty: Number(i.qty), unit: i.unit }));
+      const text = shareText(r.refNo, fromLabel(), toName, lines);
+      setDone({ ref: r.refNo, text });
+      pv.show(transferDoc({ id: r.id, refNo: r.refNo, status: "open", createdAt: new Date(), from: fromLabel(), to: toName, note, items: lines }), [
+        { label: "Copy ref", icon: <Copy className="size-4" />, onClick: () => copy(r.refNo) },
+        { label: "Send reference", icon: <Send className="size-4" />, onClick: () => whatsapp(text) },
+        { label: "Cancel order", icon: <Ban className="size-4" />, danger: true, onClick: () => { void cancelOrder(qc, r.id, r.refNo).then((ok) => { if (ok) { setDone(null); onCreated(); } }); } },
+      ]);
       setItems([]); setNote("");
       refresh(qc);
       toast.success(`Transfer order ${r.refNo} sent`);
@@ -125,6 +160,7 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
         <Button variant="secondary" onClick={() => whatsapp(done.text)}><MessageCircle /> WhatsApp</Button>
         <Button onClick={() => { setDone(null); onCreated(); }}>Done</Button>
       </div>
+      {pv.node}
     </div>
   );
   if (!targets) return <p className="py-6 text-center text-sm text-muted-foreground">Loading stores…</p>;
@@ -200,6 +236,15 @@ function SendTab() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const refInput = useRef<HTMLInputElement>(null);
+  const pv = useTransferPreview();
+
+  const showOrder = (o: OpenedTransfer) => pv.show(
+    transferDoc({ id: o.id, refNo: o.refNo, status: o.status, createdAt: o.createdAt, from: o.fromStore, to: o.otherFirm ? `${o.toStore} (${o.toFirm})` : o.toStore, note: o.note, closeNote: o.closeNote, items: o.items }),
+    o.status === "open" ? [
+      { label: "Transfer stock", icon: <ArrowRightLeft className="size-4" />, onClick: () => setTimeout(() => document.querySelector<HTMLInputElement>("[data-sto-send]")?.focus(), 50) },
+      { label: "Reject", icon: <Ban className="size-4" />, danger: true, onClick: () => void reject(o) },
+    ] : undefined,
+  );
 
   const open = async (value = ref) => {
     if (!value.trim()) { refInput.current?.focus(); return toast.error("Enter the transfer order reference number"); }
@@ -208,6 +253,7 @@ function SendTab() {
       const o = await openTransferOrder({ data: { ref: value } });
       setOrder(o); setRef(o.refNo); setNote("");
       setQty(Object.fromEntries(o.items.map((l) => [l.line, fmtQty(Math.max(0, Math.min(l.qty, Number(l.available ?? 0))))])));
+      showOrder(o);
     } catch (e) { setOrder(null); toast.error((e as Error).message); } finally { setBusy(false); }
   };
   const close = () => { setOrder(null); setRef(""); setQty({}); setTimeout(() => refInput.current?.focus(), 50); };
@@ -226,12 +272,12 @@ function SendTab() {
       refresh(qc); close();
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
-  const reject = async () => {
-    if (!order) return;
+  const reject = async (o: OpenedTransfer | null = order) => {
+    if (!o) return;
     const reason = window.prompt("Reason for rejecting this order (optional)") ?? null;
     if (reason === null) return;
     setBusy(true);
-    try { await closeTransferOrder({ data: { id: order.id, ref: order.refNo, reason } }); toast.success(`${order.refNo} rejected`); refresh(qc); close(); }
+    try { await closeTransferOrder({ data: { id: o.id, ref: o.refNo, reason } }); toast.success(`${o.refNo} rejected`); refresh(qc); close(); }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -256,7 +302,10 @@ function SendTab() {
               <p className="text-xs text-muted-foreground">{order.fromStore} → {order.toStore}{order.otherFirm ? ` (${order.toFirm})` : ""} · {fmtDate(order.createdAt)}</p>
               {order.note ? <p className="mt-1 text-xs text-foreground">Note: {order.note}</p> : null}
             </div>
-            <Button size="icon-sm" variant="ghost" aria-label="Close order" onClick={close}><X /></Button>
+            <div className="flex shrink-0 gap-1">
+              <Button size="sm" variant="outline" onClick={() => showOrder(order)}><Eye /> Preview</Button>
+              <Button size="icon-sm" variant="ghost" aria-label="Close order" onClick={close}><X /></Button>
+            </div>
           </div>
           <ul className="divide-y divide-border rounded-md border border-border">
             {order.items.map((l: TransferLine) => {
@@ -273,7 +322,7 @@ function SendTab() {
                   </div>
                   {order.status === "open" ? (
                     <label className="flex items-center gap-1 text-xs text-muted-foreground">Send
-                      <input className={`${inp} w-20 text-right`} inputMode="decimal" value={qty[l.line] ?? ""} disabled={l.found === false}
+                      <input className={`${inp} w-20 text-right`} inputMode="decimal" value={qty[l.line] ?? ""} disabled={l.found === false} data-sto-send={l.line}
                         onChange={(e) => setQty((x) => ({ ...x, [l.line]: e.target.value }))} aria-label={`Send qty ${l.name}`} />
                     </label>
                   ) : null}
@@ -285,7 +334,7 @@ function SendTab() {
             <>
               <input className={inp} placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="Transfer note" />
               <div className="grid grid-cols-[auto_1fr] gap-2">
-                <Button variant="outline" onClick={reject} disabled={busy}>Reject</Button>
+                <Button variant="outline" onClick={() => void reject()} disabled={busy}>Reject</Button>
                 <Button onClick={send} disabled={busy}><ArrowRightLeft /> Transfer stock</Button>
               </div>
             </>
@@ -320,6 +369,7 @@ function SendTab() {
           </ul>
         </section>
       ) : null}
+      {pv.node}
     </div>
   );
 }
@@ -329,20 +379,28 @@ function OrdersTab() {
   const qc = useQueryClient();
   const { data: lists, isLoading } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
   const [busy, setBusy] = useState<string | null>(null);
+  const pv = useTransferPreview();
   const cancel = async (id: string, refNo: string) => {
-    const reason = window.prompt(`Cancel ${refNo}? Reason (optional)`);
-    if (reason === null) return;
     setBusy(id);
-    try { await closeTransferOrder({ data: { id, ref: null, reason } }); toast.success(`${refNo} cancelled`); refresh(qc); }
-    catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
+    try { await cancelOrder(qc, id, refNo); } finally { setBusy(null); }
   };
   const rows = lists?.requests ?? [];
   if (isLoading) return <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>;
   if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">No transfer orders yet. Use Request to ask another store for stock.</p>;
   return (
+    <>
     <ul className="space-y-2">
       {rows.map((o) => {
-        const text = shareText(o.refNo, o.otherFirm ? `${o.fromStore} (${o.fromFirm})` : o.fromStore, o.toStore, o.items);
+        const fromName = o.otherFirm ? `${o.fromStore} (${o.fromFirm})` : o.fromStore;
+        const text = shareText(o.refNo, fromName, o.toStore, o.items);
+        const preview = () => pv.show(
+          transferDoc({ id: o.id, refNo: o.refNo, status: o.status, createdAt: o.createdAt, from: fromName, to: o.toStore, note: o.note, closeNote: o.closeNote, items: o.items }),
+          o.status === "open" ? [
+            { label: "Copy ref", icon: <Copy className="size-4" />, onClick: () => copy(o.refNo) },
+            { label: "Send reference", icon: <Send className="size-4" />, onClick: () => whatsapp(text) },
+            { label: "Cancel order", icon: <Ban className="size-4" />, danger: true, onClick: () => void cancel(o.id, o.refNo) },
+          ] : undefined,
+        );
         return (
           <li key={o.id} className="space-y-1.5 rounded-lg border border-border p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -359,16 +417,21 @@ function OrdersTab() {
               ))}
             </ul>
             {o.closeNote ? <p className="text-xs text-muted-foreground">Note: {o.closeNote}</p> : null}
-            {o.status === "open" ? (
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="outline" onClick={() => copy(o.refNo)}><Copy /> Copy ref</Button>
-                <Button size="sm" variant="secondary" onClick={() => whatsapp(text)}><MessageCircle /> WhatsApp</Button>
-                <Button size="sm" variant="ghost" disabled={busy === o.id} onClick={() => cancel(o.id, o.refNo)}><X /> Cancel</Button>
-              </div>
-            ) : null}
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant="outline" onClick={preview}><Eye /> Preview</Button>
+              {o.status === "open" ? (
+                <>
+                  <Button size="sm" variant="outline" onClick={() => copy(o.refNo)}><Copy /> Copy ref</Button>
+                  <Button size="sm" variant="secondary" onClick={() => whatsapp(text)}><MessageCircle /> WhatsApp</Button>
+                  <Button size="sm" variant="ghost" disabled={busy === o.id} onClick={() => cancel(o.id, o.refNo)}><X /> Cancel</Button>
+                </>
+              ) : null}
+            </div>
           </li>
         );
       })}
     </ul>
+    {pv.node}
+    </>
   );
 }
