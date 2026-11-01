@@ -45,11 +45,21 @@ async function workspaceOf(userId: string): Promise<string> {
   return data?.workspace_id ?? userId;
 }
 
+/** POS product data needs the plan's POS module plus the caller's own POS access. */
+async function posAllowed(context: { supabase: unknown }) {
+  const sb = context.supabase as { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+  const [sub, can] = await Promise.all([sb.rpc("my_subscription"), sb.rpc("pos_can", { _perm: "view_pos" })]);
+  if (sub.error || can.error) return false;
+  const s = (sub.data ?? {}) as { pos?: boolean };
+  return s.pos !== false && can.data === true;
+}
+
 export const getProducts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ scope: z.enum(["rates", "pos"]).optional() }).optional().parse(d ?? undefined))
   .handler(async ({ context, data: input }) => {
     if (await blocked(context)) return { products: [] as DbProduct[], ok: false };
+    if (input?.scope === "pos" && !(await posAllowed(context))) return { products: [] as DbProduct[], ok: false };
   const { supabaseAdmin: supabase } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabase
     .from("products")

@@ -369,9 +369,8 @@ export const sendPasswordReset = createServerFn({ method: "POST" })
     const { data: target } = await supabaseAdmin.auth.admin.getUserById(data.userId);
     const email = target?.user?.email;
     if (!email) return { ok: false as const, message: "This user has no email address." };
-    const origin = new URL(data.redirectTo).origin;
     const { error } = await supabaseAdmin.auth.resetPasswordForEmail(email, {
-      redirectTo: `${origin}/reset-password`,
+      redirectTo: `${resetOrigin(data.redirectTo)}/reset-password`,
     });
     if (error) return { ok: false as const, message: error.message };
     return { ok: true as const, message: "Reset link sent by email" };
