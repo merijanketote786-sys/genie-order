@@ -56,7 +56,6 @@ export function transferDoc(o: {
       rows: o.items.map((i) => [i.name, i.unit, fmtQty(i.qty), ...(sent ? [fmtQty(i.sent_qty ?? 0)] : [])]),
       align: ["l", "l", "r", "r"],
     },
-    totals: [{ label: `Total items: ${o.items.length} · Total qty`, value: 0 }].slice(0, 0),
     customFields: [],
     notes: [o.note ? `Note: ${o.note}` : "", o.status === "open" ? `Sending store: enter reference ${o.refNo} in Stock transfer → Send to transfer this stock.` : ""].filter(Boolean).join("\n") || undefined,
   };
