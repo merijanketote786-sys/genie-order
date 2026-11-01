@@ -4,7 +4,7 @@ import { accessGateReady, moduleEntryAllowed, moduleRedirect, routeModule } from
 
 describe("POS-only app access", () => {
   test("every page belongs to POS; Admin is shared", () => {
-    for (const path of ["/", "/pos", "/pos-dashboard", "/reports", "/sync", "/settings", "/labels"]) assert.equal(routeModule(path), "pos", path);
+    for (const path of ["/", "/pos", "/pos-dashboard", "/reports", "/settings", "/labels"]) assert.equal(routeModule(path), "pos", path);
     assert.equal(routeModule("/admin"), "shared");
   });
   test("Workspace access no longer matters; POS revocation blocks pages", () => {

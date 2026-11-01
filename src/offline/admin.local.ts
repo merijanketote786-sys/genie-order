@@ -27,12 +27,6 @@ export async function createAppUser() {
 export async function deleteAppUser() {
   return unavailable;
 }
-export async function getAutoSyncSetup() {
-  return unavailable;
-}
-export async function getSyncConnectInfo() {
-  return unavailable;
-}
 export async function exportRecordsCsv() {
   return { ...unavailable, csv: "", count: 0 };
 }

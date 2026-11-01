@@ -396,51 +396,6 @@ export const sendPasswordReset = createServerFn({ method: "POST" })
     return { ok: true as const, message: "Reset link sent by email" };
   });
 
-/** Admin-only: generates the one-click Windows auto-sync installer (.cmd). */
-export const getAutoSyncSetup = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
-    z.object({ folder: z.string().min(2).max(120).optional() }).parse(data ?? {}),
-  )
-  .handler(async ({ data, context }) => {
-    // The sync key writes into the owner's product list, so only the platform owner may receive it.
-    if (!(await isPlatformOwner(context.supabase))) {
-      return { ok: false as const, message: "Only the HB POS owner can download this file." };
-    }
-    const apiKey = process.env["PRODUCT_SYNC_API_KEY"];
-    if (!apiKey) {
-      return { ok: false as const, message: "Sync key is not set on the server." };
-    }
-    const folder = (data.folder ?? "C:\\VyaparExport").replace(/["']/g, "");
-    const { buildSetupCmd } = await import("@/lib/autosync-script.server");
-    return {
-      ok: true as const,
-      fileName: "OrderBot-AutoSync-Setup.cmd",
-      folder,
-      content: buildSetupCmd({
-        apiKey,
-        url: "https://orderbot.hbchemicalspakistan.com/api/public/sync/products",
-        folder,
-      }),
-    };
-  });
-
-/** Admin-only: endpoint + key so any other software can push rates directly. */
-export const getSyncConnectInfo = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    if (!(await isPlatformOwner(context.supabase))) {
-      return { ok: false as const, message: "Only the HB POS owner can view this information." };
-    }
-    const apiKey = process.env["PRODUCT_SYNC_API_KEY"];
-    if (!apiKey) return { ok: false as const, message: "Sync key is not set on the server." };
-    return {
-      ok: true as const,
-      endpoint: "https://orderbot.hbchemicalspakistan.com/api/public/sync/products",
-      apiKey,
-    };
-  });
-
 /* ---------------------------- dashboard stats --------------------------- */
 
 async function workspaceOf(userId: string) {

@@ -8,7 +8,6 @@ import { exportData, getSyncOverview, listAuditLog, savePrinters } from "@/lib/p
 import { printBridge, type BridgePrinter } from "@/lib/print/dispatch";
 import type { PrintDoc } from "@/lib/print/render";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Download, Plus, Printer, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -518,36 +517,7 @@ export function BackupSection() {
           </div>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Import: products/rates from the <Link to="/sync" className="text-primary underline">Vyapar Sync</Link> page (Excel/CSV, with validation) and from the inventory page. Importing sales/payments is deliberately disabled to keep the books accurate.</p>
-    </div>
-  );
-}
-
-/* ------------------------------- Vyapar sync ------------------------------- */
-export function VyaparSection() {
-  const { data, refetch, isFetching } = useQuery({ queryKey: ["sync-overview"], queryFn: () => getSyncOverview(), staleTime: 30_000 });
-  const last = data?.logs[0];
-  return (
-    <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-4">
-        {[["Last sync", last ? new Date(last.at).toLocaleString("en-PK") : "—"], ["Status", last?.status ?? "—"], ["Products (central list)", String(data?.products ?? "—")], ["Last run failed rows", String(last?.errors ?? 0)]].map(([k, v]) => (
-          <div key={k} className="rounded-lg border border-border p-2"><p className="text-xs text-muted-foreground">{k}</p><p className="font-semibold">{v}</p></div>
-        ))}
-      </div>
-      {last?.errors && last.details ? <pre className="max-h-32 overflow-auto rounded-lg border border-border bg-muted/40 p-2 text-xs whitespace-pre-wrap">{last.details}</pre> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button asChild><Link to="/sync">Manual sync / file upload</Link></Button>
-        <Button variant="outline" onClick={() => refetch()} disabled={isFetching}><RefreshCw /> Refresh status</Button>
-      </div>
-      <p className="text-xs text-muted-foreground">Automatic sync: set up the Windows auto-sync file (PowerShell) from the Sync page — it uploads the Vyapar export automatically. To retry failed rows, fix the file and sync again (only incorrect rows are skipped; the rest are updated). POS always uses this one central product list.</p>
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-xs">
-          <thead><tr className="bg-muted/50 text-left text-muted-foreground"><th className="p-2">Time</th><th className="p-2">Status</th><th className="p-2 text-right">Total</th><th className="p-2 text-right">Updated</th><th className="p-2 text-right">New</th><th className="p-2 text-right">Skipped</th><th className="p-2 text-right">Errors</th></tr></thead>
-          <tbody>{(data?.logs ?? []).map((l) => (
-            <tr key={l.id} className="border-t border-border"><td className="p-2">{new Date(l.at).toLocaleString("en-PK")}</td><td className="p-2">{l.status}</td><td className="p-2 text-right">{l.total}</td><td className="p-2 text-right">{l.updated}</td><td className="p-2 text-right">{l.inserted}</td><td className="p-2 text-right">{l.skipped}</td><td className={`p-2 text-right ${l.errors ? "text-destructive" : ""}`}>{l.errors}</td></tr>
-          ))}{!data?.logs.length ? <tr><td colSpan={7} className="p-3 text-center text-muted-foreground">No sync history yet</td></tr> : null}</tbody>
-        </table>
-      </div>
+      <p className="text-xs text-muted-foreground">Import: products/rates from the inventory and bulk item update pages. Importing sales/payments is deliberately disabled to keep the books accurate.</p>
     </div>
   );
 }

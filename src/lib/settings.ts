@@ -1,7 +1,6 @@
 export const APP_SECTIONS = [
   { key: "/pos", label: "POS" },
   { key: "/labels", label: "Labels" },
-  { key: "/sync", label: "Sync" },
   { key: "/accounting", label: "Accounting" },
 ] as const;
 

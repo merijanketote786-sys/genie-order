@@ -35,7 +35,6 @@ type AppShellProps = {
     | "/invoices"
     | "/customers"
     | "/labels"
-    | "/sync"
     | "/accounting"
     | "/settings"
     | "/admin";

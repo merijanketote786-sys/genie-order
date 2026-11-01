@@ -22,7 +22,7 @@ async function workspaceOf(userId: string): Promise<string> {
 export const getCalculatorMode = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { getOwnerWorkspaceId } = await import("@/lib/product-sync.server");
+    const { getOwnerWorkspaceId } = await import("@/lib/owner-workspace.server");
     const [ws, owner] = await Promise.all([workspaceOf(context.userId), getOwnerWorkspaceId()]);
     return { builtin: !!owner && ws === owner };
   });

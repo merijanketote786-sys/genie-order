@@ -8,7 +8,6 @@ export const requireUserId = nope;
 export const createPublicSupabase = nope;
 export const getOwnerWorkspaceId = nope;
 export const isActiveProfile = nope;
-export const parseVyaparSheet = nope;
 export const parseDelimitedText = nope;
 export const buildSetupCmd = nope;
 export const supabaseAdmin = new Proxy({}, { get: nope }) as never;
