@@ -4,7 +4,7 @@ import { buildPdfBlob, pdfFileName } from "@/lib/print/dispatch";
 import type { ResolvedCfg } from "@/lib/pos-config";
 import type { PrintDoc } from "@/lib/print/render";
 import { Loader2, Mail, MessageCircle, Paperclip, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { waDigits, withPdfLink } from "@/lib/whatsapp-link";
 import { isMobileDevice, openWhatsApp, uploadSharedPdf } from "@/lib/whatsapp-open";
 import { toast } from "sonner";
@@ -111,14 +111,18 @@ type Ready = { file: File | null; link: string | null; linkDone: boolean; failed
 
 function usePreparedPdf(doc: PrintDoc, cfg: ResolvedCfg): Ready {
   const [st, setSt] = useState<Ready>({ file: null, link: null, linkDone: false, failed: false });
+  const key = docKey(doc, cfg);
+  const latest = useRef({ doc, cfg });
+  latest.current = { doc, cfg };
   useEffect(() => {
+    const { doc, cfg } = latest.current;
     let live = true;
     setSt({ file: null, link: null, linkDone: false, failed: false });
     const p = preparePdf(doc, cfg);
     p.file.then((file) => { if (live) setSt((s) => ({ ...s, file })); }, () => { if (live) setSt((s) => ({ ...s, failed: true, linkDone: true })); });
     p.link.then((link) => { if (live) setSt((s) => ({ ...s, link, linkDone: true })); });
     return () => { live = false; };
-  }, [doc, cfg]);
+  }, [key]);
   return st;
 }
 
