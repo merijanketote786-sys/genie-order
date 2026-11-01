@@ -2,6 +2,7 @@ import { FirmSwitcher } from "@/components/firm-switcher";
 import { useMySubscription } from "@/components/subscription";
 import { useEffect, useRef, useState } from "react";
 import { useSideWork } from "@/components/side-work";
+import { SupportWhatsAppButton } from "@/components/support-whatsapp";
 import { ItemsDialog } from "@/components/items-dialog";
 import { StockTransferDialog } from "@/components/store-switcher";
 import { AttendanceDialog } from "@/components/attendance";
@@ -265,6 +266,9 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
         {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
         {attOpen ? <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} /> : null}
       </nav>
+      <div className="shrink-0 border-t border-sidebar-border px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <SupportWhatsAppButton label="WhatsApp support" className="h-11 w-full justify-start gap-3 border-sidebar-border bg-background text-sm font-semibold" />
+      </div>
     </div>
   );
 }

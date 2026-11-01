@@ -403,8 +403,9 @@ export const getAutoSyncSetup = createServerFn({ method: "POST" })
     z.object({ folder: z.string().min(2).max(120).optional() }).parse(data ?? {}),
   )
   .handler(async ({ data, context }) => {
-    if (!(await isAdminUser(context.supabase, context.userId))) {
-      return { ok: false as const, message: "Sirf admin ye file download kar sakta hai." };
+    // The sync key writes into the owner's product list, so only the platform owner may receive it.
+    if (!(await isPlatformOwner(context.supabase))) {
+      return { ok: false as const, message: "Only the HB POS owner can download this file." };
     }
     const apiKey = process.env["PRODUCT_SYNC_API_KEY"];
     if (!apiKey) {
@@ -428,8 +429,8 @@ export const getAutoSyncSetup = createServerFn({ method: "POST" })
 export const getSyncConnectInfo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    if (!(await isAdminUser(context.supabase, context.userId))) {
-      return { ok: false as const, message: "Only an admin can view this information." };
+    if (!(await isPlatformOwner(context.supabase))) {
+      return { ok: false as const, message: "Only the HB POS owner can view this information." };
     }
     const apiKey = process.env["PRODUCT_SYNC_API_KEY"];
     if (!apiKey) return { ok: false as const, message: "Sync key is not set on the server." };

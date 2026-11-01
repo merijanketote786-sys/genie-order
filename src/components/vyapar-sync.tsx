@@ -540,11 +540,11 @@ export function ConnectApiCard() {
   const info = useQuery({
     queryKey: ["sync-connect-info"],
     queryFn: () => getSyncConnectInfo(),
-    enabled: Boolean(access?.isAdmin),
+    enabled: access?.isOwner === true,
     staleTime: 10 * 60 * 1000,
   });
 
-  if (!access?.isAdmin) return null;
+  if (access?.isOwner !== true) return null;
 
   const endpoint = info.data?.ok ? info.data.endpoint : "";
   const apiKey = info.data?.ok ? info.data.apiKey : "";
@@ -663,7 +663,7 @@ export function AutoSyncCard() {
     onError: () => toast.error("Could not create file"),
   });
 
-  if (!access?.isAdmin) return null;
+  if (access?.isOwner !== true) return null;
 
   return (
     <section className="glass-panel mb-3 rounded-2xl px-3 py-3 sm:px-4 sm:py-4">

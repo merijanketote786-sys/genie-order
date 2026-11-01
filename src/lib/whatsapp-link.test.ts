@@ -37,3 +37,9 @@ test("shared PDF ids are long random tokens accepted by the link page", () => {
   assert.ok(SHARE_ID_RE.test(id));
   assert.ok(!SHARE_ID_RE.test("../secret"));
 });
+
+test("support WhatsApp buttons open the super admin chat +923034323640", async () => {
+  const { SUPPORT_WHATSAPP } = await import("./support");
+  assert.equal(waDigits(SUPPORT_WHATSAPP), "923034323640");
+  assert.ok(waAppUrl(SUPPORT_WHATSAPP, "hi").startsWith("whatsapp://send?phone=923034323640&"));
+});
