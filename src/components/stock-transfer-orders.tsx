@@ -86,11 +86,12 @@ export function StockTransferOrders() {
 /* ---------------- Request (receiving store) ---------------- */
 function RequestTab({ onCreated }: { onCreated: () => void }) {
   const qc = useQueryClient();
-  const { store: activeStore } = useActiveStore();
+  const { store: activeStore, stores: allowedStores } = useActiveStore();
   const { data: targets } = useQuery({ queryKey: ["transfer-targets"], queryFn: () => listTransferTargets(), staleTime: 60_000 });
   const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory() });
   const mine = (targets ?? []).find((f) => f.current);
-  const myStores = mine?.stores ?? [];
+  // Receiving store: only stores this user may work in.
+  const myStores = (mine?.stores ?? []).filter((s) => allowedStores.some((a) => a.id === s.id));
   const [to, setTo] = useState("");
   const [from, setFrom] = useState("");
   const [q, setQ] = useState("");

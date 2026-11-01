@@ -21,7 +21,10 @@ export function useActiveStore() {
   const sel = useSelectedStoreId();
   const stores = data?.stores ?? [];
   const isAllStores = sel === ALL_STORES_ID;
-  const store = stores.find((s) => s.id === sel && s.isActive) ?? stores.find((s) => s.isDefault) ?? null;
+  const store = stores.find((s) => s.id === sel && s.isActive)
+    ?? stores.find((s) => s.id === data?.myDefault && s.isActive)
+    ?? stores.find((s) => s.isDefault && s.isActive)
+    ?? stores.find((s) => s.isActive) ?? null;
   const stock = useQuery({
     queryKey: ["store-stock", isAllStores ? ALL_STORES_ID : store?.id],
     queryFn: () => isAllStores ? getAllStoresStock() : getStoreStock({ data: { storeId: store?.id ?? "" } }),
@@ -35,6 +38,18 @@ export function StoreSwitcher() {
   const sel = useSelectedStoreId();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const { data: storeData } = useStores();
+  // Admin-chosen default store: selected once each time the POS is opened; the user can still switch after that.
+  useEffect(() => {
+    const def = storeData?.myDefault;
+    if (!def || !stores.some((s) => s.id === def && s.isActive)) return;
+    try {
+      const k = "pos-store-default-applied";
+      if (sessionStorage.getItem(k) === def) return;
+      sessionStorage.setItem(k, def);
+    } catch { /* ignore */ }
+    if (sel !== def) { setSelectedStoreId(def); qc.invalidateQueries({ queryKey: ["store-stock"] }); }
+  }, [storeData?.myDefault, stores, sel, qc]);
   // keep saved selection valid
   useEffect(() => { if (store && sel !== ALL_STORES_ID && sel !== store.id) setSelectedStoreId(store.id); }, [store, sel]);
   const change = (id: string) => {
