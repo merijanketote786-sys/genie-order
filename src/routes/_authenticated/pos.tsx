@@ -1,4 +1,5 @@
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import { parseWeightBarcode, weightInProductUnit } from "@/lib/weight-barcode";
 import { billDiscountAmount, productTaxPercent } from "@/lib/pos-tax";
 import { ProductEditDialog } from "@/components/product-edit-dialog";
@@ -863,8 +864,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     });
   };
   const whatsapp = (r: ReceiptInput) => {
-    const digits = (r.customerPhone ?? "").replace(/\D/g, "").replace(/^0/, "92");
-    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(receiptText(r))}`, "_blank");
+    openWhatsApp(r.customerPhone, receiptText(r));
   };
   const share = async (r: ReceiptInput) => {
     const text = receiptText(r);

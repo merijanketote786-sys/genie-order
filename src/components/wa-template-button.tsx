@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import type { ReceiptInput } from "@/lib/pos";
 import { renderWaTemplate as render } from "@/lib/pos-wa-template";
-import { openWhatsAppApp, waNumber } from "@/components/whatsapp-send";
+import { waNumber } from "@/components/whatsapp-send";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import { Copy, MessageCircle, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -153,7 +154,7 @@ export function WaTemplateButton({ getReceipt, disabled, compact, label, actions
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Button variant="outline" onClick={() => { void navigator.clipboard.writeText(text).then(() => toast.success("Message copied")); }}><Copy /> Copy</Button>
-                    <Button onClick={() => phone ? openWhatsAppApp(phone, text) : window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener")}><MessageCircle /> Send to WhatsApp</Button>
+                    <Button onClick={() => openWhatsApp(phone, text)}><MessageCircle /> Send to WhatsApp</Button>
                   </div>
                   {actions?.length ? (
                     <div className="grid gap-2 border-t border-border pt-3">

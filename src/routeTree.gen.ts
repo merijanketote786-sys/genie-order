@@ -41,6 +41,7 @@ import { Route as AuthenticatedShipmentsRouteImport } from './routes/_authentica
 import { Route as AuthenticatedSuppliersRouteImport } from './routes/_authenticated/suppliers'
 import { Route as AuthenticatedSyncRouteImport } from './routes/_authenticated/sync'
 import { Route as ConfirmTokenRouteImport } from './routes/confirm.$token'
+import { Route as DIdRouteImport } from './routes/d.$id'
 import { Route as IclockCdataRouteImport } from './routes/iclock/cdata'
 import { Route as IclockDevicecmdRouteImport } from './routes/iclock/devicecmd'
 import { Route as IclockGetrequestRouteImport } from './routes/iclock/getrequest'
@@ -218,6 +219,11 @@ const ConfirmTokenRoute = ConfirmTokenRouteImport.update({
   path: '/confirm/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DIdRoute = DIdRouteImport.update({
+  id: '/d/$id',
+  path: '/d/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IclockCdataRoute = IclockCdataRouteImport.update({
   id: '/iclock/cdata',
   path: '/iclock/cdata',
@@ -307,6 +313,7 @@ export interface FileRoutesByFullPath {
   '/suppliers': typeof AuthenticatedSuppliersRoute
   '/sync': typeof AuthenticatedSyncRoute
   '/confirm/$token': typeof ConfirmTokenRoute
+  '/d/$id': typeof DIdRoute
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
@@ -350,6 +357,7 @@ export interface FileRoutesByTo {
   '/suppliers': typeof AuthenticatedSuppliersRoute
   '/sync': typeof AuthenticatedSyncRoute
   '/confirm/$token': typeof ConfirmTokenRoute
+  '/d/$id': typeof DIdRoute
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
@@ -396,6 +404,7 @@ export interface FileRoutesById {
   '/_authenticated/suppliers': typeof AuthenticatedSuppliersRoute
   '/_authenticated/sync': typeof AuthenticatedSyncRoute
   '/confirm/$token': typeof ConfirmTokenRoute
+  '/d/$id': typeof DIdRoute
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
@@ -443,6 +452,7 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/sync'
     | '/confirm/$token'
+    | '/d/$id'
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
@@ -486,6 +496,7 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/sync'
     | '/confirm/$token'
+    | '/d/$id'
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
@@ -531,6 +542,7 @@ export interface FileRouteTypes {
     | '/_authenticated/suppliers'
     | '/_authenticated/sync'
     | '/confirm/$token'
+    | '/d/$id'
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
@@ -552,6 +564,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   ConfirmTokenRoute: typeof ConfirmTokenRoute
+  DIdRoute: typeof DIdRoute
   IclockCdataRoute: typeof IclockCdataRoute
   IclockDevicecmdRoute: typeof IclockDevicecmdRoute
   IclockGetrequestRoute: typeof IclockGetrequestRoute
@@ -791,6 +804,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfirmTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/d/$id': {
+      id: '/d/$id'
+      path: '/d/$id'
+      fullPath: '/d/$id'
+      preLoaderRoute: typeof DIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/iclock/cdata': {
       id: '/iclock/cdata'
       path: '/iclock/cdata'
@@ -940,6 +960,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
   ConfirmTokenRoute: ConfirmTokenRoute,
+  DIdRoute: DIdRoute,
   IclockCdataRoute: IclockCdataRoute,
   IclockDevicecmdRoute: IclockDevicecmdRoute,
   IclockGetrequestRoute: IclockGetrequestRoute,

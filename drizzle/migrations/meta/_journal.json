@@ -666,6 +666,13 @@
       "when": 1793457938682,
       "tag": "0094_stock_transfer_orders_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1793531948929,
+      "tag": "0095_shared_docs_upload_policy",
+      "breakpoints": true
     }
   ]
 }

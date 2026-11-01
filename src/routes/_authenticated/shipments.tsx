@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -320,7 +321,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
             </div>
             <div className="flex flex-wrap gap-1.5">
               {r.confirmation === "pending" ? <>
-                <Button size="sm" variant="outline" onClick={() => { const d = r.consignee_phone.replace(/\D/g, "").replace(/^0/, "92"); window.open(`https://wa.me/${d}?text=${encodeURIComponent(confirmMessage(business, r.doc_number, r.consignee_name, Number(r.cod_amount), link))}`, "_blank"); }}><MessageCircle className="size-4" /> Resend confirm</Button>
+                <Button size="sm" variant="outline" onClick={() => openWhatsApp(r.consignee_phone, confirmMessage(business, r.doc_number, r.consignee_name, Number(r.cod_amount), link))}><MessageCircle className="size-4" /> Resend confirm</Button>
                 <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(link); toast.success("Link copied"); }}><Copy className="size-4" /> Copy link</Button>
                 <Button size="sm" onClick={() => void act(update({ data: { id: r.id, action: "confirm" } }), "Marked confirmed")}>Mark confirmed</Button>
                 <Button size="sm" variant="outline" onClick={() => void act(update({ data: { id: r.id, action: "cancel" } }), "Marked cancelled")}>Mark cancelled</Button>
