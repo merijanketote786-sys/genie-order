@@ -42,7 +42,7 @@ export function resetOrigin(requested: string): string {
     if (RESET_HOSTS.has(host)) return u.origin;
     const ownPreview =
       (host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com")) &&
-      host.split(".")[0]!.endsWith(PROJECT_ID);
+      new RegExp(`^(?:id-preview--|preview--)?${PROJECT_ID}$`).test(host.split(".")[0] ?? "");
     return ownPreview ? u.origin : RESET_DEFAULT_ORIGIN;
   } catch {
     return RESET_DEFAULT_ORIGIN;
