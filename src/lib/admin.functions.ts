@@ -29,6 +29,26 @@ export type AdminUserRow = {
 
 type RpcClient = { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => PromiseLike<{ data: unknown }> };
 
+/** Password reset links may only point at this app's own sites; anything else falls back to the main domain. */
+const RESET_DEFAULT_ORIGIN = "https://www.hbpos.click";
+const RESET_HOSTS = new Set(["www.hbpos.click", "hbpos.click", "hbpos.lovable.app"]);
+const PROJECT_ID = "988812f0-d856-4d93-97c8-0a6c99308d58";
+export function resetOrigin(requested: string): string {
+  try {
+    const u = new URL(requested);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) return u.origin;
+    if (u.protocol !== "https:" || u.port) return RESET_DEFAULT_ORIGIN;
+    if (RESET_HOSTS.has(host)) return u.origin;
+    const ownPreview =
+      (host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com")) &&
+      new RegExp(`^(?:id-preview--|preview--)?${PROJECT_ID}$`).test(host.split(".")[0] ?? "");
+    return ownPreview ? u.origin : RESET_DEFAULT_ORIGIN;
+  } catch {
+    return RESET_DEFAULT_ORIGIN;
+  }
+}
+
 async function isAdminUser(supabase: unknown, userId: string) {
   const { data } = await (supabase as RpcClient).rpc("has_role", {
     _user_id: userId,
@@ -369,9 +389,8 @@ export const sendPasswordReset = createServerFn({ method: "POST" })
     const { data: target } = await supabaseAdmin.auth.admin.getUserById(data.userId);
     const email = target?.user?.email;
     if (!email) return { ok: false as const, message: "This user has no email address." };
-    const origin = new URL(data.redirectTo).origin;
     const { error } = await supabaseAdmin.auth.resetPasswordForEmail(email, {
-      redirectTo: `${origin}/reset-password`,
+      redirectTo: `${resetOrigin(data.redirectTo)}/reset-password`,
     });
     if (error) return { ok: false as const, message: error.message };
     return { ok: true as const, message: "Reset link sent by email" };
