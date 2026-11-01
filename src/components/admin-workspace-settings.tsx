@@ -8,7 +8,8 @@ import {
   saveWorkspaceSettings,
 } from "@/lib/settings.functions";
 import { listAppUsers, deleteAppUser } from "@/lib/admin.functions";
-import { listPosMembers, setPosMemberRole, setPosMemberPerms, POS_ROLES, POS_PERM_GROUPS, ROLE_PERMS } from "@/lib/pos-access.functions";
+import { listPosMembers, setPosMemberRole, setPosMemberPerms, setPosMemberStores, POS_ROLES, POS_PERM_GROUPS, ROLE_PERMS } from "@/lib/pos-access.functions";
+import { toggleStoreAccess } from "@/lib/store-access";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Loader2, Save, SlidersHorizontal, Trash2, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -42,6 +43,22 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
   const togglePerm = (userId: string, key: string) => {
     const cur = posPermsOf(userId);
     setPerms.mutate({ userId, perms: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key] });
+  };
+  const posStores = posMembers.data?.stores ?? [];
+  const storeAccessOf = (id: string) => {
+    const m = posMembers.data?.members.find((x) => x.id === id);
+    return { ids: m?.storeIds ?? null, def: m?.defaultStoreId ?? null };
+  };
+  const setStores = useMutation({
+    mutationFn: (v: { userId: string; storeIds: string[] | null; defaultStoreId: string | null }) => setPosMemberStores({ data: v }),
+    onSuccess: () => { toast.success("Store access saved"); void qc.invalidateQueries({ queryKey: ["pos-members"] }); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save store access"),
+  });
+  const toggleStore = (userId: string, storeId: string) => {
+    const { ids, def } = storeAccessOf(userId);
+    const r = toggleStoreAccess(posStores.map((s) => s.id), { storeIds: ids, defaultStoreId: def }, storeId);
+    if ("error" in r) return toast.error(r.error);
+    setStores.mutate({ userId, ...r });
   };
   const setRole = useMutation({
     mutationFn: (v: { userId: string; role: (typeof POS_ROLES)[number] }) => setPosMemberRole({ data: v }),
@@ -243,6 +260,49 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
                       })()}
                     </div>
                   ) : null}
+                  {posRole && posRole !== "admin" && posStores.length ? (() => {
+                    const { ids, def } = storeAccessOf(u.id);
+                    const allowed = (sid: string) => ids === null || ids.includes(sid);
+                    const onCount = posStores.filter((st) => allowed(st.id)).length;
+                    return (
+                      <div className="mt-2 rounded-lg border border-border bg-background/50 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase text-muted-foreground">Stores ({ids === null ? "all" : `${onCount} of ${posStores.length}`})</span>
+                          <label className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                            Default store
+                            <select
+                              value={def ?? ""}
+                              disabled={setStores.isPending}
+                              onChange={(e) => setStores.mutate({ userId: u.id, storeIds: ids, defaultStoreId: e.target.value || null })}
+                              className="h-8 max-w-44 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                              aria-label={`Default store for ${u.email}`}
+                            >
+                              <option value="">Not set</option>
+                              {posStores.filter((st) => st.active && allowed(st.id)).map((st) => (
+                                <option key={st.id} value={st.id}>{st.name}{st.kind === "godown" ? " (Godown)" : ""}</option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {posStores.map((st) => {
+                            const on = allowed(st.id);
+                            return (
+                              <Button key={st.id} type="button" size="sm" variant={on ? "default" : "outline"} className="h-8 px-3 text-[11px]"
+                                disabled={setStores.isPending} aria-pressed={on} onClick={() => toggleStore(u.id, st.id)}
+                                aria-label={`${st.name} access for ${u.email}`}>
+                                {on ? "✓ " : ""}{st.name}{def === st.id ? " (default)" : ""}{!st.active ? " · inactive" : ""}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1.5 text-[10px] text-muted-foreground">
+                          Tap a store to turn access on or off. The default store opens first every time the POS is opened; the user can still switch to their other stores.
+                          {ids !== null ? " New stores will need to be turned on here." : ""}
+                        </p>
+                      </div>
+                    );
+                  })() : null}
                   {posRole && posRole !== "admin" ? (
                     <details className="mt-3 rounded-lg border border-border bg-background/50 p-2">
                       <summary className="cursor-pointer text-xs font-semibold">POS features ({posPermsOf(u.id).length} on)</summary>

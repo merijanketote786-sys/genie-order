@@ -1255,27 +1255,41 @@ export type Database = {
       }
       pos_member_roles: {
         Row: {
+          default_store_id: string | null
           perms: string[] | null
           role: string
+          store_ids: string[] | null
           updated_at: string
           user_id: string
           workspace_id: string
         }
         Insert: {
+          default_store_id?: string | null
           perms?: string[] | null
           role: string
+          store_ids?: string[] | null
           updated_at?: string
           user_id: string
           workspace_id?: string
         }
         Update: {
+          default_store_id?: string | null
           perms?: string[] | null
           role?: string
+          store_ids?: string[] | null
           updated_at?: string
           user_id?: string
           workspace_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "pos_member_roles_default_store_id_fkey"
+            columns: ["default_store_id"]
+            isOneToOne: false
+            referencedRelation: "pos_stores"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pos_payments: {
         Row: {
@@ -3049,7 +3063,12 @@ export type Database = {
         Args: { _role: string; _user: string }
         Returns: undefined
       }
+      pos_set_member_stores: {
+        Args: { _default: string; _stores: string[]; _user: string }
+        Returns: undefined
+      }
       pos_set_mfg_pin: { Args: { _pin: string }; Returns: undefined }
+      pos_store_allowed: { Args: { _store: string }; Returns: boolean }
       pos_switch_firm: {
         Args: { _id: string; _pin?: string }
         Returns: undefined
@@ -3072,6 +3091,7 @@ export type Database = {
         Args: { _id: string; _p: Json }
         Returns: undefined
       }
+      pos_user_default_store: { Args: { _ws: string }; Returns: string }
       pos_user_perms: { Args: { _uid: string }; Returns: string[] }
       pos_verify_mfg_pin: { Args: { _pin: string }; Returns: boolean }
       pos_verify_pin: { Args: { _pin: string }; Returns: boolean }

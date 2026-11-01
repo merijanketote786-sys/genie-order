@@ -10,7 +10,7 @@ export const listStores = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { data, error } = await (context.supabase as Sb).rpc("pos_list_stores");
     if (error) throw new Error("Failed to load stores");
-    return data as { stores: PosStore[]; commonProducts: boolean };
+    return data as { stores: PosStore[]; commonProducts: boolean; restricted?: boolean; myDefault?: string | null };
   });
 
 export const saveStore = createServerFn({ method: "POST" })
@@ -47,11 +47,13 @@ export const getStoreStock = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ storeId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: st }, { data: prods }, { data: store }] = await Promise.all([
+    const [{ data: st }, { data: prods }, { data: store }, { data: allowed }] = await Promise.all([
       sb.from("pos_store_stock").select("product_id, qty").eq("store_id", data.storeId).limit(10000),
       sb.from("products").select("id, name, store_id").eq("scope", "pos").eq("is_active", true).limit(10000),
       sb.from("pos_stores").select("is_default").eq("id", data.storeId).maybeSingle(),
+      sb.rpc("pos_store_allowed", { _store: data.storeId }),
     ]);
+    if (allowed === false) throw new Error("You do not have access to this store");
     const qty = new Map<string, number>(((st ?? []) as any[]).map((r) => [r.product_id, Number(r.qty)]));
     const byId: Record<string, number> = {};
     const byName: Record<string, number> = {};
@@ -71,12 +73,13 @@ export const getAllStoresStock = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: stores, error: storesError }, { data: prods, error: productsError }] = await Promise.all([
-      sb.from("pos_stores").select("id").eq("is_active", true).limit(1000),
+    // Only the stores this user may use (admins: all), so "All stores" never shows a blocked store.
+    const [{ data: list, error: storesError }, { data: prods, error: productsError }] = await Promise.all([
+      sb.rpc("pos_list_stores"),
       sb.from("products").select("id, name").eq("scope", "pos").eq("is_active", true).limit(10000),
     ]);
     if (storesError || productsError) throw new Error("Failed to load all-store stock");
-    const storeIds = ((stores ?? []) as Array<{ id: string }>).map((store) => store.id);
+    const storeIds = (((list as { stores?: PosStore[] } | null)?.stores ?? []) as PosStore[]).filter((s) => s.isActive).map((store) => store.id);
     const { data: rows, error: stockError } = storeIds.length
       ? await sb.from("pos_store_stock").select("product_id, qty").in("store_id", storeIds).limit(50000)
       : { data: [], error: null };
