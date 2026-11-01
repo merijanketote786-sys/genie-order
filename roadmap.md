@@ -28,3 +28,4 @@
 ## Support & access
 - [x] WhatsApp support button (+923034323640) in POS side menu, login page and login Plans popup.
 - [x] Audit: no super-admin-only access (Super Admin panel, plans, subscriptions, all-firm data) visible to newly registered admins or staff.
+- [x] Remove the Vyapar sync system (page, uploads, auto-sync, API link, settings) while keeping all data.
