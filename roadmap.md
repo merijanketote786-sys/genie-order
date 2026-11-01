@@ -24,3 +24,7 @@
 - [x] Barcode scan buttons: Inventory search, New item, item edit, Items list, Purchases/purchase return entry.
 - [x] Stock transfer button in POS side menu and dashboard Quick actions.
 - [x] Barcode scan button in Stock transfer.
+
+## Support & access
+- [x] WhatsApp support button (+923034323640) in POS side menu, login page and login Plans popup.
+- [ ] Audit: no super-admin-only access (Super Admin panel, plans, subscriptions, all-firm data) visible to newly registered admins or staff.
