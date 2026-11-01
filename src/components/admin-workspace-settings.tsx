@@ -9,6 +9,7 @@ import {
 } from "@/lib/settings.functions";
 import { listAppUsers, deleteAppUser } from "@/lib/admin.functions";
 import { listPosMembers, setPosMemberRole, setPosMemberPerms, setPosMemberStores, POS_ROLES, POS_PERM_GROUPS, ROLE_PERMS } from "@/lib/pos-access.functions";
+import { toggleStoreAccess } from "@/lib/store-access";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Loader2, Save, SlidersHorizontal, Trash2, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -55,11 +56,9 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
   });
   const toggleStore = (userId: string, storeId: string) => {
     const { ids, def } = storeAccessOf(userId);
-    const cur = ids ?? posStores.map((s) => s.id);
-    const next = cur.includes(storeId) ? cur.filter((x) => x !== storeId) : [...cur, storeId];
-    if (!next.length) return toast.error("Keep at least one store on for this user.");
-    const allOn = posStores.every((s) => next.includes(s.id));
-    setStores.mutate({ userId, storeIds: allOn ? null : next, defaultStoreId: def && next.includes(def) ? def : null });
+    const r = toggleStoreAccess(posStores.map((s) => s.id), { storeIds: ids, defaultStoreId: def }, storeId);
+    if ("error" in r) return toast.error(r.error);
+    setStores.mutate({ userId, ...r });
   };
   const setRole = useMutation({
     mutationFn: (v: { userId: string; role: (typeof POS_ROLES)[number] }) => setPosMemberRole({ data: v }),
