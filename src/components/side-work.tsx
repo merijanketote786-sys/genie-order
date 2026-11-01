@@ -41,7 +41,7 @@ export const SideWorkCtx = createContext<SideWork | null>(null);
 export const useSideWork = () => useContext(SideWorkCtx);
 
 /** Full-screen popup that warns before closing when the embedded page has unsaved entries. */
-export function GuardedPopup({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function GuardedPopup({ open, title, onClose, children, closeLabel }: { open: boolean; title: string; onClose: () => void; children: ReactNode; closeLabel?: string }) {
   const [guard, setGuard] = useState<UnsavedGuardState>(null);
   const [warn, setWarn] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,7 +67,7 @@ export function GuardedPopup({ open, title, onClose, children }: { open: boolean
 
   return (
     <EmbeddedUnsavedCtx.Provider value={ctxValue}>
-      <FullScreenPopup open={open} title={title} onClose={requestClose}>{children}</FullScreenPopup>
+      <FullScreenPopup open={open} title={title} closeLabel={closeLabel} onClose={requestClose}>{children}</FullScreenPopup>
       <UnsavedCloseDialog open={warn} saving={saving} onCancel={() => setWarn(false)} onLeave={leave} onSave={save} />
     </EmbeddedUnsavedCtx.Provider>
   );
