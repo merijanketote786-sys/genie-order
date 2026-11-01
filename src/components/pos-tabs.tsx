@@ -194,7 +194,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
           </Button>
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="secondary" className="mb-1 ml-auto shrink-0 gap-1.5" title="Open purchase, invoices, stock transfer and more — your bills stay open (Alt+W)">
+              <Button type="button" size="sm" variant="secondary" aria-label="Other work" className="mb-1 ml-auto shrink-0 gap-1.5" title="Open purchase, invoices, stock transfer and more — your bills stay open (Alt+W)">
                 <BriefcaseBusiness className="size-4" /><span className="hidden sm:inline">Other work</span><span className="sm:hidden">Work</span><ChevronDown className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
