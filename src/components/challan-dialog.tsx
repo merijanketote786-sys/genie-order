@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { openWhatsApp } from "@/lib/whatsapp-open";
 import { Download, Pencil, Printer, Share2, Check } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -29,9 +30,8 @@ export function ChallanDialog({ doc, onClose, onPrint, onPdf }: { doc: PrintDoc;
   ].filter((l) => l !== "").join("\n");
   const share = async () => {
     const t = text();
-    if (navigator.share) { try { await navigator.share({ title: `D-O ${d.number}`, text: t }); return; } catch { /* cancelled */ } }
-    const ph = (d.party?.phone ?? "").replace(/\D/g, "").replace(/^0/, "92");
-    window.open(`https://wa.me/${ph}?text=${encodeURIComponent(t)}`, "_blank");
+    if (navigator.share) { try { await navigator.share({ title: `D-O ${d.number}`, text: t }); } catch { /* cancelled */ } return; }
+    openWhatsApp(d.party?.phone, t);
   };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
