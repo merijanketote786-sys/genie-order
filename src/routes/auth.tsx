@@ -14,6 +14,8 @@ import { useQuery } from "@tanstack/react-query";
 import { plansQuery, formatPlanPrice } from "@/components/plans-manager";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Check, Crown } from "lucide-react";
+import { SupportWhatsAppButton } from "@/components/support-whatsapp";
+import { SUPPORT_TEXT } from "@/lib/support";
 
 function PlansHeader() {
   const plans = useQuery(plansQuery);
@@ -34,6 +36,7 @@ function PlansHeader() {
         {list.length ? (
           <Button size="sm" variant="outline" onClick={() => setOpen(true)} className="gap-1.5"><Crown className="size-4" /> Plans</Button>
         ) : null}
+        <SupportWhatsAppButton iconOnly label="WhatsApp support" className="size-9 shrink-0" />
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-4xl">
@@ -52,8 +55,13 @@ function PlansHeader() {
                     <li key={f} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" />{f}</li>
                   ))}
                 </ul>
+                <SupportWhatsAppButton size="sm" label="Ask on WhatsApp" text={SUPPORT_TEXT.plan(p.name)} className="mt-4 w-full" />
               </div>
             ))}
+          </div>
+          <div className="flex flex-col items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-3 sm:flex-row">
+            <p className="text-sm text-muted-foreground">Questions about plans or need help? Message us on WhatsApp.</p>
+            <SupportWhatsAppButton size="sm" variant="default" label="Chat on WhatsApp" text={SUPPORT_TEXT.plans} className="w-full shrink-0 sm:w-auto" />
           </div>
         </DialogContent>
       </Dialog>
@@ -448,6 +456,10 @@ function AuthPage() {
               </Button>
             </div>
           ) : null}
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-border p-3">
+            <p className="text-xs text-muted-foreground">Need help or have a problem?</p>
+            <SupportWhatsAppButton size="sm" label="WhatsApp support" className="shrink-0" />
+          </div>
         </div>
         <p className={`text-center text-xs text-muted-foreground ${mv === "b" ? "bg-card pb-4 pt-2 lg:bg-transparent lg:mt-6" : "mt-6"}`}>© HB POS</p>
       </div>
