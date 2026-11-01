@@ -65,18 +65,29 @@ export const listPosMembers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: profs }, { data: roles }, { data: admins }] = await Promise.all([
+    const [{ data: profs }, { data: roles }, { data: admins }, { data: stores }] = await Promise.all([
       sb.from("profiles").select("id, full_name, is_active"),
-      sb.from("pos_member_roles").select("user_id, role, perms"),
+      sb.from("pos_member_roles").select("user_id, role, perms, store_ids, default_store_id"),
       sb.from("user_roles").select("user_id, role").eq("role", "admin"),
+      sb.from("pos_stores").select("id, name, kind, is_active, is_default").order("is_default", { ascending: false }).order("name").limit(500),
     ]);
     const rm = new Map<string, any>(((roles ?? []) as any[]).map((r) => [r.user_id, r]));
     const am = new Set(((admins ?? []) as any[]).map((r) => r.user_id));
-    return { members: ((profs ?? []) as any[]).map((p) => {
-      const r = rm.get(p.id);
-      const role = am.has(p.id) ? "admin" : (r?.role ?? "manager");
-      return { id: p.id as string, name: (p.full_name || "User") as string, active: !!p.is_active, role, perms: (am.has(p.id) ? null : (r?.perms ?? null)) as string[] | null };
-    }) };
+    return {
+      stores: ((stores ?? []) as any[]).map((s) => ({ id: s.id as string, name: s.name as string, kind: s.kind as string, active: !!s.is_active, main: !!s.is_default })),
+      members: ((profs ?? []) as any[]).map((p) => {
+        const r = rm.get(p.id);
+        const admin = am.has(p.id);
+        const role = admin ? "admin" : (r?.role ?? "manager");
+        return {
+          id: p.id as string, name: (p.full_name || "User") as string, active: !!p.is_active, role,
+          perms: (admin ? null : (r?.perms ?? null)) as string[] | null,
+          /** null = every store (also new ones). */
+          storeIds: (admin ? null : (r?.store_ids ?? null)) as string[] | null,
+          defaultStoreId: (admin ? null : (r?.default_store_id ?? null)) as string | null,
+        };
+      }),
+    };
   });
 
 export const setPosMemberPerms = createServerFn({ method: "POST" })
@@ -85,6 +96,27 @@ export const setPosMemberPerms = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_set_member_perms", { _user: data.userId, _perms: data.perms });
     if (error) throw new Error("Could not save POS access");
+    return { ok: true };
+  });
+
+/** Which stores a user may work in (null = all) and the store their POS opens in. */
+export const setPosMemberStores = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    userId: z.string().uuid(),
+    storeIds: z.array(z.string().uuid()).min(1).max(500).nullable(),
+    defaultStoreId: z.string().uuid().nullable(),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await (context.supabase as Sb).rpc("pos_set_member_stores", { _user: data.userId, _stores: data.storeIds, _default: data.defaultStoreId });
+    if (error) {
+      const m = error.message || "";
+      if (m.includes("Kam az kam")) throw new Error("Keep at least one store on for this user.");
+      if (m.includes("Default store ki access")) throw new Error("Turn on access to the default store first.");
+      if (m.includes("Admin")) throw new Error("Admins always have every store.");
+      if (m.includes("Ijazat")) throw new Error("You do not have permission to manage users.");
+      throw new Error("Could not save store access");
+    }
     return { ok: true };
   });
 
