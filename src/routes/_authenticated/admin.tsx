@@ -165,12 +165,6 @@ function StatsSection() {
         <StatCard label="Customers" value={s.customers} />
         <StatCard label="Products" value={s.products} />
         <StatCard label="Admins" value={s.admins} />
-        <div className="glass-panel rounded-2xl px-3 py-3 sm:px-4">
-          <p className="text-[10px] font-bold uppercase text-muted-foreground">Last sync</p>
-          <p className="mt-1 text-sm font-semibold text-foreground">
-            {s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString() : "Not yet"}
-          </p>
-        </div>
       </div>
     </section>
   );
