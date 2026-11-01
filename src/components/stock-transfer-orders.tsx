@@ -10,6 +10,7 @@ import { listInventory } from "@/lib/inventory.functions";
 import { useActiveStore } from "@/components/store-switcher";
 import { usePrintCenter, type PreviewAction } from "@/components/print-center";
 import type { PrintDoc } from "@/lib/print/render";
+import { transferDoc } from "@/lib/transfer-doc";
 import {
   closeTransferOrder, createTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
   type OpenedTransfer, type TransferLine, type TransferStatus,
@@ -38,28 +39,6 @@ const whatsapp = (t: string) => window.open(`https://wa.me/?text=${encodeURIComp
 
 const refresh = (qc: ReturnType<typeof useQueryClient>) =>
   ["transfer-orders", "store-stock", "inventory", "stock-ledger"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-
-const STATUS_LABEL: Record<TransferStatus, string> = { open: "Waiting", completed: "Transferred", cancelled: "Cancelled", rejected: "Rejected" };
-
-/** Printable transfer order — same preview / print / PDF / WhatsApp / email as invoices. No rates or amounts. */
-export function transferDoc(o: {
-  id?: string; refNo: string; status: TransferStatus; createdAt: string | Date; from: string; to: string;
-  note?: string | null; closeNote?: string | null; items: Array<{ name: string; unit: string; qty: number; sent_qty?: number }>;
-}): PrintDoc {
-  const sent = o.status === "completed";
-  return {
-    kind: "purchase", id: o.id, title: "Stock Transfer Order", number: o.refNo, date: o.createdAt,
-    party: { label: "Deliver to", name: o.to },
-    meta: [["From", o.from], ["To", o.to], ["Status", STATUS_LABEL[o.status]], ...(o.closeNote ? [["Remarks", o.closeNote] as [string, string]] : [])],
-    table: {
-      head: ["Item", "Unit", "Qty ordered", ...(sent ? ["Qty sent"] : [])],
-      rows: o.items.map((i) => [i.name, i.unit, fmtQty(i.qty), ...(sent ? [fmtQty(i.sent_qty ?? 0)] : [])]),
-      align: ["l", "l", "r", "r"],
-    },
-    customFields: [],
-    notes: [o.note ? `Note: ${o.note}` : "", o.status === "open" ? `Sending store: enter reference ${o.refNo} in Stock transfer → Send to transfer this stock.` : ""].filter(Boolean).join("\n") || undefined,
-  };
-}
 
 /** Print preview layered above the stock-transfer dialog (a nested dialog keeps focus and clicks working). */
 function useTransferPreview() {
