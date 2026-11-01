@@ -29,6 +29,26 @@ export type AdminUserRow = {
 
 type RpcClient = { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => PromiseLike<{ data: unknown }> };
 
+/** Password reset links may only point at this app's own sites; anything else falls back to the main domain. */
+const RESET_DEFAULT_ORIGIN = "https://www.hbpos.click";
+const RESET_HOSTS = new Set(["www.hbpos.click", "hbpos.click", "hbpos.lovable.app"]);
+const PROJECT_ID = "988812f0-d856-4d93-97c8-0a6c99308d58";
+export function resetOrigin(requested: string): string {
+  try {
+    const u = new URL(requested);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) return u.origin;
+    if (u.protocol !== "https:" || u.port) return RESET_DEFAULT_ORIGIN;
+    if (RESET_HOSTS.has(host)) return u.origin;
+    const ownPreview =
+      (host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com")) &&
+      host.split(".")[0]!.endsWith(PROJECT_ID);
+    return ownPreview ? u.origin : RESET_DEFAULT_ORIGIN;
+  } catch {
+    return RESET_DEFAULT_ORIGIN;
+  }
+}
+
 async function isAdminUser(supabase: unknown, userId: string) {
   const { data } = await (supabase as RpcClient).rpc("has_role", {
     _user_id: userId,
