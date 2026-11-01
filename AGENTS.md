@@ -24,7 +24,7 @@
 - Keep historical sales and purchase party IDs in their existing records, and present same-phone contacts together in POS; this preserves transaction links and balances without destructive data migration.
 - POS party selectors request only POS-scoped customers so unrelated contacts cannot be selected.
 - POS units/categories use pos_units / pos_categories under RLS (edit_stock/admin); sub-unit factor = sub units per main unit.
-- Other POS screens open as EmbeddedShell popups (side-work), not iframes; keeps auth and open bills mounted.
+- Other POS screens open as EmbeddedShell popups (side-work), not iframes; keeps auth and bills mounted.
 - Handle rotation with shared AppShell/dialog safe-area and short-landscape CSS rather than orientation listeners or remounts, so in-progress entries survive viewport changes.
 
 - Fixed assets use a POS-only register with workspace-scoped RLS, edit_stock writes, subscription guards and UUID upserts; register changes do not post inventory, payments or accounting journals.
