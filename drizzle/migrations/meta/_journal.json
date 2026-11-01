@@ -680,6 +680,13 @@
       "when": 1793544068470,
       "tag": "0096_pos_member_store_access",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1793573270552,
+      "tag": "0097_platform_support_whatsapp",
+      "breakpoints": true
     }
   ]
 }
