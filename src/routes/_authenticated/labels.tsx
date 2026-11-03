@@ -19,6 +19,15 @@ import {
   PRINTER_PRESETS,
   itemCodeField,
   defaultConfig,
+  addLayout,
+  removeLayout,
+  switchLayout,
+  presetLayout,
+  standardDesign,
+  syncActiveLayout,
+  LAYOUT_PRESETS,
+  MAX_LAYOUTS,
+  type LayoutPresetKey,
   renderTemplate,
   type LabelConfig,
   type LabelField,
@@ -30,6 +39,8 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  Layers,
+  ListChecks,
   Loader2,
   Plus,
   Printer,
@@ -44,6 +55,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { toast } from "sonner";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { listProductsLite } from "@/lib/business.functions";
 import { productCode } from "@/lib/product-codes";
 import { mmToDots, packMonochrome, zplLabel } from "@/lib/zpl";
@@ -142,7 +154,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   }, [labelSettings.data]);
 
   const save = useMutation({
-    mutationFn: () => persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config } }),
+    mutationFn: () => persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config: syncActiveLayout(config) } }),
     onSuccess: (res) => {
       if (res.ok) toast.success(res.message);
       else toast.error(res.message);
@@ -312,6 +324,60 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   const removeField = (id: string) =>
     setConfig((c) => ({ ...c, fields: c.fields.filter((f) => f.id !== id) }));
 
+  /* ---------------------------- label profiles ---------------------------- */
+
+  const persist = (next: LabelConfig, failMsg = "Could not save the label profile") =>
+    persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config: next } }).then(
+      (res) => { if (!res.ok) toast.error(res.message); },
+      () => toast.error(failMsg),
+    );
+  const activeLayout = config.layouts.find((l) => l.id === config.activeLayoutId) ?? config.layouts[0];
+  const pickLayout = (id: string) => {
+    if (id === config.activeLayoutId) return;
+    const next = switchLayout(config, id);
+    setConfig(next);
+    setSelection(null);
+    void persist(next);
+  };
+  const newLayout = (kind: LayoutPresetKey | "copy") => {
+    if (config.layouts.length >= MAX_LAYOUTS) { toast.error(`You can keep up to ${MAX_LAYOUTS} label profiles`); return; }
+    const id = crypto.randomUUID();
+    const layout = kind === "copy"
+      ? { id, name: `${activeLayout?.name ?? "Label"} copy`, fields: config.fields, barcode: config.barcode, printerId: printer.id }
+      : presetLayout(kind, printer, id);
+    const next = addLayout(config, layout);
+    setConfig(next);
+    setSelection(null);
+    setShowDesign(true);
+    void persist(next);
+    toast.success(`Label profile "${layout.name}" added — rename or adjust it below`);
+  };
+  const renameLayout = (name: string) =>
+    setConfig((c) => ({ ...c, layouts: c.layouts.map((l) => (l.id === c.activeLayoutId ? { ...l, name } : l)) }));
+  const deleteLayout = () => {
+    if (config.layouts.length <= 1) { toast.error("At least one label profile is required"); return; }
+    if (!window.confirm(`Delete label profile "${activeLayout?.name ?? ""}"?`)) return;
+    const next = removeLayout(config, config.activeLayoutId);
+    setConfig(next);
+    setSelection(null);
+    void persist(next);
+  };
+
+  /* ------------------------------ bulk add ------------------------------- */
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const addBulk = (picked: ItemOption[], copies: number) => {
+    const fresh = picked.map((o) => ({
+      id: crypto.randomUUID(), name: o.name, code: o.code, price: o.price, pack: "", qty: Math.max(1, copies),
+    }));
+    setRows((prev) => {
+      const filled = prev.filter((r) => r.name.trim() || r.code.trim() || r.price.trim() || r.pack.trim());
+      return [...filled, ...fresh];
+    });
+    const noCode = picked.filter((o) => !o.code.trim()).length;
+    toast.success(`${picked.length} item${picked.length === 1 ? "" : "s"} added to the print list`);
+    if (noCode && config.barcode.enabled) toast.warning(`${noCode} item${noCode === 1 ? " has" : "s have"} no item code/barcode, so no barcode will print for ${noCode === 1 ? "it" : "them"}.`);
+  };
+
   // "Item code on label" — adds / shows / hides the item code line and saves it for this user.
   const itemCodeOn = config.fields.some((f) => f.id === ITEM_CODE_FIELD_ID && f.enabled);
   const setItemCodeOn = (on: boolean) => {
@@ -365,7 +431,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
         <section className="rounded-2xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-[200px] flex-1 text-xs font-semibold text-muted-foreground">
-              Printer profile
+              Printer / sticker size
               <select
                 value={printer.id}
                 onChange={(e) => setConfig((c) => ({ ...c, activePrinterId: e.target.value }))}
@@ -432,14 +498,79 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           ) : null}
         </section>
 
+        <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="label-profiles-title">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="label-profiles-title" className="inline-flex items-center gap-2 font-display text-sm font-bold text-foreground">
+              <Layers className="size-4 text-primary" /> Label profiles
+            </h3>
+            <select
+              value=""
+              aria-label="New label profile"
+              onChange={(e) => e.target.value && newLayout(e.target.value as LayoutPresetKey | "copy")}
+              className={`${smallInput} w-auto min-w-[190px]`}
+            >
+              <option value="">+ New label profile…</option>
+              <option value="copy">Copy of current profile</option>
+              {LAYOUT_PRESETS.map((p) => (
+                <option key={p.key} value={p.key}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div role="radiogroup" aria-label="Label profile" className="mt-3 flex flex-wrap gap-2">
+            {config.layouts.map((l) => {
+              const on = l.id === config.activeLayoutId;
+              const what = [
+                l.fields.filter((f) => f.enabled).map((f) => f.label).join(", "),
+                l.barcode.enabled ? "barcode" : "",
+              ].filter(Boolean).join(" + ") || "empty";
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => pickLayout(l.id)}
+                  className={`min-w-0 max-w-full rounded-xl border px-3 py-2 text-left transition ${
+                    on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground hover:bg-muted"
+                  }`}
+                >
+                  <span className="block truncate text-xs font-bold">{l.name}</span>
+                  <span className={`block truncate text-[10px] ${on ? "opacity-80" : "text-muted-foreground"}`}>{what}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            One click switches the whole label — the print list below prints with the selected profile. Use Edit design to change it; each profile keeps its own design and sticker size.
+          </p>
+        </section>
+
         {showDesign ? (
           <section className="space-y-4 rounded-2xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-foreground">Label design</h3>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="font-display text-sm font-bold text-foreground">Label design</h3>
+                <input
+                  className={`${smallInput} w-48`}
+                  value={activeLayout?.name ?? ""}
+                  maxLength={60}
+                  aria-label="Label profile name"
+                  placeholder="Label profile name"
+                  onChange={(e) => renameLayout(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={deleteLayout}
+                  disabled={config.layouts.length <= 1}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  <Trash2 className="size-4" /> Delete label profile
+                </button>
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setConfig(defaultConfig())}
+                  onClick={() => setConfig((c) => ({ ...c, ...standardDesign() }))}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:bg-muted"
                 >
                   <RotateCcw className="size-4" /> Reset
@@ -857,7 +988,18 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
         {/* manual label */}
         <div>
           <section className="rounded-2xl border border-border bg-card p-4">
-            <h3 className="font-display text-sm font-bold text-foreground">Manual label</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-foreground">Manual label</h3>
+              {pos ? (
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:opacity-90"
+                >
+                  <ListChecks className="size-4" /> Bulk add items
+                </button>
+              ) : null}
+            </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {pos ? (
                 <NameCombo
@@ -917,6 +1059,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-foreground">
               Print list · {printLabels.length} label{printLabels.length === 1 ? "" : "s"}
+              <span className="ml-2 text-xs font-semibold text-muted-foreground">({activeLayout?.name ?? "Label"})</span>
             </h3>
             <div className="flex gap-2">
               {rows.length ? (
@@ -1048,6 +1191,9 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           ))}
         </PrintSheet>
       </div>
+      {pos ? (
+        <BulkAddDialog open={bulkOpen} onOpenChange={setBulkOpen} options={itemOptions} loading={posItems.isLoading} onAdd={addBulk} />
+      ) : null}
 
     </AppShell>
   );
@@ -1341,5 +1487,106 @@ function NameCombo({ value, options, onChange, onPick, className, wrapClass }: {
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/** Pick many POS items at once (search, select all, copies each) and add them to the print list. */
+function BulkAddDialog({ open, onOpenChange, options, loading, onAdd }: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  options: ItemOption[];
+  loading: boolean;
+  onAdd: (picked: ItemOption[], copies: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [copies, setCopies] = useState("1");
+  const [onlyCoded, setOnlyCoded] = useState(false);
+  useEffect(() => { if (open) { setQ(""); setPicked(new Set()); setCopies("1"); } }, [open]);
+  const indexed = useMemo(() => options.map((o, i) => ({ o, i })), [options]);
+  const query = q.trim().toLowerCase();
+  const shown = useMemo(
+    () => indexed.filter(({ o }) =>
+      (!onlyCoded || o.code.trim()) &&
+      (!query || [o.name, o.code, o.itemCode, o.barcode].some((v) => v.toLowerCase().includes(query)))),
+    [indexed, query, onlyCoded],
+  );
+  const visible = shown.slice(0, 500);
+  const allShownOn = shown.length > 0 && shown.every(({ i }) => picked.has(i));
+  const toggle = (i: number) => setPicked((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
+  const toggleAll = () => setPicked((s) => {
+    const n = new Set(s);
+    if (allShownOn) shown.forEach(({ i }) => n.delete(i)); else shown.forEach(({ i }) => n.add(i));
+    return n;
+  });
+  const submit = () => {
+    if (!picked.size) { toast.error("Select at least one item"); return; }
+    onAdd([...picked].sort((a, b) => a - b).map((i) => options[i]!), Math.max(1, Number(copies.replace(/[^\d]/g, "")) || 1));
+    onOpenChange(false);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-1rem)] max-w-2xl flex-col gap-3">
+        <DialogHeader>
+          <DialogTitle>Bulk add items</DialogTitle>
+          <DialogDescription>Select items to print labels for — they print with the selected label profile.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <input
+            autoFocus
+            className={inputCls}
+            placeholder="Search name, item code or barcode"
+            aria-label="Search items"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (e.ctrlKey || e.metaKey) submit(); else toggleAll(); } }}
+          />
+          <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+            Labels per item
+            <input className={`${inputCls} w-20`} inputMode="numeric" value={copies} aria-label="Labels per item" onChange={(e) => setCopies(e.target.value)} />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-muted-foreground">
+          <label className="inline-flex items-center gap-1.5">
+            <input type="checkbox" checked={allShownOn} onChange={toggleAll} aria-label="Select all shown items" />
+            Select all shown ({shown.length})
+          </label>
+          <label className="inline-flex items-center gap-1.5">
+            <input type="checkbox" checked={onlyCoded} onChange={(e) => setOnlyCoded(e.target.checked)} />
+            Only items with a barcode
+          </label>
+          <span className="ml-auto">{picked.size} selected</span>
+        </div>
+        <ul className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-border p-1" aria-label="Items">
+          {loading ? (
+            <li className="p-4 text-center text-sm text-muted-foreground">Loading items…</li>
+          ) : visible.length === 0 ? (
+            <li className="p-4 text-center text-sm text-muted-foreground">No items found</li>
+          ) : visible.map(({ o, i }) => (
+            <li key={i}>
+              <label className={`flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm ${picked.has(i) ? "bg-accent text-accent-foreground" : "hover:bg-muted"}`}>
+                <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{o.name}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">Item code / Barcode: {o.code || "—"}</span>
+                </span>
+                {o.price ? <span className="shrink-0 text-xs text-muted-foreground">{o.price}</span> : null}
+              </label>
+            </li>
+          ))}
+          {shown.length > visible.length ? (
+            <li className="p-2 text-center text-[11px] text-muted-foreground">Showing first {visible.length} — search to narrow, or use Select all shown to pick all {shown.length}.</li>
+          ) : null}
+        </ul>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => onOpenChange(false)} className="inline-flex h-10 items-center rounded-lg border border-border px-4 text-xs font-semibold text-foreground hover:bg-muted">
+            Cancel
+          </button>
+          <button type="button" onClick={submit} disabled={!picked.size} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">
+            <Plus className="size-4" /> Add {picked.size || ""} to print list
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
