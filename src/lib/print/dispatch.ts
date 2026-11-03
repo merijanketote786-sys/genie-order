@@ -139,7 +139,7 @@ function measureBreaks(d: Document) {
   const top0 = d.body.getBoundingClientRect().top;
   const y = (el: Element, edge: "top" | "bottom") => el.getBoundingClientRect()[edge] - top0;
   const breaks: number[] = [];
-  d.querySelectorAll(".sheet > *, .row2, tr, .end, .foot, .totals, .kv, .sheet > div > *").forEach((el) => {
+  d.querySelectorAll(".sheet > *, tr, .end, .foot").forEach((el) => {
     breaks.push(y(el, "top"), y(el, "bottom"));
   });
   const forced = Array.from(d.querySelectorAll(".copy")).slice(1).map((el) => y(el, "top"));

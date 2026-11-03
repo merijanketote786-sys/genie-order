@@ -9,6 +9,8 @@ const notFound = () =>
     { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
   );
 
+// The PDF is served from this app's own address (not a redirect to the storage host), so the customer
+// sees the HB POS link in the browser bar and the file opens inline as a proper PDF.
 export const Route = createFileRoute("/d/$id")({
   server: {
     handlers: {
@@ -16,9 +18,18 @@ export const Route = createFileRoute("/d/$id")({
         const id = String(params.id ?? "");
         if (!SHARE_ID_RE.test(id)) return notFound();
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data, error } = await supabaseAdmin.storage.from("shared-docs").createSignedUrl(`${id}.pdf`, 600);
-        if (error || !data?.signedUrl) return notFound();
-        return new Response(null, { status: 302, headers: { Location: data.signedUrl, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+        const { data, error } = await supabaseAdmin.storage.from("shared-docs").download(`${id}.pdf`);
+        if (error || !data) return notFound();
+        return new Response(data.stream(), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `inline; filename="document-${id.slice(0, 6)}.pdf"`,
+            "Cache-Control": "private, max-age=300",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
       },
     },
   },
