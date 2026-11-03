@@ -196,7 +196,8 @@ function pageHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, tpl: Tem
   .logo{height:${logoMm}mm;max-width:${logoMm * 2.5}mm;object-fit:contain}
   .biz{flex:1;min-width:0}.bizname{font-size:${headPt}pt;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
   .docbox{text-align:right;min-width:${a5 ? 30 : 45}mm}.hd-c .docbox{text-align:center}
-  .doc-title{font-size:${Math.round(headPt * 0.75)}pt;font-weight:800;text-transform:uppercase;letter-spacing:.5px}
+  .doc-title{font-size:${Math.round(headPt * 0.75)}pt;font-weight:800;text-transform:uppercase;letter-spacing:.5px;line-height:1.2;white-space:nowrap}
+  .docbox>div{line-height:1.25}.docbox .fs-number{white-space:nowrap;margin-top:.6mm}
   .muted{color:#555;font-size:${Math.max(6.5, font - 1)}pt;overflow-wrap:anywhere}
   .row2{display:flex;gap:${a5 ? 2 : 4}mm;margin-bottom:${a5 ? 2 : 3.5}mm}.row2>.box{flex:1}
   .box{border:0.6px solid #bbb;border-radius:1.5mm;padding:${a5 ? 1.5 : 2.5}mm}.lbl{font-size:${Math.max(6, font - 1.5)}pt;color:#666;text-transform:uppercase}.pname{font-weight:700}
