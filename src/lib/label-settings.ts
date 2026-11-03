@@ -121,11 +121,11 @@ export function defaultPrinter(): PrinterProfile {
 }
 
 export function defaultConfig(): LabelConfig {
-  const base = baseDesign();
+  const base = standardDesign();
   return withSeedLayouts({ printers: [defaultPrinter()], activePrinterId: "default", ...base }, defaultPrinter());
 }
 
-function baseDesign(): { fields: LabelField[]; barcode: BarcodeBlock } {
+export function standardDesign(): { fields: LabelField[]; barcode: BarcodeBlock } {
   return {
     fields: [
       {
@@ -199,7 +199,7 @@ function textField(id: string, label: string, template: string, yMm: number, fon
   };
 }
 
-const offBarcode = (b?: BarcodeBlock): BarcodeBlock => ({ ...(b ?? baseDesign().barcode), enabled: false });
+const offBarcode = (b?: BarcodeBlock): BarcodeBlock => ({ ...(b ?? standardDesign().barcode), enabled: false });
 
 /** Ready-made label profiles sized for the given sticker. */
 export const LAYOUT_PRESETS = [
@@ -230,7 +230,7 @@ export const LAYOUT_PRESETS = [
     key: "full",
     name: "Full label",
     build: (_p: Pick<PrinterProfile, "widthMm" | "heightMm">) => {
-      const d = baseDesign();
+      const d = standardDesign();
       return { fields: d.fields, barcode: { ...d.barcode, enabled: true, yMm: 17, heightMm: 6 } };
     },
   },
