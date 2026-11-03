@@ -36,7 +36,7 @@ import {
   type TextAlign,
 } from "@/lib/label-settings";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Layers,
@@ -143,6 +143,10 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   const business = settings.data?.workspace.businessName?.trim() || "";
   const currency = settings.data?.workspace.currency?.trim() || "Rs";
 
+  const queryClient = useQueryClient();
+  const labelKey = ["my-label-settings", pos ? "pos" : "workspace"] as const;
+  // The query cache is kept on the device, so update it too — otherwise a reload shows the old profile.
+  const remember = (next: LabelConfig) => queryClient.setQueryData(labelKey, { config: syncActiveLayout(next) });
   const labelSettings = useQuery({
     queryKey: ["my-label-settings", pos ? "pos" : "workspace"],
     queryFn: () => loadLabelSettings({ data: { scope: pos ? "pos" : "workspace" } }),
@@ -156,7 +160,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
   const save = useMutation({
     mutationFn: () => persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config: syncActiveLayout(config) } }),
     onSuccess: (res) => {
-      if (res.ok) toast.success(res.message);
+      if (res.ok) { remember(config); toast.success(res.message); }
       else toast.error(res.message);
     },
     onError: () => toast.error("Save failed, please try again"),
@@ -328,7 +332,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
 
   const persist = (next: LabelConfig, failMsg = "Could not save the label profile") =>
     persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config: next } }).then(
-      (res) => { if (!res.ok) toast.error(res.message); },
+      (res) => { if (!res.ok) toast.error(res.message); else remember(next); },
       () => toast.error(failMsg),
     );
   const activeLayout = config.layouts.find((l) => l.id === config.activeLayoutId) ?? config.layouts[0];
@@ -392,7 +396,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
     };
     setConfig(next);
     persistLabelSettings({ data: { scope: pos ? "pos" : "workspace", config: next } }).then(
-      (res) => { if (!res.ok) toast.error(res.message); },
+      (res) => { if (!res.ok) toast.error(res.message); else remember(next); },
       () => toast.error("Could not save the item code setting"),
     );
   };
