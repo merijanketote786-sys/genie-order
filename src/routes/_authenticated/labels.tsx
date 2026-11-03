@@ -547,6 +547,32 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           <p className="mt-2 text-[11px] text-muted-foreground">
             One click switches the whole label — the print list below prints with the selected profile. Use Edit design to change it; each profile keeps its own design and sticker size.
           </p>
+          {config.barcode.enabled && config.barcode.showText ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
+              <span>Barcode text size</span>
+              <button
+                type="button"
+                aria-label="Smaller barcode text"
+                className="h-8 w-8 rounded-md border border-border bg-background font-bold text-foreground hover:bg-muted"
+                onClick={() =>
+                  setConfig((c) => ({ ...c, barcode: { ...c.barcode, textPt: Math.max(3, Math.round((c.barcode.textPt - 0.5) * 2) / 2) } }))
+                }
+              >
+                A−
+              </button>
+              <span className="min-w-12 text-center text-foreground">{config.barcode.textPt} pt</span>
+              <button
+                type="button"
+                aria-label="Larger barcode text"
+                className="h-8 w-8 rounded-md border border-border bg-background font-bold text-foreground hover:bg-muted"
+                onClick={() =>
+                  setConfig((c) => ({ ...c, barcode: { ...c.barcode, textPt: Math.min(30, Math.round((c.barcode.textPt + 0.5) * 2) / 2) } }))
+                }
+              >
+                A+
+              </button>
+            </div>
+          ) : null}
         </section>
 
         {showDesign ? (
