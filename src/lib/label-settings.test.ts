@@ -10,3 +10,44 @@ test("label prints the product's item code", () => {
 test("label prints nothing when there is no item code", () => {
   assert.equal(renderTemplate("Item code: {{itemcode}}", { ...base, itemcode: "" }), "");
 });
+
+import { addLayout, defaultConfig, normalizeConfig, presetLayout, removeLayout, switchLayout } from "./label-settings";
+
+test("existing label setups get Standard, Name + quantity and Barcode only profiles", () => {
+  const old = { printers: defaultConfig().printers, activePrinterId: "default", fields: defaultConfig().fields, barcode: defaultConfig().barcode };
+  const c = normalizeConfig(old);
+  assert.deepEqual(c.layouts.map((l) => l.name), ["Standard", "Name + quantity", "Barcode only"]);
+  assert.equal(c.activeLayoutId, "standard");
+});
+
+test("Name + quantity profile prints only the product name and pack quantity", () => {
+  const l = presetLayout("name-qty", defaultConfig().printers[0]!);
+  assert.deepEqual(l.fields.map((f) => f.template), ["{{name}}", "{{pack}}"]);
+  assert.equal(l.barcode.enabled, false);
+});
+
+test("Barcode only profile prints the barcode and no text", () => {
+  const l = presetLayout("barcode", defaultConfig().printers[0]!);
+  assert.equal(l.fields.length, 0);
+  assert.equal(l.barcode.enabled, true);
+});
+
+test("switching profiles keeps each profile's own design after saving and reloading", () => {
+  let c = defaultConfig();
+  c = { ...c, fields: [...c.fields, { ...c.fields[0]!, id: "extra", template: "MY TEXT" }] };
+  c = switchLayout(c, "barcode");
+  assert.equal(c.fields.length, 0);
+  const reloaded = normalizeConfig(JSON.parse(JSON.stringify(c)));
+  assert.equal(reloaded.fields.length, 0);
+  assert.equal(reloaded.activeLayoutId, "barcode");
+  const back = switchLayout(reloaded, "standard");
+  assert.ok(back.fields.some((f) => f.template === "MY TEXT"));
+});
+
+test("the last label profile cannot be deleted", () => {
+  let c = defaultConfig();
+  c = removeLayout(removeLayout(c, "name-qty"), "barcode");
+  assert.equal(removeLayout(c, "standard").layouts.length, 1);
+  c = addLayout(c, { ...presetLayout("barcode", c.printers[0]!, "b2"), name: "Big barcode" });
+  assert.equal(c.activeLayoutId, "b2");
+});

@@ -314,16 +314,18 @@ export function normalizeConfig(raw: unknown): LabelConfig {
         }))
       : base.printers;
   const activePrinterId = printers.some((p) => p.id === c.activePrinterId) ? String(c.activePrinterId) : printers[0]!.id;
-  const fields = normalizeFields(c.fields, base.fields);
+  const hasLayouts = Array.isArray(c.layouts) && c.layouts.length > 0;
+  // A profile may have no text at all (e.g. Barcode only); legacy configs never did.
+  const fields = hasLayouts || (Array.isArray(c.fields) && c.fields.length) ? normalizeFields(c.fields, base.fields) : base.fields;
   const barcode = normalizeBarcode(c.barcode);
   const core = { printers, activePrinterId, fields, barcode };
 
-  if (!Array.isArray(c.layouts) || !c.layouts.length) {
+  if (!hasLayouts) {
     return withSeedLayouts(core, printers.find((p) => p.id === activePrinterId)!);
   }
   const seen = new Set<string>();
   const layouts: LabelLayout[] = [];
-  for (const [i, l] of c.layouts.slice(0, MAX_LAYOUTS).entries()) {
+  for (const [i, l] of c.layouts!.slice(0, MAX_LAYOUTS).entries()) {
     const id = String(l?.id ?? `l${i}`);
     if (seen.has(id)) continue;
     seen.add(id);
@@ -342,7 +344,6 @@ export function normalizeConfig(raw: unknown): LabelConfig {
 
 function normalizeFields(raw: unknown, fallback: LabelField[]): LabelField[] {
   if (!Array.isArray(raw)) return fallback;
-  if (!raw.length) return fallback.length ? fallback : [];
   return raw.slice(0, 40).map((f, i) => ({
     id: String(f?.id ?? `f${i}`),
     label: String(f?.label ?? `Text ${i + 1}`),
