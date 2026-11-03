@@ -72,12 +72,27 @@ export type BarcodeBlock = {
   textPt: number;
 };
 
+/** A saved label design ("label profile") — one click switches the whole design. */
+export type LabelLayout = {
+  id: string;
+  name: string;
+  fields: LabelField[];
+  barcode: BarcodeBlock;
+  /** Printer/sticker size this profile prints on (optional). */
+  printerId?: string;
+};
+
 export type LabelConfig = {
   printers: PrinterProfile[];
   activePrinterId: string;
+  /** Design of the active label profile (kept in sync with layouts[activeLayoutId]). */
   fields: LabelField[];
   barcode: BarcodeBlock;
+  layouts: LabelLayout[];
+  activeLayoutId: string;
 };
+
+export const MAX_LAYOUTS = 20;
 
 /** Common barcode label stocks — har brand (TSC, Zebra, Godex, Xprinter, Argox…) ke liye chalte hain. */
 export const PRINTER_PRESETS: Array<Omit<PrinterProfile, "id">> = [
@@ -106,9 +121,12 @@ export function defaultPrinter(): PrinterProfile {
 }
 
 export function defaultConfig(): LabelConfig {
+  const base = standardDesign();
+  return withSeedLayouts({ printers: [defaultPrinter()], activePrinterId: "default", ...base }, defaultPrinter());
+}
+
+export function standardDesign(): { fields: LabelField[]; barcode: BarcodeBlock } {
   return {
-    printers: [defaultPrinter()],
-    activePrinterId: "default",
     fields: [
       {
         id: "business",
@@ -173,6 +191,111 @@ export function defaultConfig(): LabelConfig {
   };
 }
 
+function textField(id: string, label: string, template: string, yMm: number, fontPt: number, printer: Pick<PrinterProfile, "widthMm">): LabelField {
+  return {
+    id, label, template, enabled: true,
+    xMm: 1, yMm, widthMm: Math.max(10, printer.widthMm - 2), fontPt,
+    fontFamily: DEFAULT_FONT_FAMILY, bold: true, italic: false, uppercase: true, underline: false, align: "center",
+  };
+}
+
+const offBarcode = (b?: BarcodeBlock): BarcodeBlock => ({ ...(b ?? standardDesign().barcode), enabled: false });
+
+/** Ready-made label profiles sized for the given sticker. */
+export const LAYOUT_PRESETS = [
+  {
+    key: "name-qty",
+    name: "Name + quantity",
+    build: (p: Pick<PrinterProfile, "widthMm" | "heightMm">) => ({
+      fields: [
+        textField("name", "Product", "{{name}}", Math.max(0.5, p.heightMm * 0.18), Math.min(16, Math.max(8, p.heightMm * 0.5)), p),
+        { ...textField("pack", "Quantity", "{{pack}}", Math.max(1, p.heightMm * 0.58), Math.min(14, Math.max(7, p.heightMm * 0.42)), p), uppercase: false },
+      ],
+      barcode: offBarcode(),
+    }),
+  },
+  {
+    key: "barcode",
+    name: "Barcode only",
+    build: (p: Pick<PrinterProfile, "widthMm" | "heightMm">) => ({
+      fields: [] as LabelField[],
+      barcode: {
+        enabled: true, format: "CODE128" as BarcodeFormat,
+        xMm: 2, yMm: 1.5, widthMm: Math.max(5, p.widthMm - 4), heightMm: Math.max(4, p.heightMm - 7),
+        moduleWidth: 1.6, showText: true, textPt: 8,
+      },
+    }),
+  },
+  {
+    key: "full",
+    name: "Full label",
+    build: (_p: Pick<PrinterProfile, "widthMm" | "heightMm">) => {
+      const d = standardDesign();
+      return { fields: d.fields, barcode: { ...d.barcode, enabled: true, yMm: 17, heightMm: 6 } };
+    },
+  },
+] as const;
+
+export type LayoutPresetKey = (typeof LAYOUT_PRESETS)[number]["key"];
+
+export function presetLayout(key: LayoutPresetKey, printer: PrinterProfile, id: string = key): LabelLayout {
+  const preset = LAYOUT_PRESETS.find((x) => x.key === key)!;
+  const d = preset.build(printer);
+  return { id, name: preset.name, fields: d.fields, barcode: d.barcode, printerId: printer.id };
+}
+
+/** Existing design becomes "Standard"; the two ready-made one-click profiles are added beside it. */
+function withSeedLayouts(c: Omit<LabelConfig, "layouts" | "activeLayoutId">, printer: PrinterProfile): LabelConfig {
+  return {
+    ...c,
+    layouts: [
+      { id: "standard", name: "Standard", fields: c.fields, barcode: c.barcode, printerId: printer.id },
+      presetLayout("name-qty", printer),
+      presetLayout("barcode", printer),
+    ],
+    activeLayoutId: "standard",
+  };
+}
+
+/** Writes the current design back into the active profile. */
+export function syncActiveLayout(c: LabelConfig): LabelConfig {
+  return {
+    ...c,
+    layouts: c.layouts.map((l) =>
+      l.id === c.activeLayoutId ? { ...l, fields: c.fields, barcode: c.barcode, printerId: c.activePrinterId } : l,
+    ),
+  };
+}
+
+/** One-click switch: keeps the current profile's edits, then loads the chosen profile's design and printer. */
+export function switchLayout(c: LabelConfig, id: string): LabelConfig {
+  const synced = syncActiveLayout(c);
+  const target = synced.layouts.find((l) => l.id === id);
+  if (!target) return synced;
+  return {
+    ...synced,
+    activeLayoutId: target.id,
+    fields: target.fields,
+    barcode: target.barcode,
+    activePrinterId:
+      target.printerId && synced.printers.some((p) => p.id === target.printerId) ? target.printerId : synced.activePrinterId,
+  };
+}
+
+export function addLayout(c: LabelConfig, layout: LabelLayout): LabelConfig {
+  const synced = syncActiveLayout(c);
+  if (synced.layouts.length >= MAX_LAYOUTS) return synced;
+  return switchLayout({ ...synced, layouts: [...synced.layouts, layout] }, layout.id);
+}
+
+export function removeLayout(c: LabelConfig, id: string): LabelConfig {
+  if (c.layouts.length <= 1) return c;
+  const left = c.layouts.filter((l) => l.id !== id);
+  if (id !== c.activeLayoutId) return { ...c, layouts: left };
+  const next = left[0]!;
+  return { ...c, layouts: left, activeLayoutId: next.id, fields: next.fields, barcode: next.barcode };
+}
+
 /** DB/unknown JSON ko safe config me badalta hai. */
 export function normalizeConfig(raw: unknown): LabelConfig {
   const base = defaultConfig();
@@ -180,9 +303,9 @@ export function normalizeConfig(raw: unknown): LabelConfig {
   const c = raw as Partial<LabelConfig>;
   const printers =
     Array.isArray(c.printers) && c.printers.length
-      ? c.printers.map((p, i) => ({
+      ? c.printers.slice(0, 30).map((p, i) => ({
           id: String(p?.id ?? `p${i}`),
-          name: String(p?.name ?? `Printer ${i + 1}`),
+          name: String(p?.name ?? `Printer ${i + 1}`).slice(0, 80),
           widthMm: num(p?.widthMm, 50, 5, 300),
           heightMm: num(p?.heightMm, 25, 5, 300),
           dpi: ([203, 300, 600] as number[]).includes(Number(p?.dpi)) ? (Number(p?.dpi) as 203) : 203,
@@ -190,47 +313,67 @@ export function normalizeConfig(raw: unknown): LabelConfig {
           marginMm: num(p?.marginMm, 1, 0, 20),
         }))
       : base.printers;
-  const fields =
-    Array.isArray(c.fields) && c.fields.length
-      ? c.fields.map((f, i) => ({
-          id: String(f?.id ?? `f${i}`),
-          label: String(f?.label ?? `Text ${i + 1}`),
-          template: String(f?.template ?? ""),
-          enabled: f?.enabled !== false,
-          xMm: num(f?.xMm, 1, -50, 300),
-          yMm: num(f?.yMm, 1, -50, 300),
-          widthMm: num(f?.widthMm, 40, 2, 300),
-          fontPt: num(f?.fontPt, 7, 3, 72),
-          fontFamily: String(f?.fontFamily ?? DEFAULT_FONT_FAMILY) || DEFAULT_FONT_FAMILY,
-          bold: Boolean(f?.bold),
-          italic: Boolean(f?.italic),
-          uppercase: Boolean(f?.uppercase),
-          underline: Boolean(f?.underline),
-          align: (["left", "center", "right"] as string[]).includes(String(f?.align))
-            ? (f!.align as TextAlign)
-            : "center",
-        }))
-      : base.fields;
-  const b = (c.barcode ?? {}) as Partial<BarcodeBlock>;
+  const activePrinterId = printers.some((p) => p.id === c.activePrinterId) ? String(c.activePrinterId) : printers[0]!.id;
+  const hasLayouts = Array.isArray(c.layouts) && c.layouts.length > 0;
+  // A profile may have no text at all (e.g. Barcode only); legacy configs never did.
+  const fields = hasLayouts || (Array.isArray(c.fields) && c.fields.length) ? normalizeFields(c.fields, base.fields) : base.fields;
+  const barcode = normalizeBarcode(c.barcode);
+  const core = { printers, activePrinterId, fields, barcode };
+
+  if (!hasLayouts) {
+    return withSeedLayouts(core, printers.find((p) => p.id === activePrinterId)!);
+  }
+  const seen = new Set<string>();
+  const layouts: LabelLayout[] = [];
+  for (const [i, l] of c.layouts!.slice(0, MAX_LAYOUTS).entries()) {
+    const id = String(l?.id ?? `l${i}`);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    layouts.push({
+      id,
+      name: String(l?.name ?? `Profile ${i + 1}`).trim().slice(0, 60) || `Profile ${i + 1}`,
+      fields: normalizeFields(l?.fields, []),
+      barcode: normalizeBarcode(l?.barcode),
+      printerId: l?.printerId && printers.some((p) => p.id === l.printerId) ? String(l.printerId) : undefined,
+    });
+  }
+  const activeLayoutId = layouts.some((l) => l.id === c.activeLayoutId) ? String(c.activeLayoutId) : layouts[0]!.id;
+  // The top-level design is the live one for the active profile.
+  return syncActiveLayout({ ...core, layouts, activeLayoutId });
+}
+
+function normalizeFields(raw: unknown, fallback: LabelField[]): LabelField[] {
+  if (!Array.isArray(raw)) return fallback;
+  return raw.slice(0, 40).map((f, i) => ({
+    id: String(f?.id ?? `f${i}`),
+    label: String(f?.label ?? `Text ${i + 1}`),
+    template: String(f?.template ?? ""),
+    enabled: f?.enabled !== false,
+    xMm: num(f?.xMm, 1, -50, 300),
+    yMm: num(f?.yMm, 1, -50, 300),
+    widthMm: num(f?.widthMm, 40, 2, 300),
+    fontPt: num(f?.fontPt, 7, 3, 72),
+    fontFamily: String(f?.fontFamily ?? DEFAULT_FONT_FAMILY) || DEFAULT_FONT_FAMILY,
+    bold: Boolean(f?.bold),
+    italic: Boolean(f?.italic),
+    uppercase: Boolean(f?.uppercase),
+    underline: Boolean(f?.underline),
+    align: (["left", "center", "right"] as string[]).includes(String(f?.align)) ? (f.align as TextAlign) : "center",
+  }));
+}
+
+function normalizeBarcode(raw: unknown): BarcodeBlock {
+  const b = (raw ?? {}) as Partial<BarcodeBlock>;
   return {
-    printers,
-    activePrinterId: printers.some((p) => p.id === c.activePrinterId)
-      ? String(c.activePrinterId)
-      : printers[0]!.id,
-    fields,
-    barcode: {
-      enabled: b.enabled !== false,
-      format: (BARCODE_FORMATS as readonly string[]).includes(String(b.format))
-        ? (b.format as BarcodeFormat)
-        : "CODE128",
-      xMm: num(b.xMm, 5, -50, 300),
-      yMm: num(b.yMm, 11.5, -50, 300),
-      widthMm: num(b.widthMm, 40, 5, 300),
-      heightMm: num(b.heightMm, 9, 2, 200),
-      moduleWidth: num(b.moduleWidth, 1.6, 0.6, 6),
-      showText: b.showText !== false,
-      textPt: num(b.textPt, 6, 3, 30),
-    },
+    enabled: b.enabled !== false,
+    format: (BARCODE_FORMATS as readonly string[]).includes(String(b.format)) ? (b.format as BarcodeFormat) : "CODE128",
+    xMm: num(b.xMm, 5, -50, 300),
+    yMm: num(b.yMm, 11.5, -50, 300),
+    widthMm: num(b.widthMm, 40, 5, 300),
+    heightMm: num(b.heightMm, 9, 2, 200),
+    moduleWidth: num(b.moduleWidth, 1.6, 0.6, 6),
+    showText: b.showText !== false,
+    textPt: num(b.textPt, 6, 3, 30),
   };
 }
 
