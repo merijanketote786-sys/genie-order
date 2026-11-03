@@ -1,7 +1,7 @@
 {
   "name": "HBPOS",
   "short_name": "HBPOS",
-  "description": "Kisi bhi format ka order paste karo, WhatsApp-ready formatted order foran hasil karo.",
+  "description": "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

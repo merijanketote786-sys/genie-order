@@ -81,13 +81,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "HBPOS — Smart POS & Business Management" },
       {
         name: "description",
-        content: "Kisi bhi format mein order likho aur foran clean, WhatsApp-ready order format hasil karo.",
+        content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop.",
       },
       { name: "author", content: "HBPOS" },
       { property: "og:title", content: "HBPOS — Smart POS & Business Management" },
       {
         property: "og:description",
-        content: "Kisi bhi format mein order likho aur foran clean, WhatsApp-ready order format hasil karo.",
+        content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -97,7 +97,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: "HBPOS" },
       { name: "twitter:title", content: "HBPOS — Smart POS & Business Management" },
-      { name: "twitter:description", content: "Kisi bhi format mein order likho aur foran clean, WhatsApp-ready order format hasil karo." },
+      { name: "twitter:description", content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop." },
     ],
 
 
