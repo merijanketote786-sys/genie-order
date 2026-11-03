@@ -369,9 +369,9 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
 
   /* ------------------------------ bulk add ------------------------------- */
   const [bulkOpen, setBulkOpen] = useState(false);
-  const addBulk = (picked: ItemOption[], copies: number) => {
+  const addBulk = (picked: ItemOption[], copies: number, pack: string) => {
     const fresh = picked.map((o) => ({
-      id: crypto.randomUUID(), name: o.name, code: o.code, price: o.price, pack: "", qty: Math.max(1, copies),
+      id: crypto.randomUUID(), name: o.name, code: o.code, price: o.price, pack, qty: Math.max(1, copies),
     }));
     setRows((prev) => {
       const filled = prev.filter((r) => r.name.trim() || r.code.trim() || r.price.trim() || r.pack.trim());
@@ -1500,13 +1500,14 @@ function BulkAddDialog({ open, onOpenChange, options, loading, onAdd }: {
   onOpenChange: (v: boolean) => void;
   options: ItemOption[];
   loading: boolean;
-  onAdd: (picked: ItemOption[], copies: number) => void;
+  onAdd: (picked: ItemOption[], copies: number, pack: string) => void;
 }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Set<number>>(() => new Set());
   const [copies, setCopies] = useState("1");
   const [onlyCoded, setOnlyCoded] = useState(false);
-  useEffect(() => { if (open) { setQ(""); setPicked(new Set()); setCopies("1"); } }, [open]);
+  const [pack, setPack] = useState("");
+  useEffect(() => { if (open) { setQ(""); setPicked(new Set()); setCopies("1"); setPack(""); } }, [open]);
   const indexed = useMemo(() => options.map((o, i) => ({ o, i })), [options]);
   const query = q.trim().toLowerCase();
   const shown = useMemo(
@@ -1525,7 +1526,7 @@ function BulkAddDialog({ open, onOpenChange, options, loading, onAdd }: {
   });
   const submit = () => {
     if (!picked.size) { toast.error("Select at least one item"); return; }
-    onAdd([...picked].sort((a, b) => a - b).map((i) => options[i]!), Math.max(1, Number(copies.replace(/[^\d]/g, "")) || 1));
+    onAdd([...picked].sort((a, b) => a - b).map((i) => options[i]!), Math.max(1, Number(copies.replace(/[^\d]/g, "")) || 1), pack.trim().slice(0, 60));
     onOpenChange(false);
   };
   return (
@@ -1549,6 +1550,13 @@ function BulkAddDialog({ open, onOpenChange, options, loading, onAdd }: {
             Labels per item
             <input className={`${inputCls} w-20`} inputMode="numeric" value={copies} aria-label="Labels per item" onChange={(e) => setCopies(e.target.value)} />
           </label>
+          <input
+            className={`${inputCls} sm:col-span-2`}
+            placeholder="Quantity / pack for all (optional, e.g. 250 gram)"
+            aria-label="Quantity or pack for all selected items"
+            value={pack}
+            onChange={(e) => setPack(e.target.value)}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-muted-foreground">
           <label className="inline-flex items-center gap-1.5">
