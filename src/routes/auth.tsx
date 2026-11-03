@@ -92,10 +92,10 @@ export const Route = createFileRoute("/auth")({
       {
         name: "description",
         content:
-          "HBPOS staff sign in — access to orders, invoices, extraction and live rates.",
+          "Sign in to HB POS for billing, invoices, inventory, purchases, reports and shipments.",
       },
       { property: "og:title", content: "Sign In — HBPOS" },
-      { property: "og:description", content: "Staff sign in for HB POS." },
+      { property: "og:description", content: "Sign in to HB POS for billing, invoices, inventory, purchases, reports and shipments." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
