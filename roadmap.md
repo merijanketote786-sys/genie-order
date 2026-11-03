@@ -29,3 +29,6 @@
 - [x] WhatsApp support button (+923034323640) in POS side menu, login page and login Plans popup.
 - [x] Audit: no super-admin-only access (Super Admin panel, plans, subscriptions, all-firm data) visible to newly registered admins or staff.
 - [x] Remove the Vyapar sync system (page, uploads, auto-sync, API link, settings) while keeping all data.
+
+## Labels
+- [x] Label profiles: one-click switch between saved label designs (Standard, Name + quantity, Barcode only, custom copies), each with its own sticker size; bulk add items to print many labels at once.
