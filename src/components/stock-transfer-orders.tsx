@@ -57,8 +57,45 @@ function useTransferPreview() {
   return { show: (doc: PrintDoc, actions?: PreviewAction[]) => pc.preview(doc, false, actions), node };
 }
 
+/* In-app reason box: window.prompt() is unsupported in the desktop (Electron) app and throws. */
+type ReasonAsk = { title: string; confirm: string; resolve: (v: string | null) => void };
+let showReason: ((a: ReasonAsk) => void) | null = null;
+const askReason = (title: string, confirm: string) =>
+  new Promise<string | null>((resolve) => { if (showReason) showReason({ title, confirm, resolve }); else resolve(""); });
+
+function ReasonPromptHost() {
+  const [ask, setAsk] = useState<ReasonAsk | null>(null);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    showReason = (a) => { setText(""); setAsk(a); };
+    return () => { showReason = null; };
+  }, []);
+  const finish = (v: string | null) => { ask?.resolve(v); setAsk(null); };
+  return (
+    <DialogPrimitive.Root open={!!ask} onOpenChange={(v) => { if (!v) finish(null); }}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-foreground/50 p-4">
+        <DialogPrimitive.Content aria-describedby={undefined}
+          className="w-full max-w-sm space-y-3 rounded-xl border border-border bg-background p-4 shadow-lg outline-none">
+          <DialogPrimitive.Title className="text-base font-semibold text-foreground">{ask?.title}</DialogPrimitive.Title>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); finish(text.trim()); }}>
+            <textarea autoFocus rows={3} maxLength={200} value={text} onChange={(e) => setText(e.target.value)}
+              placeholder="Reason (optional)" aria-label="Reason (optional)"
+              className="w-full min-w-0 rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => finish(null)}>Back</Button>
+              <Button type="submit" variant="destructive"><Ban /> {ask?.confirm}</Button>
+            </div>
+          </form>
+        </DialogPrimitive.Content>
+        </DialogPrimitive.Overlay>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
 const cancelOrder = async (qc: ReturnType<typeof useQueryClient>, id: string, refNo: string) => {
-  const reason = window.prompt(`Cancel ${refNo}? Reason (optional)`);
+  const reason = await askReason(`Cancel ${refNo}?`, "Cancel order");
   if (reason === null) return false;
   try { await closeTransferOrder({ data: { id, ref: null, reason } }); toast.success(`${refNo} cancelled`); refresh(qc); return true; }
   catch (e) { toast.error((e as Error).message); return false; }
@@ -79,6 +116,7 @@ export function StockTransferOrders() {
         <Button size="sm" role="tab" aria-selected={tab === "orders"} variant={tab === "orders" ? "default" : "outline"} onClick={() => setTab("orders")}><ClipboardList /> My orders</Button>
       </div>
       {tab === "send" ? <SendTab /> : tab === "request" ? <RequestTab onCreated={() => setTab("orders")} /> : <OrdersTab />}
+      <ReasonPromptHost />
     </div>
   );
 }
@@ -276,7 +314,7 @@ function SendTab() {
   };
   const reject = async (o: OpenedTransfer | null = order) => {
     if (!o) return;
-    const reason = window.prompt("Reason for rejecting this order (optional)") ?? null;
+    const reason = await askReason(`Reject ${o.refNo}?`, "Reject order");
     if (reason === null) return;
     setBusy(true);
     try { await closeTransferOrder({ data: { id: o.id, ref: o.refNo, reason } }); toast.success(`${o.refNo} rejected`); refresh(qc); close(); }
