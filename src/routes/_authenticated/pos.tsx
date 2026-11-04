@@ -197,13 +197,16 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setCustomerCityArea(""); setCustomerAddress(""); setCourierServiceName(""); setGoodsAddaName("");
   };
   const pickCustomer = (c: { name: string | null; phone: string; city: string | null; address: string | null; courierServiceName: string | null; goodsAddaName: string | null }) => {
+    // Keep what the cashier already typed when the saved customer has that field empty.
+    const typed = !pickedCustomer.current;
+    const fill = (saved: string | null) => (cur: string) => saved || (typed ? cur : "");
     pickedCustomer.current = true;
     setCustomerName(c.name ?? "");
     setCustomerPhone(c.phone ?? "");
-    setCustomerCityArea(c.city ?? "");
-    setCustomerAddress(c.address ?? "");
-    setCourierServiceName(c.courierServiceName ?? "");
-    setGoodsAddaName(c.goodsAddaName ?? "");
+    setCustomerCityArea(fill(c.city));
+    setCustomerAddress(fill(c.address));
+    setCourierServiceName(fill(c.courierServiceName));
+    setGoodsAddaName(fill(c.goodsAddaName));
   };
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
