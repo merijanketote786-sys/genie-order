@@ -293,7 +293,10 @@ export function removeLayout(c: LabelConfig, id: string): LabelConfig {
   const left = c.layouts.filter((l) => l.id !== id);
   if (id !== c.activeLayoutId) return { ...c, layouts: left };
   const next = left[0]!;
-  return { ...c, layouts: left, activeLayoutId: next.id, fields: next.fields, barcode: next.barcode };
+  // Load the next profile's own printer too, so its sticker size is not overwritten by the deleted one.
+  const activePrinterId =
+    next.printerId && c.printers.some((p) => p.id === next.printerId) ? next.printerId : c.activePrinterId;
+  return { ...c, layouts: left, activeLayoutId: next.id, fields: next.fields, barcode: next.barcode, activePrinterId };
 }
 
 /** DB/unknown JSON ko safe config me badalta hai. */

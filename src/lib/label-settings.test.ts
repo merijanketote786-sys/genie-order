@@ -51,3 +51,18 @@ test("the last label profile cannot be deleted", () => {
   c = addLayout(c, { ...presetLayout("barcode", c.printers[0]!, "b2"), name: "Big barcode" });
   assert.equal(c.activeLayoutId, "b2");
 });
+
+test("deleting the active profile keeps the next profile's own sticker size", () => {
+  let c = defaultConfig();
+  const p50 = { ...c.printers[0]!, id: "p50", widthMm: 50, heightMm: 25 };
+  const p38 = { ...c.printers[0]!, id: "p38", widthMm: 38, heightMm: 25 };
+  c = { ...c, printers: [p50, p38], activePrinterId: "p50" };
+  c = { ...c, layouts: c.layouts.map((l) => ({ ...l, printerId: l.id === "barcode" ? "p38" : "p50" })) };
+  c = switchLayout(c, "barcode");
+  assert.equal(c.activePrinterId, "p38");
+  c = removeLayout(c, "barcode");
+  assert.equal(c.activeLayoutId, "standard");
+  assert.equal(c.activePrinterId, "p50");
+  const saved = normalizeConfig(JSON.parse(JSON.stringify(c)));
+  assert.equal(saved.layouts.find((l) => l.id === "standard")!.printerId, "p50");
+});
