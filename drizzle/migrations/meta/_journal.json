@@ -687,6 +687,13 @@
       "when": 1793573834318,
       "tag": "0097_lock_demo_reset_to_backend",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1793792350598,
+      "tag": "0098_reopen_estimate_after_invoice_cancel",
+      "breakpoints": true
     }
   ]
 }
