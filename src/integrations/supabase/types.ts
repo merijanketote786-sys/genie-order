@@ -2873,6 +2873,10 @@ export type Database = {
         Args: { _id: string; _kind: string; _note: string; _qty: number }
         Returns: undefined
       }
+      pos_apply_bill_customer: {
+        Args: { _cust: string; _p: Json; _ws: string }
+        Returns: undefined
+      }
       pos_bulk_update_products: { Args: { _rows: Json }; Returns: Json }
       pos_can: { Args: { _perm: string }; Returns: boolean }
       pos_cancel_cash_entry: {

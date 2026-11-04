@@ -188,13 +188,25 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     ? (estimate ? editing.number : estimateInvoiceNumber(editing.number))
     : manualNumber.trim();
   const payRef = useRef<HTMLDivElement>(null);
+  // Details filled by picking a saved customer are cleared when name/phone is retyped;
+  // details the cashier typed by hand stay, so they are saved with the bill.
+  const pickedCustomer = useRef(false);
+  const clearPickedDetails = () => {
+    if (!pickedCustomer.current) return;
+    pickedCustomer.current = false;
+    setCustomerCityArea(""); setCustomerAddress(""); setCourierServiceName(""); setGoodsAddaName("");
+  };
   const pickCustomer = (c: { name: string | null; phone: string; city: string | null; address: string | null; courierServiceName: string | null; goodsAddaName: string | null }) => {
+    // Keep what the cashier already typed when the saved customer has that field empty.
+    const typed = !pickedCustomer.current;
+    const fill = (saved: string | null) => (cur: string) => saved || (typed ? cur : "");
+    pickedCustomer.current = true;
     setCustomerName(c.name ?? "");
     setCustomerPhone(c.phone ?? "");
-    setCustomerCityArea(c.city ?? "");
-    setCustomerAddress(c.address ?? "");
-    setCourierServiceName(c.courierServiceName ?? "");
-    setGoodsAddaName(c.goodsAddaName ?? "");
+    setCustomerCityArea(fill(c.city));
+    setCustomerAddress(fill(c.address));
+    setCourierServiceName(fill(c.courierServiceName));
+    setGoodsAddaName(fill(c.goodsAddaName));
   };
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -733,6 +745,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       qc.invalidateQueries({ queryKey: ["products"] }); qc.invalidateQueries({ queryKey: ["pos-products"] });
       qc.invalidateQueries({ queryKey: ["pos-docs"] });
       qc.invalidateQueries({ queryKey: ["pos-balance"] });
+      qc.invalidateQueries({ queryKey: ["pos-customers"] });
       reset();
       if (kind !== "held") onSaved?.(savedDoc);
       return { id: res.id as string | undefined, number: res.invoiceNumber };
@@ -907,17 +920,17 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
           </div>
           <section className="px-4 pb-5 pt-6 sm:min-h-48 sm:px-6 sm:pb-8">
             <div ref={custRef} className="flex flex-wrap items-center gap-2">
-              <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); setCustomerCityArea(""); setCustomerAddress(""); setCourierServiceName(""); setGoodsAddaName(""); }} onPick={pickCustomer} placeholder="Customer name (Walk-in) · ↑↓ select · Enter pick" /></div>
-              <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); setCustomerCityArea(""); setCustomerAddress(""); setCourierServiceName(""); setGoodsAddaName(""); }} onPick={pickCustomer} placeholder="Phone · ↑↓ select · Enter pick" /></div>
+              <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Customer name (Walk-in) · ↑↓ select · Enter pick" /></div>
+              <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Phone · ↑↓ select · Enter pick" /></div>
               {balance?.found && Math.abs(balance.balance) > 0.009 ? (
                 <span title="Customer outstanding balance before this bill" className={`inline-flex shrink-0 items-center self-center rounded-full border px-3 py-1 text-xs font-semibold ${balance.balance > 0 ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary"}`}>
                   {balance.balance > 0 ? "Dues" : "Advance"}: Rs {money(Math.abs(balance.balance))}
                 </span>
               ) : null}
-              <input aria-label="City / Area" className={`min-w-[100px] flex-[1_1_0%] ${inputCls}`} value={customerCityArea} onChange={(e) => setCustomerCityArea(e.target.value)} placeholder="City / Area" />
-              <input aria-label="Customer address" className={`min-w-[150px] flex-[1.4_1_0%] ${inputCls}`} value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} placeholder="Address (optional)" />
-              <input aria-label="Courier service" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={courierServiceName} onChange={(e) => setCourierServiceName(e.target.value)} placeholder="Courier service" />
-              <input aria-label="Goods adda" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={goodsAddaName} onChange={(e) => setGoodsAddaName(e.target.value)} placeholder="Goods adda" />
+              <input aria-label="City / Area" className={`min-w-[100px] flex-[1_1_0%] ${inputCls}`} value={customerCityArea} onChange={(e) => { pickedCustomer.current = false; setCustomerCityArea(e.target.value); }} placeholder="City / Area" />
+              <input aria-label="Customer address" className={`min-w-[150px] flex-[1.4_1_0%] ${inputCls}`} value={customerAddress} onChange={(e) => { pickedCustomer.current = false; setCustomerAddress(e.target.value); }} placeholder="Address (optional)" />
+              <input aria-label="Courier service" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={courierServiceName} onChange={(e) => { pickedCustomer.current = false; setCourierServiceName(e.target.value); }} placeholder="Courier service" />
+              <input aria-label="Goods adda" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={goodsAddaName} onChange={(e) => { pickedCustomer.current = false; setGoodsAddaName(e.target.value); }} placeholder="Goods adda" />
               <Button type="button" variant="outline" className="h-10 gap-1 px-2.5" onClick={() => setPartyOpen((o) => !o)} title="Add new party">
                 <UserPlus className="size-4" /> Party
               </Button>
