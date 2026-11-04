@@ -745,6 +745,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       qc.invalidateQueries({ queryKey: ["products"] }); qc.invalidateQueries({ queryKey: ["pos-products"] });
       qc.invalidateQueries({ queryKey: ["pos-docs"] });
       qc.invalidateQueries({ queryKey: ["pos-balance"] });
+      qc.invalidateQueries({ queryKey: ["pos-customers"] });
       reset();
       if (kind !== "held") onSaved?.(savedDoc);
       return { id: res.id as string | undefined, number: res.invoiceNumber };
