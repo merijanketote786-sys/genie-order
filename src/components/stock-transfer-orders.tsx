@@ -79,7 +79,7 @@ function ReasonPromptHost() {
           className="app-popup fixed left-1/2 top-1/2 z-[101] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-xl border border-border bg-background p-4 shadow-lg outline-none">
           <DialogPrimitive.Title className="text-base font-semibold text-foreground">{ask?.title}</DialogPrimitive.Title>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); finish(text.trim()); }}>
-            <textarea autoFocus rows={3} maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
+            <textarea autoFocus rows={3} maxLength={200} value={text} onChange={(e) => setText(e.target.value)}
               placeholder="Reason (optional)" aria-label="Reason (optional)"
               className="w-full min-w-0 rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" />
             <div className="flex justify-end gap-2">
