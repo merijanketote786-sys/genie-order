@@ -74,9 +74,9 @@ function ReasonPromptHost() {
   return (
     <DialogPrimitive.Root open={!!ask} onOpenChange={(v) => { if (!v) finish(null); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[100] bg-foreground/50" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-foreground/50 p-4">
         <DialogPrimitive.Content aria-describedby={undefined}
-          className="app-popup fixed left-1/2 top-1/2 z-[101] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 space-y-3 rounded-xl border border-border bg-background p-4 shadow-lg outline-none">
+          className="w-full max-w-sm space-y-3 rounded-xl border border-border bg-background p-4 shadow-lg outline-none">
           <DialogPrimitive.Title className="text-base font-semibold text-foreground">{ask?.title}</DialogPrimitive.Title>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); finish(text.trim()); }}>
             <textarea autoFocus rows={3} maxLength={200} value={text} onChange={(e) => setText(e.target.value)}
@@ -88,6 +88,7 @@ function ReasonPromptHost() {
             </div>
           </form>
         </DialogPrimitive.Content>
+        </DialogPrimitive.Overlay>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
