@@ -16,6 +16,7 @@ const DB_MESSAGE_TRANSLATIONS: [RegExp, string][] = [
   [/Bill nahi mila ya pehle se cancel/g, "Bill not found or already cancelled"],
   [/Access band hai/g, "Access denied"],
   [/Ijazat nahi/g, "Not allowed"],
+  [/Estimate already converted or cancelled/g, "This estimate is already an invoice — open that invoice from Invoices to edit it"],
 ];
 
 /** Translates known Roman Urdu DB exception messages to English (DB itself is left untouched). */
@@ -39,6 +40,10 @@ const KNOWN = [
   "Cancel the returns of this invoice first",
   "Not allowed to edit stock",
   "Not allowed to cancel",
+  "This estimate is already an invoice",
+  "Source document not found",
+  "Estimate can only be saved or converted to invoice",
+  "POS sales permission required",
 ];
 
 export function friendlyDbError(err: { message?: string; code?: string } | null | undefined, fallback: string): string {
