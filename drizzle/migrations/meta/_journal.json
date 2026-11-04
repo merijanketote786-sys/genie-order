@@ -694,6 +694,13 @@
       "when": 1793792350598,
       "tag": "0098_reopen_estimate_after_invoice_cancel",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1793803746490,
+      "tag": "0099_save_bill_customer_details",
+      "breakpoints": true
     }
   ]
 }
