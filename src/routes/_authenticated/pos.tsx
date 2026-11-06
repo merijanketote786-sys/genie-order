@@ -18,6 +18,7 @@ import { AppShell } from "@/components/app-shell";
 import { UnitSelect } from "@/components/unit-select";
 import { Button } from "@/components/ui/button";
 import { getProducts, type DbProduct } from "@/lib/products.functions";
+import { isLowStock } from "@/lib/low-stock";
 import { getMySettings } from "@/lib/settings.functions";
 import { closePosDoc, getCustomerBalance, listPosDocs, savePosDoc } from "@/lib/pos.functions";
 import { isOnline, isQueued, runOrQueue } from "@/lib/offline-sync";
@@ -918,14 +919,14 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                 title="Leave empty for automatic number, or type your own invoice number"
               />
               <span className="border-l border-border pl-3">{new Date().toLocaleDateString("en-PK")}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => setGuideOpen(true)} title="Keyboard shortcuts (F1)"><Keyboard /> Shortcuts (F1)</Button>
+              <Button type="button" size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setGuideOpen(true)} title="Keyboard shortcuts (F1)"><Keyboard /> Shortcuts (F1)</Button>
               <StoreSwitcher />
             </div>
           </div>
           <section className="px-4 pb-5 pt-6 sm:min-h-48 sm:px-6 sm:pb-8">
             <div ref={custRef} className="flex flex-wrap items-center gap-2">
-              <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Customer name (Walk-in) · ↑↓ select · Enter pick" /></div>
-              <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Phone · ↑↓ select · Enter pick" /></div>
+              <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Customer name" /></div>
+              <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Phone" /></div>
               {balance?.found && Math.abs(balance.balance) > 0.009 ? (
                 <span title="Customer outstanding balance before this bill" className={`inline-flex shrink-0 items-center self-center rounded-full border px-3 py-1 text-xs font-semibold ${balance.balance > 0 ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary"}`}>
                   {balance.balance > 0 ? "Dues" : "Advance"}: Rs {money(Math.abs(balance.balance))}
@@ -933,13 +934,13 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               ) : null}
               <input aria-label="City / Area" className={`min-w-[100px] flex-[1_1_0%] ${inputCls}`} value={customerCityArea} onChange={(e) => { pickedCustomer.current = false; setCustomerCityArea(e.target.value); }} placeholder="City / Area" />
               <input aria-label="Customer address" className={`min-w-[150px] flex-[1.4_1_0%] ${inputCls}`} value={customerAddress} onChange={(e) => { pickedCustomer.current = false; setCustomerAddress(e.target.value); }} placeholder="Address (optional)" />
-              <input aria-label="Courier service" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={courierServiceName} onChange={(e) => { pickedCustomer.current = false; setCourierServiceName(e.target.value); }} placeholder="Courier service" />
+              <input aria-label="Courier service" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={courierServiceName} onChange={(e) => { pickedCustomer.current = false; setCourierServiceName(e.target.value); }} placeholder="Courier" />
               <input aria-label="Goods adda" className={`min-w-[110px] flex-[1_1_0%] ${inputCls}`} value={goodsAddaName} onChange={(e) => { pickedCustomer.current = false; setGoodsAddaName(e.target.value); }} placeholder="Goods adda" />
               <Button type="button" variant="outline" className="h-10 gap-1 px-2.5" onClick={() => setPartyOpen((o) => !o)} title="Add new party">
                 <UserPlus className="size-4" /> Party
               </Button>
             </div>
-            <p className="mt-1.5 text-[11px] text-muted-foreground"><K>Alt+C</K> customer name · <K>Alt+P</K> add new party</p>
+            <p className="mt-1.5 hidden text-[11px] text-muted-foreground sm:block"><K>Alt+C</K> customer name · <K>Alt+P</K> add new party</p>
             <CustomerPasteBox onApply={(c) => {
               if (c.name) setCustomerName(c.name);
               if (c.phone) setCustomerPhone(c.phone);
@@ -970,7 +971,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <Button type="button" size="sm" variant={estimate ? "default" : "ghost"} aria-pressed={estimate} onClick={() => setEstimate(true)} className="min-w-24 shadow-sm">Estimate</Button>
               <Button type="button" size="sm" variant="ghost" disabled={!cart.length} onClick={() => pc.preview(toChallan(receiptToDoc(receipt(displayedNumber || editing?.number || "Draft"), { date: new Date() })), false)} className="min-w-24 shadow-sm">D-O</Button>
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground"><K>Alt+E</K> switch Invoice / Estimate</p>
+            <p className="mt-1 hidden text-[11px] text-muted-foreground sm:block"><K>Alt+E</K> switch Invoice / Estimate</p>
             <BarcodeScannerDialog
               open={camOpen}
               onOpenChange={setCamOpen}
@@ -1463,12 +1464,12 @@ function Row({ a, b, bold }: { a: string; b: string; bold?: boolean }) {
 }
 
 function PosAlerts({ cfg, products, credit }: { cfg: ReturnType<typeof usePosAccess>["cfg"]; products: DbProduct[]; credit: { limit: number; after: number } | null }) {
-  const low = cfg.notify.lowStock && cfg.inventory.trackStock ? products.filter((p) => p.stock != null && p.stock > 0 && p.stock <= cfg.inventory.lowStockThreshold).length : 0;
+  const low = cfg.notify.lowStock && cfg.inventory.trackStock ? products.filter((p) => isLowStock(p.stock, p.minStock, cfg.inventory.lowStockThreshold)).length : 0;
   if (!low && !credit) return null;
   return (
     <div className="flex flex-wrap gap-2 text-xs">
       {credit && cfg.notify.creditLimit ? <span className="rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-destructive">Credit limit {money(credit.limit)} — outstanding after this bill {money(credit.after)}{cfg.sales.enforceCreditLimit ? " (will not save)" : ""}</span> : null}
-      {low ? <Link to="/inventory" className="rounded-full border border-border bg-muted px-3 py-1 text-foreground">{low} products low stock (≤ {cfg.inventory.lowStockThreshold})</Link> : null}
+      {low ? <Link to="/inventory" className="rounded-full border border-border bg-muted px-3 py-1 text-foreground">{low} products low stock</Link> : null}
     </div>
   );
 }
