@@ -4,24 +4,24 @@ export type SectionId =
    | "business" | "pos" | "sales" | "purchases" | "inventory" | "customers" | "payments" | "taxes"
   | "invoices" | "printing" | "printers" | "users" | "notifications" | "backup" | "audit" | "attendance" | "advanced";
 
-export const SECTIONS: { id: SectionId; label: string; keywords: string }[] = [
-  { id: "business", label: "Business", keywords: "business name logo address phone email website ntn gst tax id currency" },
-  { id: "pos", label: "POS", keywords: "pos billing barcode scanner search grid shortcuts keyboard cart" },
-  { id: "sales", label: "Sales", keywords: "sales credit udhaar discount cashier limit invoice numbering confirmation pdf after sale customer" },
-  { id: "purchases", label: "Purchases", keywords: "purchase numbering prefix supplier" },
-  { id: "inventory", label: "Inventory", keywords: "inventory stock negative low stock unit fractional decimal barcode out of stock" },
-   { id: "customers", label: "Parties", keywords: "customer supplier party phone credit limit reminder opening balance payable ledger" },
-  { id: "payments", label: "Payments", keywords: "payment method cash card bank jazzcash easypaisa credit custom default" },
-  { id: "taxes", label: "Taxes", keywords: "tax gst sales tax inclusive exclusive rate percentage" },
-  { id: "invoices", label: "Invoices", keywords: "invoice template fields logo signature terms footer columns sku barcode discount tax show hide" },
-  { id: "printing", label: "Printing", keywords: "print printing paper a4 a5 58mm 80mm thermal custom margin font copies auto print preview template design" },
-  { id: "printers", label: "Printers", keywords: "printer printers default test print thermal a4 a5 silent desktop" },
-  { id: "users", label: "Users & Permissions", keywords: "user staff role permission pin manager cashier salesman" },
-  { id: "notifications", label: "Notifications", keywords: "notification alert low stock reminder credit limit sync failed printer error" },
-  { id: "backup", label: "Backup & Data", keywords: "backup export csv excel data import products customers sales" },
-  { id: "audit", label: "Audit Logs", keywords: "audit log history reprint cancellation settings change price discount" },
-  { id: "attendance", label: "Attendance & Salary", keywords: "attendance biometric machine zkteco fingerprint face labour staff salary wages daily weekly monthly half day leave usb wifi expense" },
-  { id: "advanced", label: "Advanced", keywords: "advanced decimal precision timezone date format time currency formatting api session" },
+export const SECTIONS: { id: SectionId; label: string; keywords: string; group?: string; hint?: string }[] = [
+  { id: "business", label: "Business", keywords: "business name logo address phone email website ntn gst tax id currency", group: "Shop", hint: "Shop name, logo, address and contact details on every print" },
+  { id: "pos", label: "POS", keywords: "pos billing barcode scanner search grid shortcuts keyboard cart", group: "Billing & Sales", hint: "Billing screen behaviour, scanner and scale barcodes" },
+  { id: "sales", label: "Sales", keywords: "sales credit udhaar discount cashier limit invoice numbering confirmation pdf after sale customer", group: "Billing & Sales", hint: "Invoices, estimates, returns and D-O: credit, discount and barcode on print" },
+  { id: "purchases", label: "Purchases", keywords: "purchase numbering prefix supplier", group: "Purchases & Stock", hint: "Purchases, purchase orders and returns" },
+  { id: "inventory", label: "Inventory", keywords: "inventory stock negative low stock unit fractional decimal barcode out of stock", group: "Purchases & Stock", hint: "Stock, units, low-stock alerts and stock transfer print" },
+   { id: "customers", label: "Parties", keywords: "customer supplier party phone credit limit reminder opening balance payable ledger", group: "Parties", hint: "Customers and suppliers, credit limits and import" },
+  { id: "payments", label: "Payments", keywords: "payment method cash card bank jazzcash easypaisa credit custom default", group: "Billing & Sales", hint: "Payment methods shown at billing" },
+  { id: "taxes", label: "Taxes", keywords: "tax gst sales tax inclusive exclusive rate percentage", group: "Billing & Sales", hint: "Tax rates and inclusive / exclusive pricing" },
+  { id: "invoices", label: "Invoices", keywords: "invoice template fields logo signature terms footer columns sku barcode discount tax show hide", group: "Printing", hint: "Which fields and columns appear on printed documents" },
+  { id: "printing", label: "Printing", keywords: "print printing paper a4 a5 58mm 80mm thermal custom margin font copies auto print preview template design", group: "Printing", hint: "Paper size, design, fonts and print behaviour" },
+  { id: "printers", label: "Printers", keywords: "printer printers default test print thermal a4 a5 silent desktop", group: "Printing", hint: "Connected printers and defaults" },
+  { id: "users", label: "Users & Permissions", keywords: "user staff role permission pin manager cashier salesman", group: "Staff", hint: "Staff accounts, roles and permissions" },
+  { id: "notifications", label: "Notifications", keywords: "notification alert low stock reminder credit limit sync failed printer error", group: "System", hint: "Which alerts you receive" },
+  { id: "backup", label: "Backup & Data", keywords: "backup export csv excel data import products customers sales", group: "System", hint: "Export and import your data" },
+  { id: "audit", label: "Audit Logs", keywords: "audit log history reprint cancellation settings change price discount", group: "System", hint: "History of important changes" },
+  { id: "attendance", label: "Attendance & Salary", keywords: "attendance biometric machine zkteco fingerprint face labour staff salary wages daily weekly monthly half day leave usb wifi expense", group: "Staff", hint: "Attendance machines, labour and salary" },
+  { id: "advanced", label: "Advanced", keywords: "advanced decimal precision timezone date format time currency formatting api session", group: "System", hint: "Date, time, decimals and technical status" },
 ];
 
 export type Field = {
@@ -46,6 +46,14 @@ const tplOpts = (Object.keys(TEMPLATE_LABEL) as TemplateId[]).map((t) => ({ v: t
 const behOpts = [{ v: "auto", l: "Print directly" }, { v: "ask", l: "Preview / ask first" }, { v: "never", l: "Do not print" }];
 
 export const FIELDS: Field[] = [
+  // Per-page product barcode on print/PDF
+  { s: "sales", path: "printing.barcode.sale", label: "Show product barcode on sales invoice print/PDF", type: "bool", def: false },
+  { s: "sales", path: "printing.barcode.quotation", label: "Show product barcode on estimate print/PDF", type: "bool", def: false },
+  { s: "sales", path: "printing.barcode.return", label: "Show product barcode on sales return print/PDF", type: "bool", def: false },
+  { s: "sales", path: "printing.barcode.do", label: "Show product barcode on D-O print/PDF", type: "bool", def: false },
+  { s: "purchases", path: "printing.barcode.purchase", label: "Show product barcode on purchase / purchase order print/PDF", type: "bool", def: false },
+  { s: "purchases", path: "printing.barcode.purchase_return", label: "Show product barcode on purchase return print/PDF", type: "bool", def: false },
+  { s: "inventory", path: "printing.barcode.transfer", label: "Show product barcode on stock transfer print/PDF", type: "bool", def: false },
   // Business
   { s: "business", path: "business.name", label: "Business name (on print)", type: "text", placeholder: "HB Chemicals Pakistan" },
   { s: "business", path: "business.address", label: "Address", type: "textarea" },

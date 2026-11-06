@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { doOutput } from "@/lib/print/do";
 import { usePosAccess } from "@/components/pos-access";
-import { FORMAT_LABEL, TEMPLATE_LABEL, type PaperFormat, type TemplateId } from "@/lib/pos-config";
+import { FORMAT_LABEL, TEMPLATE_LABEL, barcodePageOf, type PaperFormat, type TemplateId } from "@/lib/pos-config";
 import { logPosEvent } from "@/lib/print-admin.functions";
 import { downloadPdf, printBridge, printDocument, resolvePrinter } from "@/lib/print/dispatch";
 import { renderPrint, type PrintDoc } from "@/lib/print/render";
