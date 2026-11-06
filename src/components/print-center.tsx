@@ -117,6 +117,20 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   }, [spec]);
 
   const printer = resolvePrinter(cfg, doc.kind, format);
+  const doPrint = async () => { if (busy) return; setBusy(true); await onPrint(output, { format, template, copies: Math.max(1, Number(copies) || 1) }); setBusy(false); };
+  const printRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { printRef.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (wa || mail) return;
+      const t = e.target as HTMLElement | null;
+      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.key === "Enter") { e.preventDefault(); void doPrint(); }
+      else if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const bridge = printBridge();
 
   return (
@@ -161,7 +175,7 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
           <Button variant="outline" onClick={() => setWa(true)}><MessageCircle /> WhatsApp</Button>
           <Button variant="outline" onClick={() => setMail(true)}><Mail /> Email PDF</Button>
           <Button variant="outline" disabled={busy} onClick={async () => { setBusy(true); await onPdf(output, { format, template }); setBusy(false); }}><Download /> Save PDF</Button>
-          <Button disabled={busy} onClick={async () => { setBusy(true); await onPrint(output, { format, template, copies: Math.max(1, Number(copies) || 1) }); setBusy(false); }}><Printer /> Print</Button>
+          <Button ref={printRef} disabled={busy} onClick={() => void doPrint()} title="Press Enter to print"><Printer /> Print (Enter)</Button>
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>
       </div>
