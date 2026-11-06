@@ -16,7 +16,7 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/_authenticated/attendance")({
   head: () => ({
     meta: [
-      { title: "Attendance & Salary — HB POS" },
+      { title: "Attendance & Salary — HBPOS" },
       { name: "description", content: "Labour attendance from biometric machines or manual entry, with live salary calculation linked to expenses." },
       { property: "og:title", content: "Attendance & Salary — HB POS" },
       { property: "og:description", content: "Labour attendance and automatic salary." },

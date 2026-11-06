@@ -23,7 +23,7 @@ import { BarcodeScannerDialog } from "@/components/barcode-scanner";
 export const Route = createFileRoute("/_authenticated/returns")({
   head: () => ({
     meta: [
-      { title: "Sales Returns — HB POS" },
+      { title: "Sales Returns — HBPOS" },
       { name: "description", content: "Full or partial return from an old bill, refund or customer credit, stock restored automatically." },
       { property: "og:title", content: "Sales Returns — HB POS" },
       { property: "og:description", content: "Sales return aur refund history." },

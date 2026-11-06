@@ -30,7 +30,7 @@ import { UnitsPanel, CategoriesPanel } from "@/components/units-categories";
 export const Route = createFileRoute("/_authenticated/pos-dashboard")({
   head: () => ({
     meta: [
-      { title: "POS Dashboard — HB Chemicals Pakistan" },
+      { title: "POS Dashboard — HBPOS" },
       { name: "description", content: "Sales, profit, stock, credit and cash progress for the POS at a glance." },
       { property: "og:title", content: "POS Dashboard — HB Chemicals Pakistan" },
       { property: "og:description", content: "Sales, profit, stock, credit and cash progress for the POS at a glance." },

@@ -16,7 +16,7 @@ import { usePosAccess } from "@/components/pos-access";
 export const Route = createFileRoute("/_authenticated/ledger")({
   head: () => ({
     meta: [
-      { title: "Customer Ledger (Credit) — HB POS" },
+      { title: "Customer Ledger (Credit) — HBPOS" },
       { name: "description", content: "Customer credit, running balance ledger, receive payments and print statements." },
       { property: "og:title", content: "Customer Ledger — HB POS" },
       { property: "og:description", content: "Customer credit and statements." },

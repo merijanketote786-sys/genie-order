@@ -28,7 +28,7 @@ import { purchaseSaveError } from "@/lib/purchase-save-guard";
 export const Route = createFileRoute("/_authenticated/purchases")({
   head: () => ({
     meta: [
-      { title: "Purchases — HB POS" },
+      { title: "Purchases — HBPOS" },
       { name: "description", content: "Purchase invoice, supplier credit, purchase return — stock updates automatically." },
       { property: "og:title", content: "Purchases — HB POS" },
       { property: "og:description", content: "Purchase and purchase return history." },
