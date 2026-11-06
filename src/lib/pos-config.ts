@@ -8,6 +8,15 @@ export type DocKind =
   | "pos" | "sale" | "quotation" | "return" | "purchase" | "purchase_return"
   | "statement" | "receipt" | "expense" | "report";
 export type PrinterRole = "sales" | "pos" | "a4" | "a5" | "thermal" | "report";
+export type BarcodePage = "sale" | "quotation" | "return" | "do" | "purchase" | "purchase_return" | "transfer";
+/** Which per-page barcode setting applies to a printed document. */
+export function barcodePageOf(doc: { kind: string; title?: string }): BarcodePage | null {
+  if (doc.title === "D-O") return "do";
+  if (/stock transfer/i.test(doc.title ?? "")) return "transfer";
+  if (doc.kind === "pos" || doc.kind === "sale") return "sale";
+  if (doc.kind === "quotation" || doc.kind === "return" || doc.kind === "purchase" || doc.kind === "purchase_return") return doc.kind;
+  return null;
+}
 export type ColKey = "sku" | "barcode" | "unit" | "qty" | "rate" | "discount" | "tax";
 export type FieldKey =
   | "logo" | "businessName" | "address" | "phone" | "email" | "website" | "taxId"
@@ -76,6 +85,8 @@ export type PosConfig = {
     templates?: Partial<Record<PaperFormat, TemplateId>>;
     behavior?: Partial<Record<"pos" | "sale" | "quotation" | "return" | "purchase" | "receipt", PrintBehavior>>;
     fields?: Partial<Record<FieldKey, boolean>>;
+    /** Per-page "show product barcode" on print/PDF (set in POS Settings). */
+    barcode?: Partial<Record<BarcodePage, boolean>>;
     columns?: Partial<Record<ColKey, boolean>>;
     colWidths?: Partial<Record<"item" | ColKey | "total", number>>;
     layout?: {
@@ -153,6 +164,7 @@ export function resolveCfg(c: PosConfig = {}) {
       fields: new Proxy(pr.fields ?? {}, { get: (t, k: string) => (t as Record<string, boolean | undefined>)[k] ?? true }) as Record<FieldKey, boolean>,
       columns: { sku: false, barcode: false, unit: true, qty: true, rate: true, discount: true, tax: true, ...(pr.columns ?? {}) } as Record<ColKey, boolean>,
       colWidths: pr.colWidths ?? {},
+      barcode: pr.barcode ?? {},
       layout: { marginTop: 12, marginBottom: 12, marginLeft: 12, marginRight: 12, fontPt: 10, tableFontPt: 9.5, headerPt: 18, footerPt: 8.5, logoMm: 18, logoAlign: "left" as const, lineHeight: 1.35, copies: 1, ...(pr.layout ?? {}) },
       a5: { orientation: "portrait" as const, marginMm: 7, fontPt: 8.5, logoMm: 12, footer: "", signature: false, ...(pr.a5 ?? {}), columns: { sku: false, barcode: false, unit: true, qty: true, rate: true, discount: false, tax: false, ...(pr.a5?.columns ?? {}) } as Record<ColKey, boolean> },
       thermal: { fontPt: 8.5, showQtyRate: true, boldTotal: true, showBarcode: false, showQr: false, showCustomer: true, footer: "", feedLines: 3, marginMm: 2, ...(pr.thermal ?? {}) },

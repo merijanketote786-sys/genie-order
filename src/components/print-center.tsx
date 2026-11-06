@@ -13,7 +13,6 @@ import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { listInventory } from "@/lib/inventory.functions";
 
-const BARCODE_PREF = "pos-pdf-show-barcode";
 
 const PX_PER_MM = 96 / 25.4;
 
@@ -81,11 +80,8 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   const [includeCustomer, setIncludeCustomer] = useState(true);
   const [includeDelivery, setIncludeDelivery] = useState(true);
   const hasItems = !!(doc.lines?.length || doc.table?.rows.length);
-  const [showBarcode, setShowBarcodeState] = useState<boolean>(() => {
-    try { const v = localStorage.getItem(BARCODE_PREF); if (v != null) return v === "1"; } catch { /* ignore */ }
-    return format === "a5" ? cfg.printing.a5.columns.barcode : cfg.printing.columns.barcode;
-  });
-  const setShowBarcode = (v: boolean) => { setShowBarcodeState(v); try { localStorage.setItem(BARCODE_PREF, v ? "1" : "0"); } catch { /* ignore */ } };
+  const bcPage = barcodePageOf(doc);
+  const showBarcode = (bcPage ? cfg.printing.barcode[bcPage] : undefined) ?? (format === "a5" ? cfg.printing.a5.columns.barcode : cfg.printing.columns.barcode);
   const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), staleTime: 60_000, enabled: hasItems && showBarcode });
   const codeByName = useMemo(() => {
     const m = new Map<string, string>();
@@ -137,9 +133,6 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
           <label className="flex items-center gap-1 text-xs text-muted-foreground">Copies<input className="h-9 w-14 rounded-md border border-border bg-background px-2 text-sm" inputMode="numeric" value={copies} onChange={(e) => setCopies(e.target.value.replace(/\D/g, "").slice(0, 2))} aria-label="Copies" /></label>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Cancel"><X /></Button>
         </div>
-        {hasItems && <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-3 py-2 text-sm text-foreground">
-          <label className="flex items-center gap-2"><Switch checked={showBarcode} onCheckedChange={setShowBarcode} aria-label="Show product barcode" />Show product barcode</label>
-        </div>}
         {doc.title === "D-O" && <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-3 py-2 text-sm text-foreground">
           <label className="flex items-center gap-2"><Switch checked={includeCustomer} onCheckedChange={setIncludeCustomer} aria-label="Print customer details" />Print customer details</label>
           <label className="flex items-center gap-2"><Switch checked={includeDelivery} onCheckedChange={setIncludeDelivery} aria-label="Print delivery method" />Print delivery method</label>
