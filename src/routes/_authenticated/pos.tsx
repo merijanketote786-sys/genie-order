@@ -90,6 +90,7 @@ function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClo
 }
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useConvertConfirm } from "@/components/convert-confirm";
 
 export const Route = createFileRoute("/_authenticated/pos")({
   head: () => ({
@@ -893,6 +894,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     <Shell title="POS Billing" subtitle="Counter + phone sales" active="/pos" wide>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         {tabbed ? null : <PosSubnav />}
+        {convertConfirmEl}
         <ProductEditDialog name={editItem} onClose={() => setEditItem(null)} onSaved={onItemSaved} />
         {guideOpen ? <ShortcutGuide onClose={() => setGuideOpen(false)} /> : null}
         {pinNode}
