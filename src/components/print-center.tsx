@@ -89,7 +89,8 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), staleTime: 60_000, enabled: hasItems && showBarcode });
   const codeByName = useMemo(() => {
     const m = new Map<string, string>();
-    for (const p of inv ?? []) { const c = p.barcode || p.sku; if (c) m.set(p.name.trim().toLowerCase(), c); }
+    const rows = inv && !Array.isArray(inv) ? [...inv.products, ...inv.inactive] : [];
+    for (const p of rows) { const c = p.barcode || p.sku; if (c) m.set(p.name.trim().toLowerCase(), c); }
     return m;
   }, [inv]);
   const output = useMemo(() => {
