@@ -145,6 +145,19 @@ function RootComponent() {
     void import("@/lib/offline-boot").then((m) => { if (!cancelled) stop = m.bootOffline(queryClient); });
     return () => { cancelled = true; stop?.(); };
   }, [queryClient]);
+  // After an app update, old page files disappear; reload once to fetch the new ones instead of a blank screen.
+  useEffect(() => {
+    const KEY = "pos-chunk-reload";
+    const stale = (m: string) => /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(m);
+    const reload = () => { try { if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 15000) return; sessionStorage.setItem(KEY, String(Date.now())); } catch { /* ignore */ } window.location.reload(); };
+    const onPre = (e: Event) => { e.preventDefault(); reload(); };
+    const onRej = (e: PromiseRejectionEvent) => { if (stale(String((e.reason as Error)?.message ?? e.reason))) reload(); };
+    const onErr = (e: ErrorEvent) => { if (stale(String(e.message))) reload(); };
+    window.addEventListener("vite:preloadError", onPre);
+    window.addEventListener("unhandledrejection", onRej);
+    window.addEventListener("error", onErr);
+    return () => { window.removeEventListener("vite:preloadError", onPre); window.removeEventListener("unhandledrejection", onRej); window.removeEventListener("error", onErr); };
+  }, []);
 
 
   return (
