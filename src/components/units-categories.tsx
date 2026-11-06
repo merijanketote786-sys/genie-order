@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Pencil, Plus, Trash2, Check, X, ArrowUpFromLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { posInput } from "@/components/pos-subnav";
@@ -119,6 +121,15 @@ export function UnitsPanel() {
   const [q, setQ] = useState("");
   const all = data ?? [];
   const mains = all.filter((u) => !u.parent_id || !all.some((m) => m.id === u.parent_id));
+  const used = useQuery({ queryKey: ["pos-product-units"], staleTime: 60_000, queryFn: async () => {
+    const { data: rows, error } = await supabase.from("products").select("unit").eq("is_active", true).limit(5000);
+    if (error) throw error;
+    const m = new Map<string, string>();
+    for (const r of rows ?? []) { const t = String(r.unit ?? "").trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }
+    return [...m.values()];
+  } }).data ?? [];
+  const savedNames = new Set(all.map((u) => u.name.trim().toLowerCase()));
+  const unsaved = used.filter((n) => !savedNames.has(n.toLowerCase()) && (!q || n.toLowerCase().includes(q.toLowerCase())));
   const shown = mains.filter((m) => !q || [m, ...all.filter((s) => s.parent_id === m.id)].some((x) => x.name.toLowerCase().includes(q.toLowerCase())));
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-4">
@@ -132,6 +143,19 @@ export function UnitsPanel() {
         </div>
       </section>
       <input className={posInput} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search units" aria-label="Search units" />
+      {unsaved.length ? (
+        <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+          <p className="text-sm font-bold text-foreground">Units already used by your items ({unsaved.length})</p>
+          <p className="text-xs text-muted-foreground">These units are on your products but not set up here yet. Tap Set up to add one, then add its sub units and conversions below.</p>
+          <ul className="flex flex-wrap gap-2">{unsaved.map((n) => (
+            <li key={n} className="flex items-center gap-1 rounded-lg border border-border bg-background py-1 pl-3 pr-1 text-sm">
+              <span className="font-semibold text-foreground">{n}</span>
+              <Button size="sm" variant="outline" className="h-7" onClick={() => void run(() => catalog.addUnit({ name: n }), `${n} set up`, refresh)}><Plus className="size-3.5" />Set up</Button>
+            </li>
+          ))}</ul>
+        </section>
+      ) : null}
+      <p className="text-sm font-bold text-foreground">Saved units ({mains.length} main, {all.length - mains.length} sub)</p>
       {isError ? <p className="text-sm text-destructive">Units could not load. <button className="underline" onClick={() => refetch()}>Retry</button></p> : null}
       {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !shown.length ? <p className="text-sm text-muted-foreground">No units saved yet.</p> : null}
       {shown.map((m) => <MainCard key={m.id} u={m} subs={all.filter((s) => s.parent_id === m.id)} mains={mains} refresh={refresh} />)}
