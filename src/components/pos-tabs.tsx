@@ -189,7 +189,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
             );
           })}
         </div>
-          <Button type="button" size="icon-sm" variant="outline" onClick={addTab} aria-label="New bill" title="New bill" className="mb-1 ml-1 shrink-0 rounded-md">
+          <Button type="button" size="icon-sm" variant="outline" onClick={addTab} aria-label="New bill" title="New bill" className="mb-1 ml-1 size-10 shrink-0 rounded-md sm:size-8">
             <Plus className="size-4" />
           </Button>
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
