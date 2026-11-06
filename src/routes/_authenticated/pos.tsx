@@ -661,6 +661,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
   const submitLock = useRef(false);
   const docRef = useRef<string>(newRef());
+  const [askConvert, convertConfirmEl] = useConvertConfirm();
   const checkout = async (rawKind: "sale" | "held" | "quotation", print: boolean) => {
     const kind = estimate && rawKind === "sale" ? "quotation" : rawKind;
     if (!cart.length || saving || submitLock.current) return;
@@ -681,6 +682,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       toast.error("Decimal quantity not allowed (Settings > Inventory)");
       return;
     }
+    if (kind === "sale" && editing?.docType === "quotation" && editing.id && !(await askConvert(editing.number))) return;
     if (kind === "sale" && cfg.sales.confirmBeforeSave && !window.confirm(`Save bill? Total Rs ${money(total)}`)) return;
     submitLock.current = true;
     setSaving(true);
