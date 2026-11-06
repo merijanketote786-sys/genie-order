@@ -9,7 +9,7 @@ import {
   AlertTriangle, BarChart3, Boxes, FileText, HandCoins, Landmark, Notebook, Receipt, RefreshCw,
   ShoppingCart, TrendingUp, Truck, Undo2, Users, Wallet,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, Factory, Users as PartiesIcon } from "lucide-react";
 import { ItemsDialog } from "@/components/items-dialog";
 import { StockTransferDialog } from "@/components/store-switcher";
@@ -22,7 +22,7 @@ import { PaymentInOutDialog } from "@/components/payment-in-out-dialog";
 import { ManufactureDialog } from "@/components/manufacture-dialog";
 import { useMfgStatus } from "@/components/mfg-gate";
 import { CashCountPanel, MoneyAccountsPanel } from "@/components/money-accounts";
-import { ChevronDown, LayoutGrid, Ruler, Tags } from "lucide-react";
+import { ChevronDown, LayoutGrid, List, Ruler, Tags } from "lucide-react";
 import { EMBED_PAGES, EmbedPage, GuardedPopup } from "@/components/side-work";
 import { UnitsPanel, CategoriesPanel } from "@/components/units-categories";
 
@@ -87,6 +87,8 @@ function PosDashboardPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [payDir, setPayDir] = useState<"in" | "out">("in");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [view, setView] = useState<"list" | "grid">("list");
+  useEffect(() => { try { if (localStorage.getItem("pos-quick-view") === "grid") setView("grid"); } catch { /* ignore */ } }, []);
   const [pop, setPop] = useState<{ title: string; kind?: "cash" | "bank" | "units" | "categories"; to?: string } | null>(null);
   const page = (to: string, title: string) => () => setPop({ title, to });
   const attOn = can("manage_expenses") && (config as unknown as { attendance?: { enabled?: boolean } }).attendance?.enabled !== false;
@@ -152,9 +154,26 @@ function PosDashboardPage() {
             <Button className="flex-1 justify-between" variant={menuOpen ? "default" : "outline"} onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
               <span className="flex items-center gap-2"><LayoutGrid className="size-4" /> Quick actions</span><ChevronDown className={`size-4 transition-transform ${menuOpen ? "rotate-180" : ""}`} />
             </Button>
+            <Button variant="outline" size="icon" onClick={() => { const n = view === "grid" ? "list" : "grid"; setView(n); setMenuOpen(true); try { localStorage.setItem("pos-quick-view", n); } catch { /* ignore */ } }} aria-label={view === "grid" ? "Show as list" : "Show as grid"} title={view === "grid" ? "List view" : "Grid view"}>{view === "grid" ? <List /> : <LayoutGrid />}</Button>
             <Button variant="ghost" size="sm" onClick={() => q.refetch()} disabled={q.isFetching}><RefreshCw className={`size-4 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh</Button>
           </div>
-          {menuOpen ? (
+          {menuOpen && view === "grid" ? (
+            <div className="space-y-3 border-t border-border p-3">
+              {groups.map((g) => g.items.length ? (
+                <div key={g.title}>
+                  <p className="mb-1.5 text-[11px] font-bold uppercase text-muted-foreground">{g.title}</p>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
+                    {g.items.map((it) => (
+                      <button key={it.label} type="button" onClick={() => { setMenuOpen(false); it.run(); }} className="flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-xl border border-border bg-background p-2 text-center text-xs font-semibold text-foreground hover:border-primary hover:bg-muted">
+                        <span className="grid size-9 place-items-center rounded-lg bg-primary/15 text-primary"><it.icon className="size-5" /></span>
+                        <span className="leading-tight">{it.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null)}
+            </div>
+          ) : menuOpen ? (
             <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {groups.map((g) => g.items.length ? (
                 <div key={g.title}>

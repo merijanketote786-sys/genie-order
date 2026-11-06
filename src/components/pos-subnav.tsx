@@ -13,7 +13,7 @@ import { getMyAccess } from "@/lib/admin.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import type { PosPerm } from "@/lib/pos-access.functions";
-import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, QrCode, CircleHelp, Shield, ArrowRightLeft } from "lucide-react";
+import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, ArrowRightLeft } from "lucide-react";
 
 const ITEMS = [
   { to: "/pos-dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "view_pos" },
@@ -121,6 +121,17 @@ const FEATURES: { label: string; to: string; kw: string }[] = [
 const LABELS: Record<string, string> = { items: "Items", "stock-transfer": "Stock transfer", "attendance-mark": "Mark attendance" };
 
 const ORDER_KEY = "pos-sidebar-order";
+const OPEN_KEY = "pos-sidebar-open-groups";
+/** Side menu groups: related screens sit together in one dropdown. */
+const GROUPS: { title: string; keys: string[] }[] = [
+  { title: "Home", keys: ["/pos-dashboard", "/pos-guide", "/admin"] },
+  { title: "Sales", keys: ["/pos", "/pos-invoices", "/returns", "/shifts", "/shipments"] },
+  { title: "Purchases & Stock", keys: ["/purchases", "/inventory", "items", "stock-transfer", "/pos-labels", "/fixed-assets"] },
+  { title: "Parties & Money", keys: ["/parties", "/ledger", "/expenses", "/daybook", "/accounting"] },
+  { title: "Staff", keys: ["/attendance", "attendance-mark"] },
+  { title: "Reports", keys: ["/reports"] },
+  { title: "Settings", keys: ["/pos-settings"] },
+];
 const ALL_KEYS = [...ITEMS.map((i) => i.to as string), "items", "stock-transfer", "attendance-mark", "/pos-guide", "/admin"];
 
 function sortByOrder(keys: string[], order: string[]) {
@@ -142,6 +153,9 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [dragKey, setDragKey] = useState<string | null>(null);
   const orderRef = useRef<string[]>([]);
   const [q, setQ] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem(OPEN_KEY) || "{}"); if (v && typeof v === "object") setOpenGroups(v); } catch { /* ignore */ } }, []);
+  const toggleGroup = (t: string, v: boolean) => setOpenGroups((o) => { const n = { ...o, [t]: v }; try { localStorage.setItem(OPEN_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const navigate = useNavigate();
   // On Billing, other screens open over the open bills instead of leaving the page.
   const side = useSideWork();
@@ -206,18 +220,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const rowCls = "flex min-h-11 flex-1 items-center gap-3 rounded-md px-2 text-sm font-semibold transition-colors";
   const idle = "text-sidebar-muted hover:bg-sidebar-accent/60 hover:text-sidebar-foreground";
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="POS navigation">
-        <FirmSwitcher />
-        <div className="relative mb-3">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search features..." aria-label="Search POS features"
-            onKeyDown={(e) => { if (e.key === "Enter" && (keys[0] || featHits[0])) { e.preventDefault(); openKey(keys[0] ?? featHits[0].to); } else if (e.key === "Escape") setQ(""); }}
-            className="h-10 w-full rounded-lg border border-sidebar-border bg-background pl-8 pr-3 text-sm text-foreground outline-none focus:border-primary" />
-        </div>
-        {ql && !keys.length && !featHits.length ? <p className="px-3 text-xs text-sidebar-muted">No feature found</p> : null}
-        {keys.map((k) => {
+  const renderRow = (k: string) => {
           let body: React.ReactNode;
           if (k === "/admin" || k === "/pos-guide") {
             const Icon = k === "/admin" ? Shield : CircleHelp;
@@ -248,6 +251,32 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 <GripVertical className="size-4" />
               </span>
               {body}
+            </div>
+          );
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="POS navigation">
+        <FirmSwitcher />
+        <div className="relative mb-3">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search features..." aria-label="Search POS features"
+            onKeyDown={(e) => { if (e.key === "Enter" && (keys[0] || featHits[0])) { e.preventDefault(); openKey(keys[0] ?? featHits[0].to); } else if (e.key === "Escape") setQ(""); }}
+            className="h-10 w-full rounded-lg border border-sidebar-border bg-background pl-8 pr-3 text-sm text-foreground outline-none focus:border-primary" />
+        </div>
+        {ql && !keys.length && !featHits.length ? <p className="px-3 text-xs text-sidebar-muted">No feature found</p> : null}
+        {ql ? keys.map(renderRow) : GROUPS.map((g) => {
+          const gk = sortByOrder(g.keys.filter((k) => visible.includes(k)), order);
+          if (!gk.length) return null;
+          if (gk.length === 1) return renderRow(gk[0]);
+          const isOpen = openGroups[g.title] ?? gk.includes(pathname);
+          return (
+            <div key={g.title}>
+              <button type="button" onClick={() => toggleGroup(g.title, !isOpen)} aria-expanded={isOpen} className="flex min-h-10 w-full items-center justify-between rounded-md px-2 text-[11px] font-bold uppercase tracking-wide text-sidebar-muted hover:bg-sidebar-accent/40">
+                {g.title}<ChevronDown className={`size-4 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+              </button>
+              {isOpen ? <div className="space-y-1 pl-1">{gk.map(renderRow)}</div> : null}
             </div>
           );
         })}
