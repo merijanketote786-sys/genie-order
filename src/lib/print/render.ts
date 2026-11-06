@@ -31,7 +31,9 @@ export type PrintDoc = {
   /** Values entered for this bill; when absent, saved template custom fields are used. */
   customFields?: InvoiceCustomField[];
   /** Statements / reports ke liye free table */
-  table?: { head: string[]; rows: (string | number)[][]; align?: ("l" | "r")[] };
+  table?: { head: string[]; rows: (string | number)[][]; align?: ("l" | "r")[]; /** per-row product barcode, shown after the first column when showBarcode */ barcodes?: (string | undefined)[] };
+  /** Per-output override of the Barcode column (PDF/print preview toggle). */
+  showBarcode?: boolean;
   currency?: string;
 };
 
@@ -134,7 +136,7 @@ function pageHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, tpl: Tem
     const colDefs: { key: string; label: string; r?: boolean; show: boolean }[] = [
       { key: "item", label: "Item", show: true },
       { key: "sku", label: "SKU", show: cols.sku },
-      { key: "barcode", label: "Barcode", show: cols.barcode },
+      { key: "barcode", label: "Barcode", show: doc.showBarcode ?? cols.barcode },
       { key: "unit", label: "Unit", show: cols.unit },
       { key: "qty", label: "Qty", r: true, show: cols.qty },
       { key: "rate", label: "Rate", r: true, show: cols.rate },
@@ -161,8 +163,10 @@ function pageHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, tpl: Tem
       .join("")}</tbody></table>`;
   }
   if (doc.table) {
-    const al = doc.table.align ?? [];
-    body += `<table class=items><thead><tr>${doc.table.head.map((h, i) => `<th class="fs-tableHeader${al[i] === "r" ? " r" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${doc.table.rows
+    const bc = doc.showBarcode && doc.table.barcodes?.some(Boolean) ? doc.table.barcodes : null;
+    const tb = bc ? { head: [doc.table.head[0], "Barcode", ...doc.table.head.slice(1)], rows: doc.table.rows.map((r, i) => [r[0], bc[i] ?? "", ...r.slice(1)]), align: doc.table.align ? [doc.table.align[0] ?? "l", "l" as const, ...doc.table.align.slice(1)] : undefined } : doc.table;
+    const al = tb.align ?? [];
+    body += `<table class=items><thead><tr>${tb.head.map((h, i) => `<th class="fs-tableHeader${al[i] === "r" ? " r" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${tb.rows
       .map((r) => `<tr>${r.map((v, i) => `<td class="fs-${i === 0 ? "item" : "amount"}${al[i] === "r" ? " r" : ""}">${esc(typeof v === "number" ? m(v) : v)}</td>`).join("")}</tr>`)
       .join("")}</tbody></table>`;
   }
