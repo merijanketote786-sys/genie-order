@@ -11,7 +11,7 @@ import { listInventory } from "@/lib/inventory.functions";
 import { useActiveStore } from "@/components/store-switcher";
 import { usePrintCenter, type PreviewAction } from "@/components/print-center";
 import type { PrintDoc } from "@/lib/print/render";
-import { transferDoc } from "@/lib/transfer-doc";
+import { transferDoc, transferShareText } from "@/lib/transfer-doc";
 import {
   closeTransferOrder, createTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
   type OpenedTransfer, type TransferLine, type TransferStatus,
@@ -32,9 +32,6 @@ function StatusBadge({ s }: { s: TransferStatus }) {
   return <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${map[s]}`}>{label[s]}</span>;
 }
 
-function shareText(ref: string, from: string, to: string, items: Array<{ name: string; qty: number; unit: string }>) {
-  return [`Stock transfer order ${ref}`, `From: ${from}`, `To: ${to}`, "Items:", ...items.map((i) => `- ${i.name}: ${fmtQty(i.qty)} ${i.unit}`), "", `Enter reference ${ref} in Stock transfer → Send stock to transfer.`].join("\n");
-}
 const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast.success("Copied"), () => toast.error("Copy failed"));
 const whatsapp = (t: string) => openWhatsApp(null, t);
 
@@ -177,7 +174,7 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
       const r = await createTransferOrder({ data: { fromStore: from, toStore: to, note, items: list } });
       const toName = myStores.find((s) => s.id === to)?.name ?? "";
       const lines = items.map((i) => ({ name: i.name, qty: Number(i.qty), unit: i.unit }));
-      const text = shareText(r.refNo, fromLabel(), toName, lines);
+      const text = transferShareText({ refNo: r.refNo, status: "open", createdAt: new Date(), from: fromLabel(), to: toName, note, items: lines });
       setDone({ ref: r.refNo, text });
       pv.show(transferDoc({ id: r.id, refNo: r.refNo, status: "open", createdAt: new Date(), from: fromLabel(), to: toName, note, items: lines }), [
         { label: "Copy ref", icon: <Copy className="size-4" />, onClick: () => copy(r.refNo) },
@@ -210,18 +207,18 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
     <div className="min-w-0 space-y-3">
       <p className="text-xs text-muted-foreground">Request stock for your store. The sending store will see this order and can transfer only with its reference number.</p>
       <div className="grid gap-2 sm:grid-cols-2">
-        <label className="min-w-0 text-xs text-muted-foreground">Send to (my store)
-          <select className={inp} value={to} onChange={(e) => setTo(e.target.value)} aria-label="Receiving store">
-            {myStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
-        <label className="min-w-0 text-xs text-muted-foreground">Request from
+        <label className="min-w-0 text-xs text-muted-foreground">From (sending store)
           <select className={inp} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Sending store">
             {fromOptions.map((f) => (
               <optgroup key={f.firmId} label={f.current ? `${f.firmName} (this firm)` : f.firmName}>
                 {f.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </optgroup>
             ))}
+          </select>
+        </label>
+        <label className="min-w-0 text-xs text-muted-foreground">To (my receiving store)
+          <select className={inp} value={to} onChange={(e) => setTo(e.target.value)} aria-label="Receiving store">
+            {myStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       </div>
@@ -432,7 +429,7 @@ function OrdersTab() {
     <ul className="space-y-2">
       {rows.map((o) => {
         const fromName = o.otherFirm ? `${o.fromStore} (${o.fromFirm})` : o.fromStore;
-        const text = shareText(o.refNo, fromName, o.toStore, o.items);
+        const text = transferShareText({ refNo: o.refNo, status: o.status, createdAt: o.createdAt, from: fromName, to: o.toStore, note: o.note, closeNote: o.closeNote, items: o.items });
         const preview = () => pv.show(
           transferDoc({ id: o.id, refNo: o.refNo, status: o.status, createdAt: o.createdAt, from: fromName, to: o.toStore, note: o.note, closeNote: o.closeNote, items: o.items }),
           o.status === "open" ? [
