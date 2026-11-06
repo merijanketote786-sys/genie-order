@@ -124,7 +124,7 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
     const onKey = (e: KeyboardEvent) => {
       if (wa || mail) return;
       const t = e.target as HTMLElement | null;
-      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (t && /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName)) return;
       if (e.key === "Enter") { e.preventDefault(); void doPrint(); }
       else if (e.key === "Escape") { e.preventDefault(); onClose(); }
     };
