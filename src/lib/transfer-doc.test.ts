@@ -18,3 +18,12 @@ test("transfer order preview shows sent quantity once transferred", () => {
   assert.ok(d.table?.head.includes("Qty sent"));
   assert.equal(d.table?.rows[0][3], "4");
 });
+
+test("transfer WhatsApp text lists sender before receiver and every item", async () => {
+  const { transferShareText } = await import("./transfer-doc");
+  const t = transferShareText({ ...base, status: "open", note: "urgent" });
+  assert.ok(t.indexOf("From (sending store): shop warehouse") < t.indexOf("To (receiving store): shop"));
+  assert.ok(t.includes("1. Glycerine — 5 kg"));
+  assert.ok(t.includes("Note: urgent"));
+  assert.ok(t.includes("enter reference STO-00004"));
+});

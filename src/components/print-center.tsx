@@ -10,6 +10,10 @@ import { Download, Loader2, Mail, MessageCircle, Printer, X } from "lucide-react
 import { EmailSendDialog, WhatsAppSendDialog } from "@/components/whatsapp-send";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+import { listInventory } from "@/lib/inventory.functions";
+
+const BARCODE_PREF = "pos-pdf-show-barcode";
 
 const PX_PER_MM = 96 / 25.4;
 
@@ -76,7 +80,30 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   const [mail, setMail] = useState(false);
   const [includeCustomer, setIncludeCustomer] = useState(true);
   const [includeDelivery, setIncludeDelivery] = useState(true);
-  const output = useMemo(() => doOutput(doc, includeCustomer, includeDelivery), [doc, includeCustomer, includeDelivery]);
+  const hasItems = !!(doc.lines?.length || doc.table?.rows.length);
+  const [showBarcode, setShowBarcodeState] = useState<boolean>(() => {
+    try { const v = localStorage.getItem(BARCODE_PREF); if (v != null) return v === "1"; } catch { /* ignore */ }
+    return format === "a5" ? cfg.printing.a5.columns.barcode : cfg.printing.columns.barcode;
+  });
+  const setShowBarcode = (v: boolean) => { setShowBarcodeState(v); try { localStorage.setItem(BARCODE_PREF, v ? "1" : "0"); } catch { /* ignore */ } };
+  const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), staleTime: 60_000, enabled: hasItems && showBarcode });
+  const codeByName = useMemo(() => {
+    const m = new Map<string, string>();
+    const rows = inv && !Array.isArray(inv) ? [...inv.products, ...inv.inactive] : [];
+    for (const p of rows) { const c = p.barcode || p.sku; if (c) m.set(p.name.trim().toLowerCase(), c); }
+    return m;
+  }, [inv]);
+  const output = useMemo(() => {
+    const base = doOutput(doc, includeCustomer, includeDelivery);
+    if (!hasItems) return base;
+    const find = (n: unknown) => codeByName.get(String(n ?? "").trim().toLowerCase());
+    return {
+      ...base,
+      showBarcode,
+      lines: showBarcode ? base.lines?.map((l) => (l.barcode ? l : { ...l, barcode: find(l.name) ?? l.sku })) : base.lines,
+      table: base.table && showBarcode ? { ...base.table, barcodes: base.table.rows.map((r) => find(r[0])) } : base.table,
+    };
+  }, [doc, includeCustomer, includeDelivery, hasItems, showBarcode, codeByName]);
   const boxRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(1);
@@ -110,6 +137,9 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
           <label className="flex items-center gap-1 text-xs text-muted-foreground">Copies<input className="h-9 w-14 rounded-md border border-border bg-background px-2 text-sm" inputMode="numeric" value={copies} onChange={(e) => setCopies(e.target.value.replace(/\D/g, "").slice(0, 2))} aria-label="Copies" /></label>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Cancel"><X /></Button>
         </div>
+        {hasItems && <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-3 py-2 text-sm text-foreground">
+          <label className="flex items-center gap-2"><Switch checked={showBarcode} onCheckedChange={setShowBarcode} aria-label="Show product barcode" />Show product barcode</label>
+        </div>}
         {doc.title === "D-O" && <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-3 py-2 text-sm text-foreground">
           <label className="flex items-center gap-2"><Switch checked={includeCustomer} onCheckedChange={setIncludeCustomer} aria-label="Print customer details" />Print customer details</label>
           <label className="flex items-center gap-2"><Switch checked={includeDelivery} onCheckedChange={setIncludeDelivery} aria-label="Print delivery method" />Print delivery method</label>

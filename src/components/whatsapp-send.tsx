@@ -30,6 +30,13 @@ export function waMessage(doc: PrintDoc, business: string) {
   if (doc.party?.name) out.push(`${doc.party.label || "Customer"}: ${doc.party.name}`);
   if (doc.party?.phone) out.push(`Phone: ${doc.party.phone}`);
   if (doc.party?.address) out.push(`Address: ${doc.party.address}`);
+  doc.meta?.forEach(([k, v]) => { if (v) out.push(`${k}: ${v}`); });
+  if (doc.table?.rows.length) {
+    out.push("", `Items (${doc.table.rows.length}):`);
+    const head = doc.table.head;
+    doc.table.rows.slice(0, 60).forEach((r, i) => out.push(`${i + 1}. ${r[0]} — ${r.slice(1).map((v, j) => `${head[j + 1]}: ${v}`).join(", ")}`));
+    if (doc.table.rows.length > 60) out.push(`...and ${doc.table.rows.length - 60} more items`);
+  }
   if (doc.lines?.length) {
     out.push("");
     doc.lines.slice(0, 40).forEach((l, i) => out.push(`${i + 1}. ${l.name} — ${l.qty}${l.unit ? " " + l.unit : ""} × ${money(l.rate)} = ${money(l.total)}`));
