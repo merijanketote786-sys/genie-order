@@ -12,6 +12,7 @@ import { Download, Plus, Printer, RefreshCw, Trash2, Upload } from "lucide-react
 import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { permissionAwareError } from "@/lib/pos-errors";
 
 export const inp = "h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus:border-primary";
 type Upd = (path: string, v: unknown) => void;
@@ -199,7 +200,7 @@ export function PrintersManager() {
       await savePrinters({ data: { printers: list, defaults: clean } });
       toast.success("Printer settings saved");
       qc.invalidateQueries({ queryKey: ["pos-access"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setSaving(false); }
+    } catch (e) { const r = permissionAwareError(e, "Could not save printers"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); } finally { setSaving(false); }
   };
   const add = (p?: Partial<PrinterCfg>) => {
     const np: PrinterCfg = { id: `p${Date.now().toString(36)}`, name: p?.name ?? "New printer", type: p?.type ?? "thermal", paper: p?.paper ?? "t80", deviceName: p?.deviceName, copies: 1 };
@@ -356,7 +357,7 @@ export function UsersSection() {
   const [pin, setPin] = useState("");
   const savePin = async (v: string) => {
     try { await savePosSettings({ data: { config: (access?.config ?? {}) as Record<string, unknown>, pin: v } }); toast.success(v ? "PIN set" : "PIN removed"); setPin(""); qc.invalidateQueries({ queryKey: ["pos-access"] }); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
+    catch (e) { const r = permissionAwareError(e, "Could not save PIN"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
   };
   return (
     <div className="space-y-3">
@@ -370,7 +371,7 @@ export function UsersSection() {
                 <td className="p-2">{m.name}{!m.active ? <span className="ml-1 text-xs text-destructive">(inactive)</span> : null}</td>
                 <td className="p-2">{m.role === "admin" ? <b>Admin (owner)</b> : (
                   <select className={inp} value={m.role} aria-label={`${m.name} role`} onChange={async (e) => {
-                    try { await setPosMemberRole({ data: { userId: m.id, role: e.target.value as (typeof POS_ROLES)[number] } }); toast.success("Role saved"); qc.invalidateQueries({ queryKey: ["pos-members"] }); } catch (er) { toast.error(er instanceof Error ? er.message : "Failed"); }
+                    try { await setPosMemberRole({ data: { userId: m.id, role: e.target.value as (typeof POS_ROLES)[number] } }); toast.success("Role saved"); qc.invalidateQueries({ queryKey: ["pos-members"] }); } catch (er) { const r = permissionAwareError(er, "Could not save role"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
                   }}>{POS_ROLES.map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}</select>
                 )}</td>
                 <td className="p-2 text-xs text-muted-foreground">{(ROLE_PERMS[m.role] ?? []).map((p) => PERM_LABEL[p]).join(", ")}</td>
@@ -378,7 +379,14 @@ export function UsersSection() {
             ))}</tbody>
           </table>
         </div>
-      ) : <p className="text-xs text-muted-foreground">Only Admin can change roles.</p>}
+      ) : (
+        <div className="space-y-2 rounded-lg border border-border p-3">
+          <p className="text-sm font-semibold">What you can do</p>
+          <ul className="flex flex-wrap gap-1.5">{(ROLE_PERMS[access?.role ?? "staff"] ?? []).filter((p) => can(p as never)).map((p) => <li key={p} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{PERM_LABEL[p] ?? p}</li>)}</ul>
+          <p className="text-xs text-muted-foreground">Only Admin can change roles and permissions. If you need more access, ask your Admin.</p>
+        </div>
+      )}
+      {!can("settings") ? <p className="rounded-lg border border-accent bg-accent/30 p-2 text-xs text-foreground"><b>Manager PIN:</b> changing a rate, giving a discount or cancelling a bill may ask for a PIN. Get it from your manager or Admin — every PIN use is recorded.</p> : null}
       {can("settings") ? (
         <div className="space-y-2 rounded-lg border border-border p-3">
           <p className="text-sm font-semibold">Manager PIN {access?.hasPin ? <span className="text-xs text-primary">(set)</span> : <span className="text-xs text-destructive">(not set)</span>}</p>
@@ -480,6 +488,7 @@ export function BackupSection() {
   };
   return (
     <div className="space-y-3">
+      {!can("settings") ? <p className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">Backup and restore are for Admin only. You can still export the lists below.</p> : <>
       <div className="space-y-2 rounded-lg border border-border p-3">
         <div><p className="text-sm font-semibold">Full POS backup</p><p className="text-xs text-muted-foreground">Last backup: {data?.lastBackup ? new Date(data.lastBackup).toLocaleString("en-PK") : "never"} · Includes items, stock per store, parties, sales, purchases, payments, expenses, accounting, attendance and POS settings. No password/PIN included.</p></div>
         <div className="flex flex-wrap gap-2">
@@ -509,6 +518,7 @@ export function BackupSection() {
         </Button>
         <p className="text-xs text-muted-foreground">Tip: take a fresh backup before restoring.</p>
       </div>
+      </>}
       <div className="grid gap-2 sm:grid-cols-2">
         {EXPORT_ITEMS.map(([k, l]) => (
           <div key={k} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2 text-sm">

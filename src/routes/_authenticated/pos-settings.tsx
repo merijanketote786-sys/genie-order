@@ -17,6 +17,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, Eye, Save, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { permissionAwareError } from "@/lib/pos-errors";
 
 export const Route = createFileRoute("/_authenticated/pos-settings")({
   head: () => ({
@@ -45,7 +46,7 @@ const CUSTOM: Partial<Record<SectionId, { keywords: string; render: (p: { draft:
   users: [{ keywords: "user role permission pin staff cashier manager", render: () => <UsersSection /> }],
   backup: [{ keywords: "backup export csv excel import data", render: () => <BackupSection /> }],
   audit: [{ keywords: "audit log history reprint", render: () => <AuditSection /> }],
-  attendance: [{ keywords: "biometric machine device usb wifi import file labour salary", render: (p) => <div className="space-y-4"><DevicesManager disabled={p.disabled} /><LabourManager /><Link to="/attendance" className="text-sm font-semibold text-primary underline">Open Attendance & Salary sheet</Link></div> }],
+  attendance: [{ keywords: "biometric machine device usb wifi import file labour salary", render: (p) => <div className="space-y-4">{p.disabled ? <p className="text-xs text-muted-foreground">Attendance machines are Admin only. The labour list below can be edited by staff who manage Expenses.</p> : null}<DevicesManager disabled={p.disabled} /><LabourManager /><Link to="/attendance" className="text-sm font-semibold text-primary underline">Open Attendance & Salary sheet</Link></div> }],
   advanced: [{ keywords: "api status session cache numbering", render: () => <AdvancedStatus /> }],
 };
 
@@ -92,7 +93,7 @@ function SettingsHub() {
       toast.success("Settings saved — applied on all devices");
       setSaved(draft); setConfirm(null);
       qc.invalidateQueries({ queryKey: ["pos-access"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Save failed"); } finally { setSaving(false); }
+    } catch (e) { const r = permissionAwareError(e, "Save failed"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); } finally { setSaving(false); }
   };
   const trySave = () => {
     const warns = FIELDS.filter((f) => f.danger && JSON.stringify(getPath(draft, f.path) ?? null) !== JSON.stringify(getPath(saved, f.path) ?? null)).map((f) => f.danger!);
@@ -169,7 +170,12 @@ function SettingsHub() {
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <input className="h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none focus:border-primary" value={q} onChange={(e) => setQ(e.target.value)} placeholder='Settings search — "printer", "invoice", "discount", "barcode"…' aria-label="Settings search" />
         </div>
-        {!admin ? <p className="rounded-lg border border-border bg-muted/40 p-2 text-xs text-muted-foreground">You can view settings; only Admin can make changes{can("manage_printers") ? " (you can manage Printers)" : ""}.</p> : null}
+        {!admin ? (
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-accent bg-accent/40 p-2.5 text-sm text-foreground">
+            <span className="mr-auto"><b>View only.</b> Greyed-out settings can only be changed by Admin{can("manage_printers") ? " — you can set up Printers" : ""}.</span>
+            {can("manage_printers") && section !== "printers" ? <Button size="sm" variant="outline" onClick={() => { setSection("printers"); setQ(""); }}>Open Printers</Button> : null}
+          </div>
+        ) : null}
         <div className="flex flex-col gap-3 lg:flex-row">
           <nav className="flex gap-1 overflow-x-auto lg:w-52 lg:shrink-0 lg:flex-col" aria-label="Settings sections">
             {GROUPS.map((g) => (

@@ -59,3 +59,12 @@ export const newRef = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (Math.random() * 16) >> (Number(c) / 4)).toString(16));
+
+/** Settings/permission save errors: tells staff clearly when their access changed instead of a bare "Failed". */
+export function permissionAwareError(e: unknown, fallback: string): { message: string; denied: boolean } {
+  const raw = translateDbMessage(e instanceof Error ? e.message : String(e ?? ""));
+  const denied = /not allowed|access denied|permission|forbidden|42501|row-level security|only admin/i.test(raw);
+  if (denied) return { denied, message: "You don't have permission for this anymore. Ask your Admin — the page has been refreshed with your current access." };
+  if (/fetch|network|timeout/i.test(raw)) return { denied, message: "Internet issue — please try again." };
+  return { denied, message: raw || fallback };
+}
