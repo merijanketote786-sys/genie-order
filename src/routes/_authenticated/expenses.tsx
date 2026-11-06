@@ -15,7 +15,7 @@ import { usePosAccess } from "@/components/pos-access";
 export const Route = createFileRoute("/_authenticated/expenses")({
   head: () => ({
     meta: [
-      { title: "Expenses — HB POS" },
+      { title: "Expenses — HBPOS" },
       { name: "description", content: "Record expenses like rent, electricity, salary, courier etc. and see category-wise totals." },
       { property: "og:title", content: "Expenses — HB POS" },
       { property: "og:description", content: "Record of business expenses." },

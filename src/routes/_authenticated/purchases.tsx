@@ -28,7 +28,7 @@ import { purchaseSaveError } from "@/lib/purchase-save-guard";
 export const Route = createFileRoute("/_authenticated/purchases")({
   head: () => ({
     meta: [
-      { title: "Purchases — HB POS" },
+      { title: "Purchases — HBPOS" },
       { name: "description", content: "Purchase invoice, supplier credit, purchase return — stock updates automatically." },
       { property: "og:title", content: "Purchases — HB POS" },
       { property: "og:description", content: "Purchase and purchase return history." },
@@ -406,12 +406,12 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
                   <input ref={searchRef} className={`${cell} min-w-0 flex-1 font-medium`} value={term} autoFocus aria-label="Search product"
                     onChange={(e) => { setTerm(e.target.value); setStaged(null); setHi(0); }}
                     onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); } }}
-                    placeholder="Search, scan barcode or type new product · Enter add" />
+                    placeholder="Search or scan item" />
                     <ScanButton label="Scan item barcode" size="icon-sm" className="h-9 w-9 shrink-0" onCode={(code) => { const p = findByCode(products, code); if (p) stage(p); else { setTerm(code); setStaged(null); toast.error(`No item with code ${code}`); } }} />
                   </div>
-                  <input className={cell} value={sf.qty} inputMode="decimal" aria-label="Qty" placeholder="Qty · Tab next" onChange={(e) => setSf({ ...sf, qty: e.target.value })} />
+                  <input className={cell} value={sf.qty} inputMode="decimal" aria-label="Qty" placeholder="Qty" onChange={(e) => setSf({ ...sf, qty: e.target.value })} />
                   <UnitSelect value={sf.unit} onChange={(v) => setSf({ ...sf, unit: v })} className={cell} label="Unit" />
-                  <input className={cell} value={sf.rate} inputMode="decimal" aria-label="Price/Unit" placeholder="Rate · Enter adds" onChange={(e) => setSf({ ...sf, rate: e.target.value })} />
+                  <input className={cell} value={sf.rate} inputMode="decimal" aria-label="Price/Unit" placeholder="Rate" onChange={(e) => setSf({ ...sf, rate: e.target.value })} />
                   <input className={cell} value={sf.discount} inputMode="decimal" aria-label="Discount" placeholder="Disc" onChange={(e) => setSf({ ...sf, discount: e.target.value })} />
                   <input className={cell} value={sf.tax} inputMode="decimal" aria-label="Tax" placeholder="Tax %" onChange={(e) => setSf({ ...sf, tax: e.target.value })} />
                   <span className="text-right text-sm font-semibold">{rs(stagedAmount)}</span>
@@ -448,8 +448,8 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
 
               <div className={`mtotal ${GRID} bg-surface-2 px-2 py-2`}>
                 <span />
-                <button type="button" className="w-fit rounded-md border border-primary px-3 py-1 text-xs font-bold text-primary" onClick={() => searchRef.current?.focus()}>ADD ROW</button>
-                <span className="text-sm font-bold">{totalQty}</span><span /><span /><span /><span className="text-xs font-bold text-muted-foreground">TOTAL</span>
+                <button type="button" className="h-9 w-fit rounded-md border border-primary px-3 text-xs font-bold text-primary" onClick={() => searchRef.current?.focus()}>ADD ROW</button>
+                <span className="text-sm font-bold"><span className="sm:hidden">Qty </span>{totalQty}</span><span /><span /><span /><span className="text-xs font-bold text-muted-foreground">TOTAL</span>
                 <span className="text-right text-sm font-bold">{rs(subtotal)}</span><span />
               </div>
             </div>

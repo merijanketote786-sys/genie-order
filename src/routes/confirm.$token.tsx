@@ -8,7 +8,7 @@ import { getConfirmInfo, submitConfirmation } from "@/lib/courier.functions";
 
 export const Route = createFileRoute("/confirm/$token")({
   head: () => ({ meta: [
-    { title: "Confirm your order — HB POS" },
+    { title: "Confirm your order — HBPOS" },
     { name: "description", content: "Confirm or cancel your order before it is shipped." },
     { property: "og:title", content: "Confirm your order" },
     { property: "og:description", content: "Confirm or cancel your order before it is shipped." },

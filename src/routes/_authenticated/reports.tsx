@@ -16,7 +16,7 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({ meta: [
-    { title: "POS Reports — HB Chemicals Pakistan" },
+    { title: "POS Reports — HBPOS" },
     { name: "description", content: "POS sales, purchases, parties, stock, taxes, expenses, cashflow and accounting reports for the selected business." },
     { property: "og:title", content: "POS Reports — HB Chemicals Pakistan" },
     { property: "og:description", content: "Business reports from recorded POS transactions, stock movements and posted accounts." },

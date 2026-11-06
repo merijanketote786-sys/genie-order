@@ -1,3 +1,5 @@
+import { usePosAccess } from "@/components/pos-access";
+import { isLowStock } from "@/lib/low-stock";
 import { findByCode, setWithCodes } from "@/lib/product-codes";
 import { ScanButton } from "@/components/barcode-scanner";
 import { AppShell } from "@/components/app-shell";
@@ -21,7 +23,7 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/_authenticated/inventory")({
   head: () => ({
     meta: [
-      { title: "Inventory — HB POS" },
+      { title: "Inventory — HBPOS" },
       { name: "description", content: "Stock, low-stock alerts, stock valuation, adjustments, stock ledger and product details." },
       { property: "og:title", content: "Inventory — HB POS" },
       { property: "og:description", content: "Stock and product management." },
@@ -66,7 +68,8 @@ function InventoryPage() {
     return list.filter((p) => !vis || vis.has(p.id)).map((p) => ({ ...p, stock: st.byId[p.id] ?? 0 }));
   }, [data, activeStore.stock, activeStore.commonProducts]);
   const cats = useMemo(() => [...new Set(all.map((p) => p.category).filter(Boolean))].sort(), [all]);
-  const isLow = (p: InvProduct) => p.minStock != null && p.stock <= p.minStock;
+  const { cfg } = usePosAccess();
+  const isLow = (p: InvProduct) => isLowStock(p.stock, p.minStock, cfg.inventory.lowStockThreshold);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     return all.filter((p) => (filter === "all" || (filter === "low" ? isLow(p) : p.stock <= 0)) && (!cat || p.category === cat) && (!t || [p.name, p.sku, p.barcode, p.category, p.brand].some((v) => v.toLowerCase().includes(t))));

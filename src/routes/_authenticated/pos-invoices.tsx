@@ -26,7 +26,7 @@ import { savedSaleToDoc as saleToDoc, savedSaleToReceipt as saleToReceipt, type 
 export const Route = createFileRoute("/_authenticated/pos-invoices")({
   head: () => ({
     meta: [
-      { title: "POS Invoices — HB Chemicals Pakistan" },
+      { title: "POS Invoices — HBPOS" },
       { name: "description", content: "POS billing invoice records: reprint, PDF and share." },
       { property: "og:title", content: "POS Invoices — HB Chemicals Pakistan" },
       { property: "og:description", content: "POS billing invoice records: reprint, PDF and share." },
