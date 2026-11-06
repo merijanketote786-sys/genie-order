@@ -49,6 +49,8 @@ const CUSTOM: Partial<Record<SectionId, { keywords: string; render: (p: { draft:
   advanced: [{ keywords: "api status session cache numbering", render: () => <AdvancedStatus /> }],
 };
 
+const GROUPS = ["Shop", "Billing & Sales", "Purchases & Stock", "Parties", "Printing", "Staff", "System"];
+
 const norm = (s: string) => s.toLowerCase();
 
 function SettingsHub() {
@@ -132,7 +134,7 @@ function SettingsHub() {
     return (
       <section key={id} className="space-y-3 rounded-xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-foreground">{meta.label}</h2>
+          <div><h2 className="text-base font-bold text-foreground">{meta.label}</h2>{meta.hint ? <p className="text-xs text-muted-foreground">{meta.hint}</p> : null}</div>
           {id === "business" ? (
             <Button size="sm" disabled={!admin || saving || !dirty} onClick={trySave} title={dirty ? "Save business settings" : "Nothing to save"}>
               <Save /> {saving ? "Saving…" : dirty ? "Save settings" : "Saved"}
@@ -170,8 +172,13 @@ function SettingsHub() {
         {!admin ? <p className="rounded-lg border border-border bg-muted/40 p-2 text-xs text-muted-foreground">You can view settings; only Admin can make changes{can("manage_printers") ? " (you can manage Printers)" : ""}.</p> : null}
         <div className="flex flex-col gap-3 lg:flex-row">
           <nav className="flex gap-1 overflow-x-auto lg:w-52 lg:shrink-0 lg:flex-col" aria-label="Settings sections">
-            {SECTIONS.map((s) => (
-              <button key={s.id} type="button" onClick={() => { setSection(s.id); setQ(""); }} className={`whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm ${!sectionHits && section === s.id ? "bg-primary text-primary-foreground" : sectionHits?.includes(s.id) ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-muted"}`}>{s.label}</button>
+            {GROUPS.map((g) => (
+              <div key={g} className="flex shrink-0 gap-1 lg:flex-col">
+                <p className="hidden px-3 pb-0.5 pt-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground lg:block">{g}</p>
+                {SECTIONS.filter((s) => (s.group ?? "System") === g).map((s) => (
+                  <button key={s.id} type="button" title={s.hint} onClick={() => { setSection(s.id); setQ(""); }} className={`whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm ${!sectionHits && section === s.id ? "bg-primary text-primary-foreground" : sectionHits?.includes(s.id) ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-muted"}`}>{s.label}</button>
+                ))}
+              </div>
             ))}
             {mfg?.canSettings ? <Link to="/item-manufacturing" search={{}} className="whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm text-foreground hover:bg-muted">Item Manufacturing</Link> : null}
           </nav>
