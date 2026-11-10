@@ -50,3 +50,4 @@
 - Bill and estimate saves copy the typed customer name/city/address/courier/goods adda onto the customer record via pos_apply_bill_customer (non-empty values only), so the next bill for that phone fills them automatically.
 - Product barcode on print/PDF is a per-page POS setting (printing.barcode, resolved by barcodePageOf), not a preview toggle; keeps every output for a page consistent.
 - Low stock: only isLowStock (src/lib/low-stock.ts) so all screens agree.
+- Manual document serial numbers live in pos_doc_counters and are taken only through pos_doc_number inside the existing save functions (falls back to automatic numbering when unset, skips used numbers); admins set them via pos_set_doc_counter, so old documents never change.
