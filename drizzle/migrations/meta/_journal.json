@@ -715,6 +715,13 @@
       "when": 1794324663807,
       "tag": "0101_fix_save_doc_phone_label",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1794325697491,
+      "tag": "0102_pos_manual_doc_numbering",
+      "breakpoints": true
     }
   ]
 }
