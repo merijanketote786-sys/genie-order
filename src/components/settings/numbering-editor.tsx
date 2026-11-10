@@ -42,7 +42,7 @@ export function NumberingEditor({ draft, disabled, dirty }: { draft: PosConfig; 
     setBusy(kind);
     const { error } = await supabase.rpc("pos_set_doc_counter" as never, { _kind: kind, _next: next } as never);
     setBusy(null);
-    if (error) return toast.error(permissionAwareError(error, "Could not save numbering"));
+    if (error) return toast.error(permissionAwareError(error, "Could not save numbering").message);
     toast.success(next == null ? "Automatic numbering restored" : `Next number set to ${next}`);
     qc.invalidateQueries({ queryKey: ["pos-doc-counters"] });
   };
