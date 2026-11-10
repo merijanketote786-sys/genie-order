@@ -2,10 +2,11 @@ import { DOC_LABEL, FORMAT_LABEL, TEMPLATE_LABEL, type DocKind, type PaperFormat
 
 export type SectionId =
    | "business" | "pos" | "sales" | "purchases" | "inventory" | "customers" | "payments" | "taxes"
-  | "invoices" | "printing" | "printers" | "users" | "notifications" | "backup" | "audit" | "attendance" | "advanced";
+  | "numbering" | "invoices" | "printing" | "printers" | "users" | "notifications" | "backup" | "audit" | "attendance" | "advanced";
 
 export const SECTIONS: { id: SectionId; label: string; keywords: string; group?: string; hint?: string }[] = [
   { id: "business", label: "Business", keywords: "business name logo address phone email website ntn gst tax id currency", group: "Shop", hint: "Shop name, logo, address and contact details on every print" },
+  { id: "numbering", label: "Document Numbering", keywords: "numbering serial number prefix invoice number estimate quotation purchase order return next number start digits", group: "Shop", hint: "Prefix and next serial number for invoices, estimates, returns, purchases and purchase orders" },
   { id: "pos", label: "POS", keywords: "pos billing barcode scanner search grid shortcuts keyboard cart", group: "Billing & Sales", hint: "Billing screen behaviour, scanner and scale barcodes" },
   { id: "sales", label: "Sales", keywords: "sales credit udhaar discount cashier limit invoice numbering confirmation pdf after sale customer", group: "Billing & Sales", hint: "Invoices, estimates, returns and D-O: credit, discount and barcode on print" },
   { id: "purchases", label: "Purchases", keywords: "purchase numbering prefix supplier", group: "Purchases & Stock", hint: "Purchases, purchase orders and returns" },
@@ -84,13 +85,16 @@ export const FIELDS: Field[] = [
   { s: "sales", path: "sales.defaultRateType", label: "Default price level", type: "select", options: [{ v: "sale", l: "Sale price" }, { v: "p100", l: "Staff 100g" }, { v: "p250", l: "Staff 250g" }, { v: "p500", l: "Staff 500g" }], def: "sale" },
   { s: "sales", path: "sales.confirmBeforeSave", label: "Confirm before saving bill", type: "bool", def: false },
   { s: "sales", path: "sales.autoPdf", label: "Auto-download PDF after sale", type: "bool", def: false },
-  { s: "sales", path: "numbering.salePrefix", label: "Invoice number prefix", type: "text", placeholder: "INV-", help: "Applies only to new bills. The number sequence continues as before.", danger: "Changing the invoice prefix will only affect NEW invoices created with the new prefix. Old invoice numbers will not change at all." },
-  { s: "sales", path: "numbering.quotePrefix", label: "Quotation prefix", type: "text", placeholder: "QT-" },
-  { s: "sales", path: "numbering.returnPrefix", label: "Sales return prefix", type: "text", placeholder: "SR-" },
 
   // Purchases
-  { s: "purchases", path: "numbering.purchasePrefix", label: "Purchase number prefix", type: "text", placeholder: "PUR-" },
-  { s: "purchases", path: "numbering.purchaseReturnPrefix", label: "Purchase return prefix", type: "text", placeholder: "PR-" },
+  // Numbering
+  { s: "numbering", path: "numbering.salePrefix", label: "Invoice number prefix", type: "text", placeholder: "INV-", help: "Applies only to new bills. Old numbers never change.", danger: "Changing the invoice prefix will only affect NEW invoices. Old invoice numbers will not change at all." },
+  { s: "numbering", path: "numbering.quotePrefix", label: "Estimate prefix", type: "text", placeholder: "QT-" },
+  { s: "numbering", path: "numbering.returnPrefix", label: "Sales return prefix", type: "text", placeholder: "SR-" },
+  { s: "numbering", path: "numbering.purchasePrefix", label: "Purchase prefix", type: "text", placeholder: "PUR-" },
+  { s: "numbering", path: "numbering.purchaseReturnPrefix", label: "Purchase return prefix", type: "text", placeholder: "PR-" },
+  { s: "numbering", path: "numbering.purchaseOrderPrefix", label: "Purchase order prefix", type: "text", placeholder: "PO-" },
+  { s: "numbering", path: "numbering.digits", label: "Digits in manual serial number", type: "number", min: 1, max: 10, def: 5, help: "Used only for document types where you set a manual next number below. 5 = INV-00001" },
 
   // Inventory
   { s: "inventory", path: "inventory.trackStock", label: "Stock tracking", type: "bool", def: true, danger: "Turning off stock tracking means stock will NOT increase/decrease on sale/purchase until you turn it back on. Current stock will not change." },

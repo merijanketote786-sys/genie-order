@@ -67,7 +67,7 @@ export type PosConfig = {
     logo?: string; currencySymbol?: string;
     dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd"; timeFormat?: "12" | "24"; timezone?: string;
   };
-  numbering?: { salePrefix?: string; quotePrefix?: string; returnPrefix?: string; purchasePrefix?: string; purchaseReturnPrefix?: string };
+  numbering?: { salePrefix?: string; quotePrefix?: string; returnPrefix?: string; purchasePrefix?: string; purchaseReturnPrefix?: string; purchaseOrderPrefix?: string; digits?: number };
   sales?: {
     requireCustomerForCredit?: boolean; enforceCreditLimit?: boolean; maxCashierDiscountPct?: number | null;
     defaultRateType?: "sale" | "p100" | "p250" | "p500"; keepCustomerAfterSale?: boolean; autoPdf?: boolean; confirmBeforeSave?: boolean;
