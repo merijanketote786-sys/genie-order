@@ -3,7 +3,7 @@ import { usePosAccess } from "@/components/pos-access";
 import { buildPdfBlob, pdfFileName } from "@/lib/print/dispatch";
 import type { ResolvedCfg } from "@/lib/pos-config";
 import type { PrintDoc } from "@/lib/print/render";
-import { Loader2, Mail, MessageCircle, Paperclip, X } from "lucide-react";
+import { Download, Loader2, Mail, MessageCircle, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { waDigits, withPdfLink } from "@/lib/whatsapp-link";
 import { isMobileDevice, openWhatsApp, uploadSharedPdf } from "@/lib/whatsapp-open";
@@ -170,6 +170,18 @@ export function WhatsAppPdfSection({ doc, phone: initial, onSent }: { doc: Print
     );
   };
 
+  const downloadPdf = () => {
+    const file = pdf.file;
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast.success("PDF downloaded — drag it into the WhatsApp chat to send");
+  };
+
   return (
     <div className="space-y-3">
       <label className="block text-xs text-muted-foreground">WhatsApp number (optional)
@@ -184,14 +196,18 @@ export function WhatsAppPdfSection({ doc, phone: initial, onSent }: { doc: Print
         <Button variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={attach}>
           {pdf.file ? <Paperclip /> : <Loader2 className="animate-spin" />} Attach PDF file
         </Button>
-      ) : null}
+      ) : (
+        <Button variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={downloadPdf}>
+          {pdf.file ? <Download /> : <Loader2 className="animate-spin" />} Download PDF file
+        </Button>
+      )}
       <p className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted-foreground">
         {!pdf.linkDone
           ? "Getting the PDF ready…"
           : pdf.link
             ? <>The message includes a <b>PDF link</b> — the customer taps it to open the bill. Nothing is downloaded on this device.</>
             : "PDF link is not available right now (offline, or demo). The bill details are sent as text."}
-        {canAttach ? <> <b>Attach PDF file</b> sends the file itself — pick WhatsApp, then the chat.</> : null}
+        {canAttach ? <> <b>Attach PDF file</b> sends the file itself — pick WhatsApp, then the chat.</> : <> <b>Download PDF file</b> saves the PDF on this PC — drag it into the WhatsApp chat to send the file itself.</>}
       </p>
     </div>
   );
