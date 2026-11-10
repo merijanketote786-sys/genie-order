@@ -2,6 +2,7 @@ import { DevicesManager, LabourManager } from "@/components/attendance";
 import { WeightBarcodeEditor } from "@/components/settings/weight-barcode-editor";
 import { PrintTemplatesPicker } from "@/components/settings/print-templates";
 import { PartyImport } from "@/components/settings/party-import";
+import { NumberingEditor } from "@/components/settings/numbering-editor";
 import { AppShell } from "@/components/app-shell";
 import { usePosAccess } from "@/components/pos-access";
 import { useMfgStatus } from "@/components/mfg-gate";
@@ -35,6 +36,7 @@ export const Route = createFileRoute("/_authenticated/pos-settings")({
 
 /** Custom (non-schema) blocks har section me. keywords search ke liye. */
 const CUSTOM: Partial<Record<SectionId, { keywords: string; render: (p: { draft: PosConfig; upd: (p: string, v: unknown) => void; disabled: boolean; dirty: boolean; saving: boolean; onSave: () => void }) => ReactNode }[]>> = {
+  numbering: [{ keywords: "next number serial start manual counter", render: (p) => <NumberingEditor draft={p.draft} disabled={p.disabled} dirty={p.dirty} /> }],
   business: [{ keywords: "logo image", render: (p) => <LogoField {...p} /> }],
   pos: [{ keywords: "scale weight barcode prefix kg grams pounds embedded check", render: (p) => <WeightBarcodeEditor {...p} /> }],
   customers: [{ keywords: "import parties csv excel upload customers suppliers", render: () => <PartyImport /> }],

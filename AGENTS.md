@@ -48,5 +48,6 @@
 - Subdirectories have their own AGENTS.md (e.g. src/lib); read it before changing files there.
 - Product item code (sku) and barcode are one value, mirrored by the products_sync_codes trigger (item code wins conflicts) and setWithCodes in forms, so scans, searches and labels agree.
 - Bill and estimate saves copy the typed customer name/city/address/courier/goods adda onto the customer record via pos_apply_bill_customer (non-empty values only), so the next bill for that phone fills them automatically.
-- Product barcode on print/PDF is a per-page POS setting (printing.barcode, resolved by barcodePageOf), not a preview toggle; keeps every output for a page consistent.
+- Print/PDF product barcode is a per-page setting (printing.barcode, barcodePageOf).
 - Low stock: only isLowStock (src/lib/low-stock.ts) so all screens agree.
+- Manual serial numbers: pos_doc_counters via pos_doc_number in save functions (auto fallback); admin sets via pos_set_doc_counter.

@@ -1175,6 +1175,30 @@ export type Database = {
           },
         ]
       }
+      pos_doc_counters: {
+        Row: {
+          kind: string
+          next_no: number
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          kind: string
+          next_no: number
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          kind?: string
+          next_no?: number
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: []
+      }
       pos_firms: {
         Row: {
           created_at: string
@@ -2922,6 +2946,19 @@ export type Database = {
       pos_delete_doc_v2: { Args: { _id: string }; Returns: undefined }
       pos_delete_products: { Args: { _ids: string[] }; Returns: number }
       pos_delete_recipe: { Args: { _product: string }; Returns: undefined }
+      pos_doc_counters_list: {
+        Args: never
+        Returns: {
+          kind: string
+          last_number: string
+          next_no: number
+        }[]
+      }
+      pos_doc_number: {
+        Args: { _auto: string; _cfg: Json; _kind: string; _ws: string }
+        Returns: string
+      }
+      pos_doc_prefix: { Args: { _cfg: Json; _kind: string }; Returns: string }
       pos_edit_party_details: {
         Args: { _customer: string; _details: Json; _supplier: string }
         Returns: undefined
@@ -3055,6 +3092,10 @@ export type Database = {
       }
       pos_save_unlinked_return: { Args: { _p: Json }; Returns: Json }
       pos_set_common_products: { Args: { _on: boolean }; Returns: undefined }
+      pos_set_doc_counter: {
+        Args: { _kind: string; _next: number }
+        Returns: undefined
+      }
       pos_set_firm_pin: {
         Args: { _firm: string; _pin: string }
         Returns: undefined
