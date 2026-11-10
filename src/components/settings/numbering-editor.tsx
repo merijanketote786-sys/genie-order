@@ -52,7 +52,7 @@ export function NumberingEditor({ draft, disabled, dirty }: { draft: PosConfig; 
       <div>
         <h3 className="text-sm font-semibold text-foreground">Next serial number</h3>
         <p className="text-xs text-muted-foreground">Set the number the next document should start from. Leave “Automatic” to keep the current numbering. Old documents never change. Numbers already used are skipped automatically.</p>
-        {dirty ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Save your prefix changes above first so the preview below matches.</p> : null}
+        {dirty ? <p className="mt-1 text-xs font-medium text-foreground">Save your prefix changes above first so the preview below matches.</p> : null}
       </div>
       {isLoading ? <p className="text-xs text-muted-foreground">Loading…</p> : null}
       <div className="grid gap-2">

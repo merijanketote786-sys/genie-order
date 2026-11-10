@@ -114,7 +114,7 @@ const FEATURES: { label: string; to: string; kw: string }[] = [
   { label: "Print / invoice design settings", to: "/pos-settings", kw: "print printing invoice design font template logo" },
   { label: "Backup & restore", to: "/pos-settings", kw: "backup restore download save computer" },
   { label: "Users & permissions", to: "/pos-settings", kw: "users permissions roles access pin" },
-  { label: "Invoice numbering", to: "/pos-settings", kw: "numbering prefix invoice number" },
+  { label: "Document numbering", to: "/pos-settings", kw: "numbering prefix invoice number" },
   { label: "Custom charges", to: "/pos-settings", kw: "custom charges delivery fee freight" },
 ];
 
