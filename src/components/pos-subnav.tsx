@@ -13,7 +13,7 @@ import { getMyAccess } from "@/lib/admin.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import type { PosPerm } from "@/lib/pos-access.functions";
-import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, ArrowRightLeft } from "lucide-react";
+import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, ArrowRightLeft, Calculator } from "lucide-react";
 
 const ITEMS = [
   { to: "/pos-dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "view_pos" },
@@ -27,6 +27,7 @@ const ITEMS = [
   { to: "/daybook", label: "Day Book", icon: Notebook, perm: "view_reports" },
   { to: "/shifts", label: "Shifts", icon: CalendarCheck, perm: "view_pos" },
   { to: "/shipments", label: "Shipments", icon: Package, perm: "view_pos" },
+  { to: "/courier-calculator", label: "Courier calculator", icon: Calculator, perm: "view_pos" },
   { to: "/inventory", label: "Inventory", icon: Boxes, perm: "edit_stock" },
   { to: "/fixed-assets", label: "Fixed Assets", icon: Boxes, perm: "view_pos" },
   { to: "/reports", label: "Reports", icon: BarChart3, perm: "view_reports" },
@@ -50,6 +51,7 @@ const KEYWORDS: Record<string, string> = {
   "/attendance": "attendance labour salary staff",
   "/daybook": "day book daily cash in hand closing",
   "/shipments": "courier booking shipment postex trax leopards tcs confirmflow tracking cod parcel confirm order",
+  "/courier-calculator": "courier rate calculator delivery charges cod gst withholding tax",
   "/inventory": "inventory stock bulk update products items csv adjust",
   "/fixed-assets": "fixed assets machinery furniture computers laptops vehicles equipment register",
   "/pos-labels": "labels barcode sticker print",
@@ -125,7 +127,7 @@ const OPEN_KEY = "pos-sidebar-open-groups";
 /** Side menu groups: related screens sit together in one dropdown. */
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Home", keys: ["/pos-dashboard", "/pos-guide", "/admin"] },
-  { title: "Sales", keys: ["/pos", "/pos-invoices", "/returns", "/shifts", "/shipments"] },
+  { title: "Sales", keys: ["/pos", "/pos-invoices", "/returns", "/shifts", "/shipments", "/courier-calculator"] },
   { title: "Purchases & Stock", keys: ["/purchases", "/inventory", "items", "stock-transfer", "/pos-labels", "/fixed-assets"] },
   { title: "Parties & Money", keys: ["/parties", "/ledger", "/expenses", "/daybook", "/accounting"] },
   { title: "Staff", keys: ["/attendance", "attendance-mark"] },

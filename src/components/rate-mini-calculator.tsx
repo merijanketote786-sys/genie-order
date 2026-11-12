@@ -19,6 +19,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Calculator, ChevronDown, Copy, CornerDownLeft } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { courierTaxBreakdown } from "@/lib/courier-tax";
 
 type Props = {
   /** Used to insert the calculated delivery charge into the composer. */
@@ -84,6 +85,8 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
   );
   const [destination, setDestination] = useState<City | null>(null);
   const [zoneOverride, setZoneOverride] = useState<ZoneId | "">("");
+  const [codInput, setCodInput] = useState("");
+  const cod = Math.max(0, parseFloat(codInput) || 0);
 
   const detectedZone: ZoneId | null =
     origin && destination ? (detectZone(origin, destination) as ZoneId) : null;
@@ -126,7 +129,8 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
     return r ? { total: r.total, label: `${courier.name} · ${r.baseLabel}` } : null;
   }, [builtin, courier, weight, weightError, zone]);
 
-  const rounded = result ? Math.round(result.total) : 0;
+  const br = result ? courierTaxBreakdown(result.total, cod) : null;
+  const rounded = br ? Math.round(br.total) : 0;
 
   return (
     <div className="border-t border-border px-3 py-3 sm:px-4">
@@ -151,7 +155,7 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
             </select>
           ) : null}
 
-          <div className="grid gap-2 sm:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-5">
             <input
               type="number"
               inputMode="decimal"
@@ -161,6 +165,16 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
               aria-label="Parcel weight in kg"
               value={weightInput}
               onChange={(e) => setWeightInput(e.target.value)}
+              className={fieldClass}
+            />
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              placeholder="COD amount (optional)"
+              aria-label="COD amount"
+              value={codInput}
+              onChange={(e) => setCodInput(e.target.value)}
               className={fieldClass}
             />
             <CitySelect
@@ -203,10 +217,19 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
             <p className="mt-2 text-xs font-medium text-destructive">{weightError}</p>
           ) : null}
 
+          {br ? (
+            <div className="mt-3 space-y-0.5 rounded-lg bg-muted/50 px-3 py-2 text-xs tabular-nums text-muted-foreground">
+              <p className="flex justify-between"><span>Delivery charges</span><span>{formatPKR(br.charges)}</span></p>
+              <p className="flex justify-between"><span>GST 16%</span><span>{formatPKR(br.gst)}</span></p>
+              {cod > 0 ? <p className="flex justify-between"><span>Withholding tax 4% of COD {formatPKR(cod)}</span><span>{formatPKR(br.wht)}</span></p> : null}
+              <p className="flex justify-between font-semibold text-foreground"><span>Total delivery charges</span><span>{formatPKR(br.total)}</span></p>
+            </div>
+          ) : null}
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <div className="min-w-0">
               <p className="font-display text-base font-bold tabular-nums text-foreground">
-                {result ? formatPKR(result.total) : "—"}
+                {br ? formatPKR(br.total) : "—"}
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
                 {result ? result.label : "Enter weight and city"}

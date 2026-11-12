@@ -18,6 +18,7 @@ import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAccountingRouteImport } from './routes/_authenticated/accounting'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAttendanceRouteImport } from './routes/_authenticated/attendance'
+import { Route as AuthenticatedCourierCalculatorRouteImport } from './routes/_authenticated/courier-calculator'
 import { Route as AuthenticatedDaybookRouteImport } from './routes/_authenticated/daybook'
 import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticated/expenses'
 import { Route as AuthenticatedFixedAssetsRouteImport } from './routes/_authenticated/fixed-assets'
@@ -96,6 +97,12 @@ const AuthenticatedAttendanceRoute = AuthenticatedAttendanceRouteImport.update({
   path: '/attendance',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedCourierCalculatorRoute =
+  AuthenticatedCourierCalculatorRouteImport.update({
+    id: '/courier-calculator',
+    path: '/courier-calculator',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDaybookRoute = AuthenticatedDaybookRouteImport.update({
   id: '/daybook',
   path: '/daybook',
@@ -272,6 +279,7 @@ export interface FileRoutesByFullPath {
   '/accounting': typeof AuthenticatedAccountingRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
+  '/courier-calculator': typeof AuthenticatedCourierCalculatorRoute
   '/daybook': typeof AuthenticatedDaybookRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/fixed-assets': typeof AuthenticatedFixedAssetsRoute
@@ -313,6 +321,7 @@ export interface FileRoutesByTo {
   '/accounting': typeof AuthenticatedAccountingRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
+  '/courier-calculator': typeof AuthenticatedCourierCalculatorRoute
   '/daybook': typeof AuthenticatedDaybookRoute
   '/expenses': typeof AuthenticatedExpensesRoute
   '/fixed-assets': typeof AuthenticatedFixedAssetsRoute
@@ -357,6 +366,7 @@ export interface FileRoutesById {
   '/_authenticated/accounting': typeof AuthenticatedAccountingRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/attendance': typeof AuthenticatedAttendanceRoute
+  '/_authenticated/courier-calculator': typeof AuthenticatedCourierCalculatorRoute
   '/_authenticated/daybook': typeof AuthenticatedDaybookRoute
   '/_authenticated/expenses': typeof AuthenticatedExpensesRoute
   '/_authenticated/fixed-assets': typeof AuthenticatedFixedAssetsRoute
@@ -402,6 +412,7 @@ export interface FileRouteTypes {
     | '/accounting'
     | '/admin'
     | '/attendance'
+    | '/courier-calculator'
     | '/daybook'
     | '/expenses'
     | '/fixed-assets'
@@ -443,6 +454,7 @@ export interface FileRouteTypes {
     | '/accounting'
     | '/admin'
     | '/attendance'
+    | '/courier-calculator'
     | '/daybook'
     | '/expenses'
     | '/fixed-assets'
@@ -486,6 +498,7 @@ export interface FileRouteTypes {
     | '/_authenticated/accounting'
     | '/_authenticated/admin'
     | '/_authenticated/attendance'
+    | '/_authenticated/courier-calculator'
     | '/_authenticated/daybook'
     | '/_authenticated/expenses'
     | '/_authenticated/fixed-assets'
@@ -603,6 +616,13 @@ declare module '@tanstack/react-router' {
       path: '/attendance'
       fullPath: '/attendance'
       preLoaderRoute: typeof AuthenticatedAttendanceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/courier-calculator': {
+      id: '/_authenticated/courier-calculator'
+      path: '/courier-calculator'
+      fullPath: '/courier-calculator'
+      preLoaderRoute: typeof AuthenticatedCourierCalculatorRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/daybook': {
@@ -836,6 +856,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAccountingRoute: typeof AuthenticatedAccountingRoute
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedAttendanceRoute: typeof AuthenticatedAttendanceRoute
+  AuthenticatedCourierCalculatorRoute: typeof AuthenticatedCourierCalculatorRoute
   AuthenticatedDaybookRoute: typeof AuthenticatedDaybookRoute
   AuthenticatedExpensesRoute: typeof AuthenticatedExpensesRoute
   AuthenticatedFixedAssetsRoute: typeof AuthenticatedFixedAssetsRoute
@@ -864,6 +885,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAccountingRoute: AuthenticatedAccountingRoute,
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedAttendanceRoute: AuthenticatedAttendanceRoute,
+  AuthenticatedCourierCalculatorRoute: AuthenticatedCourierCalculatorRoute,
   AuthenticatedDaybookRoute: AuthenticatedDaybookRoute,
   AuthenticatedExpensesRoute: AuthenticatedExpensesRoute,
   AuthenticatedFixedAssetsRoute: AuthenticatedFixedAssetsRoute,
