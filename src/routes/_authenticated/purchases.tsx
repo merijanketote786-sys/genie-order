@@ -65,6 +65,13 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
   const { data: prod } = useQuery({ queryKey: ["products-lite"], queryFn: () => listProductsLite(), staleTime: 60_000 });
   const [range, setRange] = useState<DateRange>(ALL_DATES);
   const { data: hist } = useQuery({ queryKey: ["purchases", range], queryFn: () => listPurchases({ data: rangeToIso(range) }) });
+  const [histParty, setHistParty] = useState("");
+  const [histType, setHistType] = useState<"all" | "purchase" | "order" | "return">("all");
+  const histRows = useMemo(() => {
+    const rows = hist?.purchases ?? [];
+    const q = histParty.trim().toLowerCase();
+    return rows.filter((p) => (histType === "all" || p.doc_type === histType) && (!q || (p.supplier_name ?? "").toLowerCase().includes(q) || p.doc_number.toLowerCase().includes(q)));
+  }, [hist, histParty, histType]);
   const [docType, setDocType] = useState<"purchase" | "return" | "order">(startDocType ?? "purchase");
   const [refId, setRefId] = useState<string | undefined>();
   const [refOrderId, setRefOrderId] = useState<string | undefined>();
@@ -490,11 +497,20 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
             <p className="text-sm font-bold text-foreground">Purchase history</p>
             <DateRangeFilter value={range} onChange={setRange} />
           </div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <input className={`${posInput} min-w-0 flex-1 sm:max-w-xs`} value={histParty} onChange={(e) => setHistParty(e.target.value)} placeholder="Search party name or bill no." aria-label="Search history by party" />
+            <div className="inline-flex rounded-full border border-border p-0.5" role="tablist" aria-label="History type">
+              {([["all", "All"], ["purchase", "Purchase"], ["order", "Order"], ["return", "Return"]] as const).map(([v, label]) => (
+                <button key={v} type="button" role="tab" aria-selected={histType === v} onClick={() => setHistType(v)} className={`rounded-full px-3 py-1 text-xs font-bold ${histType === v ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{label}</button>
+              ))}
+            </div>
+            {histParty || histType !== "all" ? <Button type="button" size="sm" variant="outline" onClick={() => { setHistParty(""); setHistType("all"); }}>Clear</Button> : null}
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
                <thead><tr className="text-left text-xs text-muted-foreground"><th>No.</th><th>Type</th><th>Party</th><th>Total</th><th>Paid</th><th>Balance</th><th>Date</th><th /></tr></thead>
               <tbody>
-                {(hist?.purchases ?? []).map((p) => (
+                {histRows.map((p) => (
                   <tr key={p.id} className="border-t border-border">
                     <td className="py-1.5 font-semibold">{p.doc_number}</td><td>{p.doc_type === "order" ? (p.status === "converted" ? "Order → Purchase" : "Order") : p.doc_type === "purchase" ? "Purchase" : "Return"}</td><td>{p.supplier_name}</td>
                     <td>{rs(p.grand_total)}</td><td>{rs(p.paid_total)}</td><td>{rs(p.balance)}</td><td className="text-xs">{new Date(p.created_at).toLocaleString("en-PK")}</td>
@@ -524,7 +540,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
                 ))}
               </tbody>
             </table>
-            {hist && !hist.purchases.length ? <p className="py-3 text-center text-xs text-muted-foreground">No purchases yet.</p> : null}
+            {hist && !histRows.length ? <p className="py-3 text-center text-xs text-muted-foreground">{hist.purchases.length ? "Nothing matches this search / type." : "No purchases yet."}</p> : null}
           </div>
         </section>
       </div>
