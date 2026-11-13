@@ -191,7 +191,7 @@ export const deletePosProducts = createServerFn({ method: "POST" })
   });
 
 export type ItemHistoryRow = {
-  date: string; kind: string; label: string; qty: number; rate: number | null; party: string; doc: string; store: string;
+  date: string; kind: string; label: string; qty: number; rate: number | null; party: string; doc: string; store: string; refId?: string; source?: "sale" | "purchase";
 };
 
 /** Date-wise history of one item: sales, estimates, returns, purchases, manufacturing and stock moves. */
@@ -201,24 +201,32 @@ export const getItemHistory = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [sales, purch, moves, stores] = await Promise.all([
-      sb.from("pos_sale_items").select("qty, rate, pos_sales!inner(doc_type, doc_number, status, customer_name, created_at)").eq("product_id", data.productId).limit(2000),
-      sb.from("purchase_items").select("qty, rate, purchases!inner(doc_type, doc_number, status, supplier_name, created_at)").eq("product_id", data.productId).limit(2000),
+      sb.from("pos_sale_items").select("qty, rate, pos_sales!inner(id, doc_type, doc_number, status, customer_name, created_at, created_by)").eq("product_id", data.productId).limit(2000),
+      sb.from("purchase_items").select("qty, rate, purchases!inner(id, doc_type, doc_number, status, supplier_name, created_at, created_by)").eq("product_id", data.productId).limit(2000),
       sb.from("stock_movements").select("kind, qty, note, created_at, store_id").eq("product_id", data.productId).not("kind", "in", "(sale,purchase,sale_return,purchase_return,return,cancel,sale_cancel,purchase_cancel)").limit(2000),
-      sb.from("pos_stores").select("id, name").limit(500),
+      sb.from("pos_stores").select("id, name, is_default").limit(500),
     ]);
+    const [refMoves, roles] = await Promise.all([
+      sb.from("stock_movements").select("ref_id, store_id").eq("product_id", data.productId).not("ref_id", "is", null).not("store_id", "is", null).limit(5000),
+      sb.from("pos_member_roles").select("user_id, default_store_id").limit(1000),
+    ]);
+    const refStore = new Map<string, string>(((refMoves.data ?? []) as any[]).map((m) => [m.ref_id, m.store_id]));
+    const userStore = new Map<string, string>(((roles.data ?? []) as any[]).filter((r) => r.default_store_id).map((r) => [r.user_id, r.default_store_id]));
+    const defStore = ((stores.data ?? []) as any[]).find((s) => s.is_default)?.id as string | undefined;
+    const storeOfDoc = (id: string, by: string | null) => { const sid = refStore.get(id) ?? (by ? userStore.get(by) : undefined) ?? defStore; return sid ? storeName.get(sid) ?? "" : ""; };
     const storeName = new Map<string, string>(((stores.data ?? []) as any[]).map((s) => [s.id, s.name]));
     const rows: ItemHistoryRow[] = [];
     const saleLabel: Record<string, string> = { sale: "Sale invoice", quotation: "Estimate", return: "Sale return" };
     for (const r of (sales.data ?? []) as any[]) {
       const s = r.pos_sales;
       rows.push({ date: s.created_at, kind: s.doc_type, label: (saleLabel[s.doc_type] ?? s.doc_type) + (s.status === "cancelled" ? " (cancelled)" : ""),
-        qty: Number(r.qty), rate: Number(r.rate), party: s.customer_name ?? "Walk-in", doc: s.doc_number, store: "" });
+        qty: Number(r.qty), rate: Number(r.rate), party: s.customer_name ?? "Walk-in", doc: s.doc_number, store: storeOfDoc(s.id, s.created_by), refId: s.id, source: "sale" });
     }
     for (const r of (purch.data ?? []) as any[]) {
       const p = r.purchases;
       rows.push({ date: p.created_at, kind: p.doc_type === "return" ? "purchase_return" : "purchase",
         label: (p.doc_type === "return" ? "Purchase return" : "Purchase") + (p.status === "cancelled" ? " (cancelled)" : ""),
-        qty: Number(r.qty), rate: Number(r.rate), party: p.supplier_name ?? "", doc: p.doc_number, store: "" });
+        qty: Number(r.qty), rate: Number(r.rate), party: p.supplier_name ?? "", doc: p.doc_number, store: storeOfDoc(p.id, p.created_by), refId: p.id, source: "purchase" });
     }
     const moveLabel: Record<string, string> = { manufacture_in: "Manufactured", manufacture_out: "Used in manufacturing", transfer_in: "Transfer in", transfer_out: "Transfer out", adjust: "Stock adjustment", adjust_in: "Stock added", adjust_out: "Stock removed", opening: "Opening stock" };
     for (const m of (moves.data ?? []) as any[]) {
