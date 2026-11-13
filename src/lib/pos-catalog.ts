@@ -16,6 +16,21 @@ export function usePosUnits() {
   });
 }
 
+/** Distinct unit names currently used on active products (deduped, original casing). */
+export function useProductUnits() {
+  return useQuery({
+    queryKey: ["pos-product-units"],
+    staleTime: 60_000,
+    queryFn: async (): Promise<string[]> => {
+      const { data: rows, error } = await supabase.from("products").select("unit").eq("is_active", true).limit(5000);
+      if (error) throw error;
+      const m = new Map<string, string>();
+      for (const r of rows ?? []) { const t = String(r.unit ?? "").trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }
+      return [...m.values()];
+    },
+  });
+}
+
 export function usePosCategories() {
   return useQuery({
     queryKey: ["pos-categories"],

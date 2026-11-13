@@ -1,19 +1,17 @@
 import { useId, useState } from "react";
 import { toast } from "sonner";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { Pencil, Plus, Trash2, Check, X, ArrowUpFromLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { posInput } from "@/components/pos-subnav";
-import { UNIT_GROUPS } from "@/lib/units";
-import { catalog, fmtFactor, useCatalogRefresh, usePosCategories, usePosUnits, type PosUnit } from "@/lib/pos-catalog";
+import { catalog, fmtFactor, useCatalogRefresh, usePosCategories, usePosUnits, useProductUnits, type PosUnit } from "@/lib/pos-catalog";
 
 const run = async (fn: () => Promise<void>, ok: string, refresh: () => void) => {
   try { await fn(); toast.success(ok); refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
 };
 
-function WorldUnitList({ id }: { id: string }) {
-  return <datalist id={id}>{UNIT_GROUPS.flatMap((g) => g.units).map((u) => <option key={u} value={u} />)}</datalist>;
+/** Suggestions = units used on items + units already saved — no outside list. */
+function UnitSuggestions({ id, names }: { id: string; names: string[] }) {
+  return <datalist id={id}>{names.map((u) => <option key={u} value={u} />)}</datalist>;
 }
 
 type Dir = "subPerMain" | "mainPerSub";
@@ -67,7 +65,7 @@ function ConvDir({ dir, setDir, main, sub }: { dir: Dir; setDir: (d: Dir) => voi
   );
 }
 
-function MainCard({ u, subs, mains, refresh }: { u: PosUnit; subs: PosUnit[]; mains: PosUnit[]; refresh: () => void }) {
+function MainCard({ u, subs, mains, refresh, suggestions }: { u: PosUnit; subs: PosUnit[]; mains: PosUnit[]; refresh: () => void; suggestions: string[] }) {
   const listId = useId();
   const [rename, setRename] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -95,7 +93,7 @@ function MainCard({ u, subs, mains, refresh }: { u: PosUnit; subs: PosUnit[]; ma
           </>
         ) : (
           <div className="flex w-full gap-2">
-            <input className={posInput} list={listId} value={rename} onChange={(e) => setRename(e.target.value)} aria-label="Main unit name" /><WorldUnitList id={listId} />
+            <input className={posInput} list={listId} value={rename} onChange={(e) => setRename(e.target.value)} aria-label="Main unit name" /><UnitSuggestions id={listId} names={suggestions} />
             <Button size="sm" onClick={() => rename.trim() && void run(() => catalog.updateUnit(u.id, { name: rename.trim() }), "Unit renamed", refresh).then(() => setRename(null))}><Check className="size-4" />Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setRename(null)}><X className="size-4" /></Button>
           </div>
@@ -121,24 +119,19 @@ export function UnitsPanel() {
   const [q, setQ] = useState("");
   const all = data ?? [];
   const mains = all.filter((u) => !u.parent_id || !all.some((m) => m.id === u.parent_id));
-  const used = useQuery({ queryKey: ["pos-product-units"], staleTime: 60_000, queryFn: async () => {
-    const { data: rows, error } = await supabase.from("products").select("unit").eq("is_active", true).limit(5000);
-    if (error) throw error;
-    const m = new Map<string, string>();
-    for (const r of rows ?? []) { const t = String(r.unit ?? "").trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }
-    return [...m.values()];
-  } }).data ?? [];
+  const used = useProductUnits().data ?? [];
   const savedNames = new Set(all.map((u) => u.name.trim().toLowerCase()));
+  const suggestions = [...new Map([...used, ...all.map((u) => u.name)].map((n) => [n.toLowerCase(), n])).values()];
   const unsaved = used.filter((n) => !savedNames.has(n.toLowerCase()) && (!q || n.toLowerCase().includes(q.toLowerCase())));
   const shown = mains.filter((m) => !q || [m, ...all.filter((s) => s.parent_id === m.id)].some((x) => x.name.toLowerCase().includes(q.toLowerCase())));
   return (
     <div className="mx-auto max-w-3xl space-y-3 p-4">
       <section className="space-y-2 rounded-xl border border-border bg-card p-3">
         <p className="text-sm font-bold text-foreground">Add main unit</p>
-        <p className="text-xs text-muted-foreground">Pick any unit from the world list (kg, litre, foot, carton, tola, marla…) or type your own.</p>
+        <p className="text-xs text-muted-foreground">Suggestions show only units already used on your items or saved here — or type your own.</p>
         <div className="flex gap-2">
           <input className={posInput} list={listId} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. kg" aria-label="Main unit name" onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget.nextElementSibling?.nextElementSibling as HTMLButtonElement | null)?.click(); }} />
-          <WorldUnitList id={listId} />
+          <UnitSuggestions id={listId} names={suggestions} />
           <Button onClick={() => { if (!name.trim()) return toast.error("Enter unit name"); void run(() => catalog.addUnit({ name }), "Main unit added", refresh).then(() => setName("")); }}><Plus className="size-4" />Add</Button>
         </div>
       </section>
@@ -158,7 +151,7 @@ export function UnitsPanel() {
       <p className="text-sm font-bold text-foreground">Saved units ({mains.length} main, {all.length - mains.length} sub)</p>
       {isError ? <p className="text-sm text-destructive">Units could not load. <button className="underline" onClick={() => refetch()}>Retry</button></p> : null}
       {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : !shown.length ? <p className="text-sm text-muted-foreground">No units saved yet.</p> : null}
-      {shown.map((m) => <MainCard key={m.id} u={m} subs={all.filter((s) => s.parent_id === m.id)} mains={mains} refresh={refresh} />)}
+      {shown.map((m) => <MainCard key={m.id} u={m} subs={all.filter((s) => s.parent_id === m.id)} mains={mains} refresh={refresh} suggestions={suggestions} />)}
     </div>
   );
 }
