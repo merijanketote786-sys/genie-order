@@ -2077,6 +2077,7 @@ export type Database = {
           closed_at: string | null
           closed_by: string | null
           created_at: string
+          edited_at: string | null
           from_store_id: string
           from_workspace: string
           id: string
@@ -2095,6 +2096,7 @@ export type Database = {
           closed_at?: string | null
           closed_by?: string | null
           created_at?: string
+          edited_at?: string | null
           from_store_id: string
           from_workspace: string
           id?: string
@@ -2113,6 +2115,7 @@ export type Database = {
           closed_at?: string | null
           closed_by?: string | null
           created_at?: string
+          edited_at?: string | null
           from_store_id?: string
           from_workspace?: string
           id?: string
@@ -3128,13 +3131,19 @@ export type Database = {
         Returns: number
       }
       pos_transfer_order_targets: { Args: never; Returns: Json }
-      pos_transfer_stock: {
-        Args: { _from: string; _items: Json; _note: string; _to: string }
-        Returns: number
-      }
+      pos_transfer_stock:
+        | {
+            Args: { _from: string; _items: Json; _note: string; _to: string }
+            Returns: number
+          }
+        | { Args: { _products: string[]; _stores: string[] }; Returns: Json }
       pos_update_product: {
         Args: { _id: string; _p: Json }
         Returns: undefined
+      }
+      pos_update_transfer_order: {
+        Args: { _id: string; _p: Json }
+        Returns: Json
       }
       pos_user_default_store: { Args: { _ws: string }; Returns: string }
       pos_user_perms: { Args: { _uid: string }; Returns: string[] }

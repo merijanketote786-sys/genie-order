@@ -3,7 +3,7 @@ import { openWhatsApp } from "@/lib/whatsapp-open";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowRightLeft, Ban, Building2, ClipboardList, Copy, Eye, Inbox, MessageCircle, PackageCheck, Search, Send, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Pencil, Ban, Building2, ClipboardList, Copy, Eye, Inbox, MessageCircle, PackageCheck, Search, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScanButton } from "@/components/barcode-scanner";
 import { findByCode } from "@/lib/product-codes";
@@ -13,15 +13,15 @@ import { usePrintCenter, type PreviewAction } from "@/components/print-center";
 import type { PrintDoc } from "@/lib/print/render";
 import { transferDoc, transferShareText } from "@/lib/transfer-doc";
 import {
-  closeTransferOrder, createTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
-  type OpenedTransfer, type TransferLine, type TransferStatus,
+  closeTransferOrder, createTransferOrder, getTransferStock, updateTransferOrder, fulfilTransferOrder, listTransferOrders, listTransferTargets, openTransferOrder,
+  type OpenedTransfer, type TransferLine, type TransferRequest, type TransferStatus,
 } from "@/lib/transfer-orders.functions";
 
 const inp = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground";
 const fmtQty = (n: number) => Number(n.toFixed(3)).toString();
 const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
-function StatusBadge({ s }: { s: TransferStatus }) {
+function StatusBadge({ s, edited }: { s: TransferStatus; edited?: boolean }) {
   const map: Record<TransferStatus, string> = {
     open: "bg-accent text-accent-foreground",
     completed: "bg-primary/15 text-foreground",
@@ -29,7 +29,7 @@ function StatusBadge({ s }: { s: TransferStatus }) {
     rejected: "bg-destructive/15 text-destructive",
   };
   const label: Record<TransferStatus, string> = { open: "Waiting", completed: "Transferred", cancelled: "Cancelled", rejected: "Rejected" };
-  return <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${map[s]}`}>{label[s]}</span>;
+  return <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${map[s]}`}>{s === "open" && edited ? "Edited" : label[s]}</span>;
 }
 
 const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast.success("Copied"), () => toast.error("Copy failed"));
@@ -101,6 +101,7 @@ const cancelOrder = async (qc: ReturnType<typeof useQueryClient>, id: string, re
 /** Stock transfer works only through transfer orders: the receiving store requests, the sending store enters the reference to send. */
 export function StockTransferOrders() {
   const [tab, setTab] = useState<"request" | "send" | "orders">("send");
+  const [editing, setEditing] = useState<TransferRequest | null>(null);
   const { data: lists } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
   const waiting = (lists?.incoming ?? []).filter((o) => o.status === "open").length;
   return (
@@ -109,17 +110,17 @@ export function StockTransferOrders() {
         <Button size="sm" role="tab" aria-selected={tab === "send"} variant={tab === "send" ? "default" : "outline"} onClick={() => setTab("send")}>
           <Send /> Send{waiting ? <span className="rounded-full bg-secondary px-1.5 text-[10px] text-secondary-foreground">{waiting}</span> : null}
         </Button>
-        <Button size="sm" role="tab" aria-selected={tab === "request"} variant={tab === "request" ? "default" : "outline"} onClick={() => setTab("request")}><Inbox /> Request</Button>
+        <Button size="sm" role="tab" aria-selected={tab === "request"} variant={tab === "request" ? "default" : "outline"} onClick={() => { setEditing(null); setTab("request"); }}><Inbox /> Request</Button>
         <Button size="sm" role="tab" aria-selected={tab === "orders"} variant={tab === "orders" ? "default" : "outline"} onClick={() => setTab("orders")}><ClipboardList /> My orders</Button>
       </div>
-      {tab === "send" ? <SendTab /> : tab === "request" ? <RequestTab onCreated={() => setTab("orders")} /> : <OrdersTab />}
+      {tab === "send" ? <SendTab /> : tab === "request" ? <RequestTab key={editing?.id ?? "new"} editing={editing} onCreated={() => { setEditing(null); setTab("orders"); }} /> : <OrdersTab onEdit={(o) => { setEditing(o); setTab("request"); }} />}
       <ReasonPromptHost />
     </div>
   );
 }
 
 /* ---------------- Request (receiving store) ---------------- */
-function RequestTab({ onCreated }: { onCreated: () => void }) {
+function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: TransferRequest | null }) {
   const qc = useQueryClient();
   const { store: activeStore, stores: allowedStores } = useActiveStore();
   const { data: targets } = useQuery({ queryKey: ["transfer-targets"], queryFn: () => listTransferTargets(), staleTime: 60_000 });
@@ -127,28 +128,59 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
   const mine = (targets ?? []).find((f) => f.current);
   // Receiving store: only stores this user may work in.
   const myStores = (mine?.stores ?? []).filter((s) => allowedStores.some((a) => a.id === s.id));
-  const [to, setTo] = useState("");
-  const [from, setFrom] = useState("");
+  const [to, setTo] = useState(editing?.toStoreId ?? "");
+  const [from, setFrom] = useState(editing?.fromStoreId ?? "");
   const [q, setQ] = useState("");
-  const [note, setNote] = useState("");
-  const [items, setItems] = useState<Array<{ id: string; name: string; unit: string; qty: string }>>([]);
+  const [hi, setHi] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [note, setNote] = useState(editing?.note ?? "");
+  const [items, setItems] = useState<Array<{ id: string; name: string; unit: string; qty: string }>>(
+    () => (editing?.items ?? []).map((l) => ({ id: l.product_id, name: l.name, unit: l.unit, qty: fmtQty(Number(l.qty)) })));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ref: string; text: string } | null>(null);
   const pv = useTransferPreview();
 
   useEffect(() => {
+    if (editing) return;
     if (!to && myStores.length) setTo(myStores.find((s) => s.id === activeStore?.id)?.id ?? myStores[0].id);
   }, [myStores, activeStore, to]);
   const fromOptions = (targets ?? []).map((f) => ({ ...f, stores: f.stores.filter((s) => s.id !== to) })).filter((f) => f.stores.length);
   useEffect(() => {
+    if (editing) return;
     if (fromOptions.length && !fromOptions.some((f) => f.stores.some((s) => s.id === from))) setFrom(fromOptions[0].stores[0].id);
   }, [fromOptions, from]);
 
   const matches = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return [];
-    return (inv?.products ?? []).filter((p) => [p.name, p.sku, p.barcode].some((v) => v.toLowerCase().includes(t))).slice(0, 8);
+    // Same ranking as Billing: exact item code/barcode first, then name/code/category matches.
+    const all = inv?.products ?? [];
+    const exact = all.filter((p) => p.barcode.toLowerCase() === t || p.sku.toLowerCase() === t);
+    const words = t.split(/\s+/).filter(Boolean);
+    const rest = all.filter((p) => !exact.includes(p) && words.every((w) => [p.name, p.sku, p.barcode, p.category].some((v) => v.toLowerCase().includes(w))));
+    return [...exact, ...rest].slice(0, 24);
   }, [q, inv]);
+  useEffect(() => setHi(0), [q]);
+  const stockIds = useMemo(() => Array.from(new Set([...items.map((i) => i.id), ...matches.map((m) => m.id)])).sort(), [items, matches]);
+  const { data: stock } = useQuery({
+    queryKey: ["store-stock", "sto", from, to, stockIds.join(",")],
+    queryFn: () => getTransferStock({ data: { stores: [from, to].filter(Boolean), products: stockIds } }),
+    enabled: !!from && !!to && stockIds.length > 0, staleTime: 15_000, placeholderData: (p) => p,
+  });
+  const qtyAt = (store: string, id: string) => (stock?.[store]?.[id] == null ? null : Number(stock[store][id]));
+  const shortName = (id: string) => {
+    for (const f of targets ?? []) { const s = f.stores.find((x) => x.id === id); if (s) return s.name; }
+    return "";
+  };
+  const StockPair = ({ id, unit }: { id: string; unit: string }) => {
+    const f = qtyAt(from, id), t = qtyAt(to, id);
+    return (
+      <span className="block text-[11px] text-muted-foreground">
+        {shortName(from) || "From"}: <b className={f != null && f <= 0 ? "text-destructive" : "text-foreground"}>{f == null ? "…" : fmtQty(f)}</b>
+        {" · "}{shortName(to) || "To"}: <b className="text-foreground">{t == null ? "…" : fmtQty(t)}</b> {unit}
+      </span>
+    );
+  };
   const addItem = (p: { id: string; name: string; unit: string }) => {
     setItems((x) => (x.some((i) => i.id === p.id) ? x : [...x, { id: p.id, name: p.name, unit: p.unit, qty: "" }]));
     setQ("");
@@ -171,7 +203,9 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
     if (list.length !== items.length) return toast.error("Enter a quantity for every item, or remove it");
     setBusy(true);
     try {
-      const r = await createTransferOrder({ data: { fromStore: from, toStore: to, note, items: list } });
+      const r = editing
+        ? await updateTransferOrder({ data: { id: editing.id, note, items: list } })
+        : await createTransferOrder({ data: { fromStore: from, toStore: to, note, items: list } });
       const toName = myStores.find((s) => s.id === to)?.name ?? "";
       const lines = items.map((i) => ({ name: i.name, qty: Number(i.qty), unit: i.unit }));
       const text = transferShareText({ refNo: r.refNo, status: "open", createdAt: new Date(), from: fromLabel(), to: toName, note, items: lines });
@@ -183,14 +217,14 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
       ]);
       setItems([]); setNote("");
       refresh(qc);
-      toast.success(`Transfer order ${r.refNo} sent`);
+      toast.success(editing ? `Transfer order ${r.refNo} updated` : `Transfer order ${r.refNo} sent`);
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
   };
 
   if (done) return (
     <div className="space-y-3 rounded-lg border border-border p-4 text-center">
       <PackageCheck className="mx-auto size-8 text-primary" />
-      <p className="text-sm text-muted-foreground">Transfer order created. Share this reference with the sending store — stock moves only after they enter it.</p>
+      <p className="text-sm text-muted-foreground">Transfer order saved. Share this reference with the sending store — stock moves only after they enter it.</p>
       <p className="font-display text-3xl font-bold tracking-wider text-foreground" aria-label="Reference number">{done.ref}</p>
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="outline" onClick={() => copy(done.ref)}><Copy /> Copy</Button>
@@ -205,10 +239,16 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
 
   return (
     <div className="min-w-0 space-y-3">
+      {editing ? (
+        <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-accent px-2 py-1.5 text-xs text-accent-foreground">
+          <span>Editing <b>{editing.refNo}</b> — stores stay the same; change items, quantities or note.</span>
+          <Button size="sm" variant="ghost" onClick={onCreated}><X /> Stop editing</Button>
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">Request stock for your store. The sending store will see this order and can transfer only with its reference number.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="min-w-0 text-xs text-muted-foreground">From (sending store)
-          <select className={inp} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Sending store">
+          <select className={inp} disabled={!!editing} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Sending store">
             {fromOptions.map((f) => (
               <optgroup key={f.firmId} label={f.current ? `${f.firmName} (this firm)` : f.firmName}>
                 {f.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -217,7 +257,7 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
           </select>
         </label>
         <label className="min-w-0 text-xs text-muted-foreground">To (my receiving store)
-          <select className={inp} value={to} onChange={(e) => setTo(e.target.value)} aria-label="Receiving store">
+          <select className={inp} disabled={!!editing} value={to} onChange={(e) => setTo(e.target.value)} aria-label="Receiving store">
             {myStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
@@ -229,36 +269,54 @@ function RequestTab({ onCreated }: { onCreated: () => void }) {
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" />
-            <input className={`${inp} pl-8`} placeholder="Search item, item code or scan barcode" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search item"
-              onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { e.preventDefault(); const p = findByCode(inv?.products ?? [], q); if (p) addItem(p); else if (matches.length === 1) addItem(matches[0]); } }} />
+            <input ref={searchRef} className={`${inp} pl-8`} placeholder="Search item, item code or scan barcode" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search item"
+              autoComplete="off" role="combobox" aria-expanded={matches.length > 0}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setHi((i) => Math.min(i + 1, matches.length - 1)); }
+                else if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setHi((i) => Math.max(i - 1, 0)); }
+                else if (e.key === "Escape") setQ("");
+                else if (e.key === "Enter" && q.trim()) {
+                  e.preventDefault();
+                  const p = findByCode(inv?.products ?? [], q) ?? matches[hi];
+                  if (p) addItem(p); else toast.error(`No item matches "${q.trim()}"`);
+                }
+              }} />
           </div>
           <ScanButton label="Scan barcode to add item" size="icon-sm" className="h-9 w-9 shrink-0" onCode={addByCode} />
         </div>
         {matches.length ? (
-          <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover shadow">
-            {matches.map((p) => (
-              <li key={p.id}><button type="button" className="flex w-full justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => addItem(p)}>
-                <span className="min-w-0 text-foreground">{p.name}{p.sku ? <span className="block text-[11px] text-muted-foreground">{p.sku}</span> : null}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{p.unit}</span>
-              </button></li>
+          <ul className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-border bg-popover shadow-lg" role="listbox">
+            {matches.map((p, idx) => (
+              <li key={p.id} role="option" aria-selected={idx === hi}>
+                <button type="button" onMouseEnter={() => setHi(idx)}
+                  className={`flex w-full items-start justify-between gap-2 px-3 py-1.5 text-left text-sm ${idx === hi ? "bg-muted" : ""}`} onClick={() => addItem(p)}>
+                  <span className="min-w-0 break-words text-foreground">{p.name}
+                    <span className="block text-[11px] text-muted-foreground">{[p.sku, p.category].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 text-right"><StockPair id={p.id} unit={p.unit} /></span>
+                </button>
+              </li>
             ))}
           </ul>
         ) : null}
       </div>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {items.map((i) => (
-          <li key={i.id} className="flex items-center gap-2 p-2">
-            <span className="min-w-0 flex-1 text-sm text-foreground">{i.name}</span>
-            <input className={`${inp} w-24 text-right`} inputMode="decimal" data-sto-qty={i.id} placeholder="Qty" value={i.qty} aria-label={`Qty ${i.name}`}
-              onChange={(e) => setItems((x) => x.map((y) => (y.id === i.id ? { ...y, qty: e.target.value } : y)))} />
-            <span className="w-10 text-xs text-muted-foreground">{i.unit}</span>
-            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${i.name}`} onClick={() => setItems((x) => x.filter((y) => y.id !== i.id))}><Trash2 /></Button>
+          <li key={i.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 p-2 sm:flex-nowrap">
+            <span className="min-w-0 flex-1 basis-full break-words text-sm text-foreground sm:basis-auto">{i.name}<StockPair id={i.id} unit={i.unit} /></span>
+            <span className="ml-auto flex shrink-0 items-center gap-1.5">
+              <input className="h-9 w-20 rounded-md border border-input bg-background px-2 text-right text-sm text-foreground" inputMode="decimal" data-sto-qty={i.id} placeholder="Qty" value={i.qty} aria-label={`Qty ${i.name}`}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); searchRef.current?.focus(); } }}
+                onChange={(e) => setItems((x) => x.map((y) => (y.id === i.id ? { ...y, qty: e.target.value } : y)))} />
+              <span className="w-10 truncate text-xs text-muted-foreground">{i.unit}</span>
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${i.name}`} onClick={() => setItems((x) => x.filter((y) => y.id !== i.id))}><Trash2 /></Button>
+            </span>
           </li>
         ))}
         {!items.length ? <li className="py-4 text-center text-xs text-muted-foreground">No items yet.</li> : null}
       </ul>
       <input className={inp} placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
-      <Button className="w-full" onClick={submit} disabled={busy}><Inbox /> Create transfer order</Button>
+      <Button className="w-full" onClick={submit} disabled={busy}>{editing ? <><Pencil /> Save changes</> : <><Inbox /> Create transfer order</>}</Button>
     </div>
   );
 }
@@ -400,7 +458,7 @@ function SendTab() {
             {history.map((o) => (
               <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm">
                 <span className="min-w-0 text-foreground"><b>{o.refNo}</b> · {o.fromStore} → {o.toStore}</span>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">{fmtDate(o.closedAt)} <StatusBadge s={o.status} /></span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">{fmtDate(o.closedAt)} <StatusBadge s={o.status} edited={!!o.editedAt} /></span>
               </li>
             ))}
           </ul>
@@ -412,7 +470,7 @@ function SendTab() {
 }
 
 /* ---------------- My orders (receiving store) ---------------- */
-function OrdersTab() {
+function OrdersTab({ onEdit }: { onEdit: (o: TransferRequest) => void }) {
   const qc = useQueryClient();
   const { data: lists, isLoading } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
   const [busy, setBusy] = useState<string | null>(null);
@@ -441,7 +499,7 @@ function OrdersTab() {
         return (
           <li key={o.id} className="space-y-1.5 rounded-lg border border-border p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-display text-base font-bold text-foreground">{o.refNo} <StatusBadge s={o.status} /></span>
+              <span className="font-display text-base font-bold text-foreground">{o.refNo} <StatusBadge s={o.status} edited={!!o.editedAt} /></span>
               <span className="text-xs text-muted-foreground">{fmtDate(o.createdAt)}</span>
             </div>
             <p className="text-xs text-muted-foreground">From <b className="text-foreground">{o.fromStore}</b>{o.otherFirm ? ` (${o.fromFirm})` : ""} → {o.toStore}</p>
@@ -458,6 +516,7 @@ function OrdersTab() {
               <Button size="sm" variant="outline" onClick={preview}><Eye /> Preview</Button>
               {o.status === "open" ? (
                 <>
+                  <Button size="sm" variant="outline" onClick={() => onEdit(o)}><Pencil /> Edit</Button>
                   <Button size="sm" variant="outline" onClick={() => copy(o.refNo)}><Copy /> Copy ref</Button>
                   <Button size="sm" variant="secondary" onClick={() => whatsapp(text)}><MessageCircle /> WhatsApp</Button>
                   <Button size="sm" variant="ghost" disabled={busy === o.id} onClick={() => cancel(o.id, o.refNo)}><X /> Cancel</Button>

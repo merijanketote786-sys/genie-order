@@ -10,10 +10,11 @@ export type TransferStatus = "open" | "completed" | "cancelled" | "rejected";
 export type TransferRequest = {
   id: string; refNo: string; status: TransferStatus; createdAt: string; closedAt: string | null;
   fromFirm: string; fromStore: string; toStore: string; otherFirm: boolean; note: string | null; closeNote: string | null; items: TransferLine[];
+  fromStoreId?: string; toStoreId?: string; editedAt?: string | null;
 };
 export type TransferIncoming = {
   id: string; refNo: string | null; status: TransferStatus; createdAt: string; closedAt: string | null;
-  toFirm: string; toStore: string; fromStore: string; otherFirm: boolean; itemCount: number;
+  toFirm: string; toStore: string; fromStore: string; otherFirm: boolean; itemCount: number; editedAt?: string | null;
 };
 export type OpenedTransfer = {
   id: string; refNo: string; status: TransferStatus; createdAt: string; closedAt: string | null;
@@ -87,4 +88,30 @@ export const closeTransferOrder = createServerFn({ method: "POST" })
     const { error } = await (context.supabase as Sb).rpc("pos_close_transfer_order", { _id: data.id, _ref: data.ref || null, _reason: data.reason });
     if (error) fail(error, "Transfer order band nahi hua");
     return { ok: true };
+  });
+
+/** Requester edits its own waiting order (items + note); the order is marked edited. */
+export const updateTransferOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    id: z.string().uuid(), note: z.string().max(200),
+    items: z.array(z.object({ productId: z.string().uuid(), qty: z.number().positive().max(1e7) })).min(1).max(500),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: r, error } = await (context.supabase as Sb).rpc("pos_update_transfer_order", {
+      _id: data.id, _p: { note: data.note, items: data.items.map((i) => ({ product_id: i.productId, qty: i.qty })) },
+    });
+    if (error) fail(error, "Transfer order update nahi hua");
+    return r as { id: string; refNo: string };
+  });
+
+/** Available qty per store per product (sister-firm stores matched by item name). */
+export const getTransferStock = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ stores: z.array(z.string().uuid()).max(10), products: z.array(z.string().uuid()).max(500) }).parse(d))
+  .handler(async ({ data, context }) => {
+    if (!data.stores.length || !data.products.length) return {} as Record<string, Record<string, number>>;
+    const { data: r, error } = await (context.supabase as Sb).rpc("pos_transfer_stock", { _stores: data.stores, _products: data.products });
+    if (error) fail(error, "Stock load nahi hua");
+    return (r ?? {}) as Record<string, Record<string, number>>;
   });
