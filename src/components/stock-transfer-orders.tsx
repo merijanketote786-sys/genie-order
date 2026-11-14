@@ -206,6 +206,13 @@ function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: Tr
       const r = editing
         ? await updateTransferOrder({ data: { id: editing.id, note, items: list } })
         : await createTransferOrder({ data: { fromStore: from, toStore: to, note, items: list } });
+      if (editing) {
+        await qc.invalidateQueries({ queryKey: ["transfer-orders"] });
+        refresh(qc);
+        toast.success(`Transfer order ${r.refNo} updated — marked Edited`);
+        onCreated();
+        return;
+      }
       const toName = myStores.find((s) => s.id === to)?.name ?? "";
       const lines = items.map((i) => ({ name: i.name, qty: Number(i.qty), unit: i.unit }));
       const text = transferShareText({ refNo: r.refNo, status: "open", createdAt: new Date(), from: fromLabel(), to: toName, note, items: lines });

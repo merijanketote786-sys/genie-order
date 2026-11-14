@@ -652,7 +652,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     if (!cfg.sales.keepCustomerAfterSale) {
       setCustomerName("");
       setCustomerPhone("");
-      setCustomerAddress("");
+      setCustomerAddress(""); setCustomerCityArea("");
       setCourierServiceName("");
       setGoodsAddaName("");
     }
