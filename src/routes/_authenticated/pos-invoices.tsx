@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Printer, ReceiptText, Download, Share2, Search, RotateCcw, MoreVertical, Ban, Trash2, FileInput, Truck, Pencil, X, Wallet, Send } from "lucide-react";
 import { ReceivePaymentDialog } from "@/components/receive-payment-dialog";
+import { Button } from "@/components/ui/button";
 import { PosPage } from "./pos";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav, rs } from "@/components/pos-subnav";
@@ -231,10 +232,21 @@ function PosInvoicesPage() {
                     {new Date(s.created_at).toLocaleString("en-PK")} · {s.customer_name || "Walk-in"}{s.customer_phone ? ` · ${s.customer_phone}` : ""}
                   </div>
                   <div className="mt-0.5 text-sm">
-                    Total <b>{rs(Number(s.grand_total))}</b> · Paid {rs(Number(s.paid_total))}
+                    Total <b>{rs(Number(s.grand_total))}</b> · Received {rs(Number(s.paid_total))}
                     {Number(s.balance) > 0 ? <> · Balance <b className="text-destructive">{rs(Number(s.balance))}</b></> : null}
                   </div>
                 </div>
+                {s.doc_type === "sale" ? (
+                  <Button
+                    size="sm"
+                    disabled={busy || Number(s.balance) <= 0}
+                    aria-label={`Payment In for ${s.doc_number}`}
+                    title={Number(s.balance) > 0 ? `Remaining: ${rs(Number(s.balance))}` : "Fully paid"}
+                    onClick={() => setReceive(s)}
+                  >
+                    <Wallet /> Payment In
+                  </Button>
+                ) : null}
                 <WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: cf.label, icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook }) }] : undefined} />
                 <div className="relative">
                   <button
