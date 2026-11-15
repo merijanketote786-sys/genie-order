@@ -18,3 +18,13 @@ test("line discount is a saved line amount, not multiplied by quantity",()=>{con
 test("sale discount total already includes item discount, so it is not deducted twice",()=>{const s=empty();s.sales=[{...doc,subtotal:90,discount_total:20}];s.saleItems=[{sale_id:"s",name:"Item",qty:5,discount:10,line_total:90,cost:50}];assert.equal(buildReport("item-profit",s,f).rows[0].profit,30);assert.equal(buildReport("item-discount",s,f).rows[0].discount,20);});
 test("item profit allocates bill discount and excludes tax",()=>{const s=empty();s.sales=[{...doc,subtotal:100,discount_total:10}];s.saleItems=[{sale_id:"s",name:"Item",qty:1,line_total:110,tax_amount:10,cost:60}];const r=buildReport("item-profit",s,f);assert.equal(r.rows[0].profit,30);});
 test("store document filtering follows actual movement attribution",()=>{const s=empty();s.sales=[doc,{...doc,id:"other"}];s.moves=[{ref_id:"s",store_id:"g",kind:"sale"},{ref_id:"other",store_id:"m",kind:"sale"}];assert.equal(buildReport("sales",s,{...f,storeId:"g"}).rows.length,1);});
+test("party top sales rank net quantities and add received product values only for the selected party",()=>{
+  const s=empty();s.sales=[{...doc,customer_id:"c",customer_name:"Buyer"},{...doc,id:"r",doc_type:"return",customer_id:"c"},{...doc,id:"other",customer_id:"other"},{...doc,id:"qt",doc_type:"quotation",customer_id:"c"}];
+  s.saleItems=[{sale_id:"s",product_id:"a",name:"A",unit:"kg",qty:10,line_total:100},{sale_id:"s",product_id:"b",name:"B",unit:"kg",qty:8,line_total:80},{sale_id:"r",product_id:"a",name:"A",unit:"kg",qty:4,line_total:40},{sale_id:"other",product_id:"a",name:"A",unit:"kg",qty:900,line_total:9000},{sale_id:"qt",product_id:"a",name:"A",unit:"kg",qty:900,line_total:9000}];
+  const r=buildReport("party-top-sales",s,{...f,party:"c:c"});assert.equal(r.rows[0].item,"B");assert.equal(r.rows[0].qty,8);assert.equal(r.rows[1].qty,6);assert.equal(r.rows[1].returned,4);assert.equal(r.totals[0].value,140);
+});
+test("party top purchases exclude orders and cancellations and keep saved units separate",()=>{
+  const s=empty();s.purchases=[{...doc,id:"p",doc_type:"purchase",supplier_id:"v"},{...doc,id:"o",doc_type:"order",supplier_id:"v"},{...doc,id:"x",doc_type:"purchase",supplier_id:"v",status:"cancelled"}];
+  s.purchaseItems=[{purchase_id:"p",product_id:"a",name:"A",unit:"kg",qty:12,line_total:120},{purchase_id:"p",product_id:"a",name:"A",unit:"g",qty:50,line_total:5},{purchase_id:"o",product_id:"a",name:"A",unit:"kg",qty:900,line_total:900},{purchase_id:"x",product_id:"a",name:"A",unit:"kg",qty:900,line_total:900}];
+  const r=buildReport("party-top-purchases",s,{...f,party:"s:v"});assert.equal(r.rows.length,2);assert.equal(r.rows.find(r=>r.unit==="kg")?.qty,12);assert.equal(r.totals[0].value,125);
+});

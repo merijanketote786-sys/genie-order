@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Party product activity: ranked purchases from / sales to the selected party, saved quantities and amounts, date filters, return adjustment, and mobile checks.
+
 - [x] Remove every visible Workspace element (admin panel Records tab, Workspace access buttons/tick box, old order defaults, page titles, help answers, login text); old /labels opens POS Labels.
 - [x] Speed: faster access check, delayed background offline downloads, no per-page sign-in calls, lazy menu popups, lighter login pictures, faster accounting reads.
 

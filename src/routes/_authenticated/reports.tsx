@@ -47,10 +47,11 @@ function ReportsPage(){
   </AppShell>;
 }
 
-function ReportView({id,onBack}:{id:ReportId;onBack:()=>void}){
-  const [[from,to],setDates]=useState<[string,string]>(()=>dates("month"));
-  const [storeId,setStore]=useState(""); const [party,setParty]=useState(""); const [productId,setProduct]=useState(""); const [category,setCategory]=useState(""); const [method,setMethod]=useState("");
-  const [search,setSearch]=useState(""); const [page,setPage]=useState(0); const [sort,setSort]=useState<{key:string;desc:boolean}|null>({key:"date",desc:true});
+export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>void;initialParty?:string}){
+  const ranking=id === "party-top-sales" || id === "party-top-purchases";
+  const [[from,to],setDates]=useState<[string,string]>(()=>ranking ? ["1900-01-01",localDate(new Date())] : dates("month"));
+  const [storeId,setStore]=useState(""); const [party,setParty]=useState(initialParty); const [productId,setProduct]=useState(""); const [category,setCategory]=useState(""); const [method,setMethod]=useState("");
+  const [search,setSearch]=useState(""); const [page,setPage]=useState(0); const [sort,setSort]=useState<{key:string;desc:boolean}|null>({key:ranking ? "qty":"date",desc:true});
   const {data:stores}=useStores(); const pc=usePrintCenter(); const accounting=["bank","balance-sheet"].includes(id); const orders=["orders","order-items"].includes(id);
   const valid=!!from && !!to && from <= to;
   const query=useQuery({queryKey:["pos-detailed-report",id,from,to,storeId,party,productId,category,method],queryFn:()=>getDetailedReport({data:{id,from,to,tzOffsetMin:new Date().getTimezoneOffset(),storeId:!accounting && !orders && storeId ? storeId:undefined,party:party||undefined,productId:productId||undefined,category:category||undefined,method:method||undefined}}),enabled:valid,staleTime:30000});
@@ -75,11 +76,12 @@ function ReportView({id,onBack}:{id:ReportId;onBack:()=>void}){
     {pc.node}
     <div className="flex items-start gap-2"><Button variant="ghost" size="icon" aria-label="Back to reports" onClick={onBack}><ArrowLeft/></Button><h1 className="min-w-0 pt-1 text-xl font-bold">{reportTitle(id)}</h1></div>
     <div className="flex flex-wrap gap-2">{[["today","Today"],["month","This month"],["lastmonth","Last month"],["year","This year"]].map(([k,l])=><Button key={k} size="sm" variant="outline" onClick={()=>{setDates(dates(k));filters();}}>{l}</Button>)}</div>
+    {ranking && <Button size="sm" variant="outline" onClick={()=>{setDates(["1900-01-01",localDate(new Date())]);filters();}}>All time</Button>}
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <label className="text-xs text-muted-foreground">From<input aria-label="From" type="date" className={`${posInput} mt-1 w-full`} value={from} onChange={e=>{setDates([e.target.value,to]);filters();}}/></label>
       <label className="text-xs text-muted-foreground">To<input aria-label="To" type="date" className={`${posInput} mt-1 w-full`} value={to} onChange={e=>{setDates([from,e.target.value]);filters();}}/></label>
       {!accounting && !orders && id !== "serials" && !id.startsWith("income") && id !== "loans" && <label className="text-xs text-muted-foreground">Store<select aria-label="Report store" className={`${posInput} mt-1 w-full`} value={storeId} onChange={e=>{setStore(e.target.value);filters();}}><option value="">All stores</option>{stores?.stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
-      {(id.startsWith("party") || id === "parties" || id === "item-party" || orders || id === "bank") && <label className="text-xs text-muted-foreground">{id === "bank" ? "Bank account":"Party"}<select aria-label="Report party" className={`${posInput} mt-1 w-full`} value={party} onChange={e=>{setParty(e.target.value);filters();}}><option value="">All</option>{(id === "bank" ? data?.options.accounts:data?.options.parties)?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+      {!initialParty && (id.startsWith("party") || id === "parties" || id === "item-party" || orders || id === "bank") && <label className="text-xs text-muted-foreground">{id === "bank" ? "Bank account":"Party"}<select aria-label="Report party" className={`${posInput} mt-1 w-full`} value={party} onChange={e=>{setParty(e.target.value);filters();}}><option value="">All</option>{(id === "bank" ? data?.options.accounts:data?.options.parties)?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
       {(["item-detail","item-profit","stock","stock-detail","low-stock","item-party","party-items","order-items","batches","manufacturing","consumption","transfers","item-discount"].includes(id)) && <label className="text-xs text-muted-foreground">Item<select aria-label="Report item" className={`${posInput} mt-1 w-full`} value={productId} onChange={e=>{setProduct(e.target.value);filters();}}><option value="">All items</option>{data?.options.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
       {["category-sales","category-stock","stock","low-stock"].includes(id) && <label className="text-xs text-muted-foreground">Category<select aria-label="Report category" className={`${posInput} mt-1 w-full`} value={category} onChange={e=>{setCategory(e.target.value);filters();}}><option value="">All categories</option>{data?.options.categories.map(p=><option key={p}>{p}</option>)}</select></label>}
       {["daybook","cashflow","expenses","expense-items","expense-category","income","loans"].includes(id) && <label className="text-xs text-muted-foreground">Payment method<select aria-label="Report payment method" className={`${posInput} mt-1 w-full`} value={method} onChange={e=>{setMethod(e.target.value);filters();}}><option value="">All methods</option>{data?.options.methods.map(p=><option key={p}>{p}</option>)}</select></label>}

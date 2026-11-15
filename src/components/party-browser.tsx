@@ -1,7 +1,8 @@
 // Combined parties browser: sales and purchase records shown together by phone.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { FileText, MoreVertical, Pencil, Scale, Trash2, UserPlus, Wallet, X } from "lucide-react";
+import { BarChart3, FileText, MoreVertical, Pencil, Scale, Trash2, UserPlus, Wallet, X } from "lucide-react";
+import { PartyProductReport } from "@/components/party-product-report";
 import { usePrintCenter } from "@/components/print-center";
 import { getCustomerLedger, getPartyStatementItems, listCustomerBalances, saveCustomerAccount } from "@/lib/ledger.functions";
 import { cancelDoc, deletePartyPayment, getPurchaseItems, getSupplierLedger, listSuppliers, partyPayment, saveSupplier } from "@/lib/business.functions";
@@ -48,10 +49,11 @@ type PartyForm = { name: string; phone: string; address: string; city: string; e
 export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   const qc = useQueryClient();
   const pc = usePrintCenter();
-  const { cfg } = usePosAccess();
+  const { cfg, can } = usePosAccess();
   const methods = cfg.payMethods.filter((m) => m !== "Credit");
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<Party | null>(null);
+  const [productParty, setProductParty] = useState<Party | null>(null);
 
   // Add party
   const [addOpen, setAddOpen] = useState(false);
@@ -360,6 +362,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   return (
     <>
       {pc.node}
+      {productParty ? <PartyProductReport party={productParty} onClose={() => setProductParty(null)} /> : null}
       {editSale ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-background">
           <button
@@ -425,6 +428,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
                   <Button size="sm" variant="outline" disabled={editBusy} onClick={() => openEditDetails(sel)}><Pencil className="size-4" /> Edit details</Button>
                   <Button size="sm" variant="outline" onClick={openAdjust}><Scale className="size-4" /> Adjust balance</Button>
                   <Button size="sm" variant="outline" onClick={() => setStOpen((o) => !o)}><FileText className="size-4" /> Statement</Button>
+                  {can("view_reports") ? <Button size="sm" variant="outline" onClick={() => setProductParty(sel)}><BarChart3 /> Product activity</Button> : null}
                 </div>
               </div>
 

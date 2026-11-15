@@ -57,6 +57,26 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
     if (values.includes("qty")) notes.push("Quantities are in each displayed item's saved unit; mixed units must not be added together.");
     return result(group(id.includes("profit") || id === "item-discount" ? saleLines : lines, dims, values), [...dims,...values], values.filter(k => k !== "qty"));
   }
+  if (id === "party-top-sales" || id === "party-top-purchases") {
+    const selling = id === "party-top-sales";
+    const docs = selling ? saleMap : purchaseMap;
+    const parent = selling ? "sale_id" : "purchase_id";
+    const items = selling ? s.saleItems : s.purchaseItems;
+    const activity = items.filter(i => docs.has(i[parent]) && itemMatches(i)).map(i => {
+      const d = docs.get(i[parent]) ?? {};
+      const returned = d.doc_type === "return";
+      return { product: i.product_id || `name:${i.name}`, partyId: d.customer_id || d.supplier_id || d.customer_name || d.supplier_name || "", party: d.customer_name || d.supplier_name || "Walk-in", item: clean(i.name), unit: i.unit || "", supplied: returned ? 0 : num(i.qty), returned: returned ? num(i.qty) : 0, qty: sign(d) * num(i.qty), amount: sign(d) * num(i.line_total) };
+    });
+    // Group by product ID, party ID and saved unit, not mutable display names.
+    const grouped = group(activity, ["partyId", "product", "unit"], ["supplied", "returned", "qty", "amount"]).map((r): ReportRow => {
+      const display = activity.find(a => a.partyId === r.partyId && a.product === r.product && a.unit === r.unit);
+      return { ...r, party: display?.party || "Walk-in", item: display?.item || "Item" };
+    }).sort((a,b) => num(b.qty) - num(a.qty) || num(b.amount) - num(a.amount));
+    notes.push("Net quantity and amount subtract returns; cancelled documents, estimates and purchase orders are excluded. Quantities retain saved units; compare quantity within the same unit.");
+    const out = result(grouped, ["party", "item", "unit", "supplied", "returned", "qty", "amount"], ["amount"]);
+    out.columns = out.columns.map(c => ({ ...c, label: c.key === "supplied" ? selling ? "Sold quantity" : "Purchased quantity" : c.key === "returned" ? "Returned quantity" : c.key === "qty" ? "Net quantity" : c.key === "amount" ? "Net amount" : c.label }));
+    return out;
+  }
   if (id === "tax") return result([...docRows(sales,"Sale"),...docRows(purchases,"Purchase")], ["date","document","type","party","revenue","tax","amount"], ["tax"]);
   const expenseRows = s.expenses.filter(e => e.status === "completed" && inPeriod(e.expense_date) && (!f.storeId || e.store_id === f.storeId) && (!f.category || e.category === f.category) && (!f.method || e.method === f.method)).map(e => ({ date: e.expense_date, category: e.category, item: e.description || e.category, method: e.method, store: stores.get(e.store_id) || "Unassigned", amount: num(e.amount) }));
   if (id.startsWith("expense") || id === "expenses") { const dims = id === "expense-category" ? ["category"] : ["item","category"]; return id === "expenses" ? result(expenseRows,["date","category","item","store","method","amount"],["amount"]) : result(group(expenseRows,dims,["amount"]),[...dims,"amount"],["amount"]); }
