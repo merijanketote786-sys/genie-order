@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { PosPage } from "@/routes/_authenticated/pos";
 import { toast } from "sonner";
 import { askReason } from "@/lib/ask-reason";
+import { paymentReferenceNote } from "@/lib/payment-reference";
 
 export type Party = { key: string; name: string; phone: string; kind: string; balance: number; customerId?: string; supplierId?: string; address?: string };
 
@@ -68,6 +69,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   // Payment
   const [dir, setDir] = useState<"in" | "out">("in");
   const [pay, setPay] = useState({ amount: "", method: "Cash", note: "" });
+  const [invoiceRef, setInvoiceRef] = useState("");
   const [payBusy, setPayBusy] = useState(false);
   const opRef = useRef(newRef());
 
@@ -203,7 +205,8 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
     try {
       const kind = dir === "in" ? (sel.customerId ? "receipt" : "supplier_receipt") : (sel.supplierId ? "supplier_payment" : "customer_payment_out");
       const partyId = (kind === "receipt" || kind === "customer_payment_out" ? sel.customerId : sel.supplierId)!;
-      await partyPayment({ data: { kind, partyId, amount: a, method: pay.method, note: pay.note.trim() || undefined, clientRef: opRef.current } });
+      const paymentNote = paymentReferenceNote(invoiceRef, pay.note);
+      await partyPayment({ data: { kind, partyId, amount: a, method: pay.method, note: paymentNote, clientRef: opRef.current } });
       opRef.current = newRef();
       toast.success(`${dir === "in" ? "Payment In" : "Payment Out"} ${rs(a)} saved`);
       const after = sel.balance + (dir === "in" ? -a : a);
@@ -213,9 +216,10 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
         party: { label: dir === "in" ? "Received from" : "Paid to", name: sel.name, phone: sel.phone },
         payments: [{ method: pay.method, amount: a }],
         totals: [{ label: dir === "in" ? "Amount received" : "Amount paid", value: a, bold: true }, { label: after >= 0 ? "Balance (receivable)" : "Balance (payable)", value: Math.abs(after) }],
-        notes: pay.note.trim() || undefined,
+        notes: paymentNote,
       }, "receipt");
       setPay({ amount: "", method: "Cash", note: "" });
+      setInvoiceRef("");
       await Promise.all(["customer-balances", "suppliers", "party-ledger-c", "party-ledger-s", "pos-dashboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Payment could not be saved. Please try again."); }
     setPayBusy(false);
@@ -401,7 +405,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
             {!loading && !list.length ? <li className="py-4 text-center text-xs text-muted-foreground">No parties found — press "New".</li> : null}
             {list.map((p) => (
               <li key={p.key} className={`flex items-center gap-1 rounded-lg border p-1 ${sel?.key === p.key ? "border-primary bg-accent" : "border-border"}`}>
-                <Button type="button" variant="ghost" onClick={() => { setSel(p); setForm(null); setStOpen(false); }} className="h-auto min-w-0 flex-1 justify-between gap-2 p-1 text-left text-sm">
+                <Button type="button" variant="ghost" onClick={() => { setSel(p); setForm(null); setStOpen(false); setInvoiceRef(""); }} className="h-auto min-w-0 flex-1 justify-between gap-2 p-1 text-left text-sm">
                   <span className="min-w-0">
                     <b className="block truncate text-foreground">{p.name}</b>
                      <span className="block truncate text-xs text-muted-foreground">{p.phone || "No phone"}</span>
@@ -483,6 +487,9 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
               ) : null}
 
               <div className="grid gap-2 rounded-lg border border-border p-2">
+                <label className="text-sm">Invoice number / reference (optional)
+                  <input aria-label="Invoice number / reference" disabled={payBusy} maxLength={100} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice number" />
+                </label>
                 <div className="grid grid-cols-2 gap-2">
                   <Button type="button" size="sm" variant={dir === "in" ? "default" : "outline"} onClick={() => setDir("in")}><Wallet className="size-4" /> Payment In</Button>
                   <Button type="button" size="sm" variant={dir === "out" ? "default" : "outline"} onClick={() => setDir("out")}><Wallet className="size-4" /> Payment Out</Button>
@@ -490,7 +497,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
                   <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]">
                   <input className={inputCls} inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d.]/g, "") })} placeholder={dir === "in" ? "Amount received" : "Amount paid"} aria-label="Amount" />
                   <select className={inputCls} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} aria-label="Method">{methods.map((m) => <option key={m}>{m}</option>)}</select>
-                  <input className={inputCls} value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Note" />
+                  <input maxLength={180} className={inputCls} value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Note" />
                   <Button disabled={payBusy} onClick={payNow}>{payBusy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
                 </div>
               </div>

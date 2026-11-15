@@ -9,6 +9,7 @@ import { rs } from "@/components/pos-subnav";
 import { usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
 import { newRef } from "@/lib/pos-errors";
+import { paymentReferenceNote } from "@/lib/payment-reference";
 
 type Party = { key: string; name: string; phone: string; kind: string; balance: number; customerId?: string; supplierId?: string };
 const tail = (p: string) => p.replace(/\D/g, "").slice(-10);
@@ -25,6 +26,7 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("Cash");
   const [note, setNote] = useState("");
+  const [invoiceRef, setInvoiceRef] = useState("");
   const [busy, setBusy] = useState(false);
   const opRef = useRef(newRef());
   const listRef = useRef<HTMLUListElement>(null);
@@ -32,7 +34,7 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
   const c = useQuery({ queryKey: ["customer-balances", "pos"], queryFn: () => listCustomerBalances({ data: { posOnly: true } }), enabled: open });
   const s = useQuery({ queryKey: ["suppliers"], queryFn: () => listSuppliers(), enabled: open });
 
-  useEffect(() => { if (!open) { setQ(""); setSel(null); setAmount(""); setNote(""); setHi(0); } }, [open]);
+  useEffect(() => { if (!open) { setQ(""); setSel(null); setAmount(""); setNote(""); setInvoiceRef(""); setHi(0); } }, [open]);
 
   const map = new Map<string, Party>();
   for (const x of c.data?.customers ?? []) {
@@ -67,7 +69,8 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
     const partyId = (kind === "receipt" || kind === "customer_payment_out" ? sel.customerId : sel.supplierId)!;
     setBusy(true);
     try {
-      await partyPayment({ data: { kind, partyId, amount: a, method, note: note.trim() || undefined, clientRef: opRef.current } });
+      const paymentNote = paymentReferenceNote(invoiceRef, note);
+      await partyPayment({ data: { kind, partyId, amount: a, method, note: paymentNote, clientRef: opRef.current } });
       opRef.current = newRef();
       toast.success(`${dir === "in" ? "Payment In" : "Payment Out"} ${rs(a)} saved`);
       const after = sel.balance + (dir === "in" ? -a : a);
@@ -77,10 +80,10 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
         party: { label: dir === "in" ? "Received from" : "Paid to", name: sel.name, phone: sel.phone },
         payments: [{ method, amount: a }],
         totals: [{ label: dir === "in" ? "Amount received" : "Amount paid", value: a, bold: true }, { label: after >= 0 ? "Balance (receivable)" : "Balance (payable)", value: Math.abs(after) }],
-        notes: note.trim() || undefined,
+        notes: paymentNote,
       }, "receipt");
-      setSel(null); setAmount(""); setNote("");
-      await Promise.all(["customer-balances", "suppliers", "cust-bal", "cust-ledger", "sup-ledger", "pos-dashboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+      setSel(null); setAmount(""); setNote(""); setInvoiceRef("");
+      await Promise.all(["customer-balances", "suppliers", "cust-bal", "cust-ledger", "sup-ledger", "party-ledger-c", "party-ledger-s", "pos-detailed-report", "pos-dashboard"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
       onOpenChange(false);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Payment could not be saved. Please try again."); }
     setBusy(false);
@@ -133,7 +136,10 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
             <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} placeholder="Amount · Enter saves" aria-label="Amount" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
             <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Method">{methods.map((m) => <option key={m}>{m}</option>)}</select>
           </div>
-          <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />
+          <label className="text-sm">Invoice number / reference (optional)
+            <input aria-label="Invoice number / reference" maxLength={100} disabled={busy} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice number" />
+          </label>
+          <input maxLength={180} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />
           <Button type="button" className="w-full" disabled={busy || !sel} onClick={save}>{busy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
         </DialogContent>
       </Dialog>
