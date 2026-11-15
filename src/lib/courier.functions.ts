@@ -4,6 +4,7 @@ import { z } from "zod";
 import { capabilitiesFor, splitCredentials, validateCustomConfig, type CustomCourierConfig } from "./courier-config";
 import { checkOutboundUrl } from "./outbound-guard";
 import { credentialSummary } from "./courier-vault";
+import { POSTEX_BUCKETS, POSTEX_BUCKET_KEYS, postexDashboard } from "./postex-dashboard";
 import { BOOKING_FILTERS, DELIVERY_FILTERS, PAYMENT_FILTERS, duplicateShipmentError, shipmentFieldErrors, statusesFor, summarize } from "./shipment-rules";
 
 type Ctx = { supabase: any; userId: string };
@@ -305,6 +306,7 @@ export const listShipments = createServerFn({ method: "GET" })
     delivery: z.enum(DELIVERY_FILTERS).default("all"),
     payment: z.enum(PAYMENT_FILTERS).default("all"),
     pending: z.boolean().optional(),
+    bucket: z.enum(POSTEX_BUCKET_KEYS).optional(),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     sort: z.enum(SORTABLE).default("created_at"),
@@ -330,6 +332,12 @@ export const listShipments = createServerFn({ method: "GET" })
         const st = statusesFor(data.booking, data.delivery);
         if (st) q = st.length ? q.in("status", st) : q.eq("status", "__none__");
         if (data.pending) q = q.eq("confirmation", "pending");
+        if (data.bucket) {
+          const b = POSTEX_BUCKETS.find((x) => x.key === data.bucket)!;
+          const parts = b.like.map((p) => `courier_status.ilike."${p}"`);
+          if (b.statuses.length) parts.push(`and(courier_status.is.null,status.in.(${b.statuses.join(",")}))`);
+          q = q.or(parts.join(","));
+        }
       }
       if (data.payment !== "all") q = q.eq("pos_sales.payment_status", data.payment);
       return q;
@@ -602,4 +610,21 @@ export const submitConfirmation = createServerFn({ method: "POST" })
     if (s.confirmation !== "pending") return { confirmation: s.confirmation as string };
     await core.applyConfirmation(a, s, data.decision, "customer");
     return { confirmation: data.decision as string };
+  });
+
+/** PostEx portal-style dashboard: status buckets for the last N days, today's orders and pending COD. */
+export const getPostexDashboard = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ days: z.number().int().min(1).max(365).default(7) }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "view_pos");
+    const pk = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+    const todayIso = new Date(`${pk}T00:00:00+05:00`).toISOString();
+    const sinceIso = new Date(new Date(todayIso).getTime() - (data.days - 1) * 86400_000).toISOString();
+    const lookback = new Date(Date.now() - 180 * 86400_000).toISOString();
+    const { data: rows, error } = await a.from("pos_shipments").select("status, courier_status, cod_amount, created_at")
+      .eq("workspace_id", ws).eq("courier", "postex").gte("created_at", sinceIso < lookback ? sinceIso : lookback).limit(20000);
+    if (error) throw new Error(error.message);
+    const norm = ((rows ?? []) as any[]).map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString() }));
+    return { days: data.days, ...postexDashboard(norm, sinceIso, todayIso), sinceDate: new Date(new Date(sinceIso).getTime() + 5 * 3600_000).toISOString().slice(0, 10) };
   });

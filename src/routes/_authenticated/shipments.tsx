@@ -18,6 +18,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePosAccess } from "@/components/pos-access";
+import { PostexDashboard } from "@/components/postex-dashboard";
+import type { PostexBucket } from "@/lib/postex-dashboard";
 import { ShippingMethodPicker } from "@/components/shipping-method-picker";
 import {
   bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
@@ -83,6 +85,7 @@ function ShipmentsPage() {
   const [delivery, setDelivery] = useState<DeliveryFilter>("all");
   const [payment, setPayment] = useState<(typeof PAYMENT_FILTERS)[number]>("all");
   const [pending, setPending] = useState(false);
+  const [bucket, setBucket] = useState<PostexBucket | "all" | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [sort, setSort] = useState<SortKey>("created_at");
@@ -105,13 +108,13 @@ function ShipmentsPage() {
   const [bulkPushing, setBulkPushing] = useState(false);
 
   useEffect(() => { const t = setTimeout(() => setDebounced(search.trim()), 300); return () => clearTimeout(t); }, [search]);
-  useEffect(() => { setPage(1); setSelected(new Set()); }, [debounced, courier, booking, delivery, payment, pending, from, to, sort, dir]);
+  useEffect(() => { setPage(1); setSelected(new Set()); }, [debounced, courier, booking, delivery, payment, pending, from, to, sort, dir, bucket]);
   useEffect(() => {
     try { const h = JSON.parse(localStorage.getItem("ship-hidden-cols") ?? "[]"); if (Array.isArray(h)) setHidden(new Set(h)); } catch { /* ignore */ }
   }, []);
   const toggleCol = (k: ColKey) => setHidden((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); localStorage.setItem("ship-hidden-cols", JSON.stringify([...n])); return n; });
 
-  const filters = { search: debounced || undefined, courier: provider === "postex" ? "postex" : courier, excludePostex: provider === "other", booking, delivery, payment, pending: pending || undefined, from: from || undefined, to: to || undefined, sort, dir, page, pageSize: PAGE_SIZE };
+  const filters = { search: debounced || undefined, courier: provider === "postex" ? "postex" : courier, excludePostex: provider === "other", booking, delivery, payment, pending: pending || undefined, bucket: provider === "postex" && bucket && bucket !== "all" ? bucket : undefined, from: from || undefined, to: to || undefined, sort, dir, page, pageSize: PAGE_SIZE };
   const q = useQuery({ queryKey: ["shipments", filters], queryFn: () => list({ data: filters }), placeholderData: (p) => p });
   const rows = (q.data?.shipments ?? []) as any[];
   const total = q.data?.total ?? 0;
@@ -127,7 +130,7 @@ function ShipmentsPage() {
   const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggleAll = () => setSelected((p) => { const n = new Set(p); if (allOnPage) rows.forEach((r) => n.delete(r.id)); else rows.forEach((r) => n.add(r.id)); return n; });
   const toggleOne = (id: string) => setSelected((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const clearFilters = () => { setSearch(""); setCourier("all"); setBooking("all"); setDelivery("all"); setPayment("all"); setPending(false); setFrom(""); setTo(""); };
+  const clearFilters = () => { setSearch(""); setCourier("all"); setBooking("all"); setDelivery("all"); setPayment("all"); setPending(false); setFrom(""); setTo(""); setBucket(null); };
 
   function exportSelected() {
     const pick = rows.filter((r) => selected.has(r.id));
@@ -150,7 +153,7 @@ function ShipmentsPage() {
       <div className="space-y-4">
         <PosSubnav />
         <div className="flex flex-wrap gap-1 border-b border-border pb-2" role="group" aria-label="Shipping provider">
-          {([['all', 'All shipments'], ['postex', 'PostEx'], ['other', 'Other couriers']] as const).map(([key, label]) => <Button key={key} variant={provider === key ? "secondary" : "ghost"} aria-pressed={provider === key} onClick={() => { setProvider(key); setCourier("all"); setSelected(new Set()); setPage(1); }}>{label}</Button>)}
+          {([['all', 'All shipments'], ['postex', 'PostEx'], ['other', 'Other couriers']] as const).map(([key, label]) => <Button key={key} variant={provider === key ? "secondary" : "ghost"} aria-pressed={provider === key} onClick={() => { setProvider(key); setCourier("all"); setBucket(null); setSelected(new Set()); setPage(1); }}>{label}</Button>)}
         </div>
         {provider === "postex" ? <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-semibold">PostEx Shipping</h2><span className="text-sm text-muted-foreground">{(accQ.data?.accounts ?? []).filter((a) => a.courier === "postex" && a.isActive).length} active account(s)</span></div> : null}
         <div className="flex flex-wrap items-center gap-2">
@@ -162,7 +165,9 @@ function ShipmentsPage() {
 
         {provider !== "postex" ? <ShippingMethodPicker currentId={cf.methodAccountId} canEdit={!!accQ.data?.isAdmin} accounts={(accQ.data?.accounts ?? []).filter((a) => a.isActive && a.courier !== "manual")} /> : null}
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        {provider === "postex" ? <PostexDashboard active={bucket} onPick={(b, since) => { setBooking("all"); setDelivery("all"); setBucket(b); setFrom(since); setTo(""); }} /> : null}
+        {provider === "postex" && bucket ? <div className="flex items-center gap-2 text-sm"><span className="rounded-full bg-primary/15 px-3 py-1 font-medium">Showing: {bucket === "all" ? "All orders" : bucket.replace(/_/g, " ")} since {from}</span><Button size="sm" variant="ghost" onClick={() => { setBucket(null); setFrom(""); }}>Clear</Button></div> : null}
+        <div className={`grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7 ${provider === "postex" ? "hidden" : ""}`}>
           <Stat label="Total" value={sm?.total} onClick={() => { setBooking("all"); setDelivery("all"); }} />
           <Stat label="Booked" value={sm?.booked} />
           <Stat label="In transit" value={sm?.inTransit} onClick={() => { setBooking("all"); setDelivery("in_transit"); }} />
