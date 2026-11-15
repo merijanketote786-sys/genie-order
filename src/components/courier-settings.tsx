@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { deleteCourierAccount, listCourierAccounts, rotateWebhookToken, saveCourierAccount, testCourierConnection, verifyCourierCredentials, fetchCourierAddresses } from "@/lib/courier.functions";
+import { deleteCourierAccount, listCourierAccounts, rotateWebhookToken, saveCourierAccount, testCourierConnection, verifyCourierCredentials, fetchCourierAddresses, fetchPostexOptions } from "@/lib/courier.functions";
 import { COURIER_FIELDS, COURIER_NAMES } from "@/lib/courier-ui";
 import {
   AUTH_TYPES, OPERATIONS, PLACEHOLDERS, customSecretFields, emptyCustomConfig, importOpenApi, validateCustomConfig,
@@ -32,7 +32,7 @@ const CAP_LABEL: Record<keyof Capabilities, string> = { testConnection: "Test", 
 
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
-export function CourierSettings({ onClose }: { onClose: () => void }) {
+export function CourierSettings({ onClose, provider }: { onClose: () => void; provider?: "postex" | "other" }) {
   const qc = useQueryClient();
   const list = useServerFn(listCourierAccounts);
   const save = useServerFn(saveCourierAccount);
@@ -91,12 +91,12 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
-        <DialogHeader><DialogTitle>Courier Settings</DialogTitle><DialogDescription>Courier keys are encrypted on the server and are never shown again after saving. Only admins can see this.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{provider === "postex" ? "PostEx Settings" : "Courier Settings"}</DialogTitle><DialogDescription>Only admins can change courier accounts. Saved tokens remain private.</DialogDescription></DialogHeader>
         {q.data?.notices.length ? <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{q.data.notices.map((n) => <div key={n}>{n}</div>)}</div> : null}
         {!edit ? (
           <div className="space-y-2">
             {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
-            {(q.data?.accounts ?? []).map((a) => (
+            {(q.data?.accounts ?? []).filter((a) => !provider || (provider === "postex" ? a.courier === "postex" : a.courier !== "postex")).map((a) => (
               <div key={a.id} className="rounded-lg border border-border p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   {a.config?.logoUrl ? <img src={a.config.logoUrl} alt="" className="size-6 rounded object-contain" referrerPolicy="no-referrer" /> : null}
@@ -124,7 +124,7 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
               </div>
             ))}
             <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-3">
-              {Object.keys(COURIER_NAMES).map((c) => <Button key={c} variant="outline" size="sm" onClick={() => startNew(c)}>+ {COURIER_NAMES[c]}</Button>)}
+              {Object.keys(COURIER_NAMES).filter((c) => !provider || (provider === "postex" ? c === "postex" : c !== "postex")).map((c) => <Button key={c} variant="outline" size="sm" onClick={() => startNew(c)}>+ {COURIER_NAMES[c]}</Button>)}
             </div>
             {q.data?.isAdmin && (q.data?.accounts.length ?? 0) > 0 ? (
               <div className="rounded-lg border border-border p-3 text-xs">
@@ -145,7 +145,7 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
                 ) : <p className="mt-1 text-muted-foreground">Confirms every saved key is encrypted, opens with the server key and no copy is left unprotected. Key values are never shown.</p>}
               </div>
             ) : null}
-            <ConfirmFlowDocs />
+            {provider !== "postex" ? <ConfirmFlowDocs /> : null}
           </div>
         ) : (
           <div className="space-y-3">
@@ -156,7 +156,7 @@ export function CourierSettings({ onClose }: { onClose: () => void }) {
                 : <Field key={fd.key} label={fd.label} help={fd.help}><Input value={edit.credentialSettings[fd.key] ?? ""} onChange={(e) => setEdit({ ...edit, credentialSettings: { ...edit.credentialSettings, [fd.key]: e.target.value } })} /></Field>)
             )}
             {edit.courier === "postex" ? (
-              <PostexAddressPicker accountId={edit.id} tokenSaved={!!edit.savedSecrets["token"]} onPick={(code) => setEdit({ ...edit, credentialSettings: { ...edit.credentialSettings, pickupAddressCode: code } })} />
+              <PostexAddressPicker accountId={edit.id} tokenSaved={!!edit.savedSecrets["token"]} values={edit.credentialSettings} onPick={(key, code) => setEdit({ ...edit, credentialSettings: { ...edit.credentialSettings, [key]: code } })} />
             ) : null}
             {edit.courier !== "confirmflow" ? <>
               <Toggle label="Ask customer to confirm before booking (default)" checked={edit.settings["requireConfirmation"] !== false} onChange={(v) => setEdit({ ...edit, settings: { ...edit.settings, requireConfirmation: v } })} />
@@ -351,29 +351,36 @@ function ConfirmFlowDocs() {
   );
 }
 
-function PostexAddressPicker({ accountId, tokenSaved, onPick }: { accountId?: string; tokenSaved: boolean; onPick: (code: string) => void }) {
+function PostexAddressPicker({ accountId, tokenSaved, values, onPick }: { accountId?: string; tokenSaved: boolean; values: Record<string, string>; onPick: (key: string, code: string) => void }) {
   const fetchAddresses = useServerFn(fetchCourierAddresses);
+  const fetchOptions = useServerFn(fetchPostexOptions);
+  const [types, setTypes] = useState<string[]>([]);
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState<{ code: string; address: string; city: string; type: string }[] | null>(null);
   if (!accountId || !tokenSaved) return <p className="text-xs text-muted-foreground">Save the PostEx API token first, then open Edit again to fetch your pickup addresses.</p>;
   async function load() {
+    if (!accountId) return;
     setBusy(true);
+    setError("");
     try {
-      const r = await fetchAddresses({ data: { id: accountId! } });
+      const [r, options] = await Promise.all([fetchAddresses({ data: { id: accountId } }), fetchOptions({ data: { id: accountId } })]);
       setList(r.addresses);
+      setTypes(options.orderTypes);
       if (!r.addresses.length) toast.error("PostEx returned no pickup addresses. Add one in the PostEx merchant portal first.");
-      else if (r.addresses.length === 1) { onPick(r.addresses[0]!.code); toast.success(`Pickup address ${r.addresses[0]!.code} selected — press Save`); }
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not fetch addresses"); }
+      else toast.success(`Loaded ${r.addresses.length} addresses and ${options.orderTypes.length} order types`);
+    } catch (e) { const message = e instanceof Error ? e.message : "Could not fetch addresses"; setError(message); toast.error(message); }
     finally { setBusy(false); }
   }
   return (
     <div className="space-y-2 rounded-lg border border-border p-2.5">
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>{busy ? "Fetching…" : "Fetch from PostEx"}</Button>
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
       {list?.length ? (
-        <select className={sel} defaultValue="" onChange={(e) => { if (e.target.value) { onPick(e.target.value); toast.success(`Pickup address ${e.target.value} selected — press Save`); } }}>
-          <option value="">Choose pickup address…</option>
-          {list.map((a) => <option key={a.code} value={a.code}>{a.code} — {[a.address, a.city, a.type].filter(Boolean).join(", ")}</option>)}
-        </select>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {[["pickupAddressCode", "Pickup address"], ["returnAddressCode", "Return address"], ["storeAddressCode", "Store address"]].map(([key, label]) => key && label ? <Field key={key} label={label}><select className={sel} value={values[key] ?? ""} onChange={(e) => onPick(key, e.target.value)}><option value="">Not selected</option>{list.map((a) => <option key={a.code} value={a.code}>{a.code} — {[a.address, a.city, a.type].filter(Boolean).join(", ")}</option>)}</select></Field> : null)}
+          <Field label="Default order type"><select className={sel} value={values["orderType"] ?? ""} onChange={(e) => onPick("orderType", e.target.value)}><option value="">Normal (default)</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
+        </div>
       ) : null}
     </div>
   );

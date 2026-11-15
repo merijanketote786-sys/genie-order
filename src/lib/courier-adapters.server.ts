@@ -2,7 +2,7 @@
  * Provider-independent courier adapter interface. Each adapter declares its capabilities; operations
  * that are not implemented throw UnsupportedOperation instead of pretending to work.
  */
-import { bookShipment, trackShipment, hmacHex, safeEqual, type BookResult, type CourierId, type ShipmentInput, type TrackResult } from "./courier-booking.server";
+import { bookShipment, trackShipment, hmacHex, safeEqual, postexOptions, postexAirwayBills, cancelPostex, type BookResult, type CourierId, type ShipmentInput, type TrackResult } from "./courier-booking.server";
 import { capabilitiesFor, customSecretFields, getPath, renderPath, renderString, validateCustomConfig, type Capabilities, type CustomCourierConfig } from "./courier-config";
 import { COURIER_FIELDS } from "./courier-ui";
 import { describeFailure, safeFetch, type SafeFetchOptions } from "./safe-fetch.server";
@@ -36,9 +36,17 @@ const unsupported = (id: string) => ({
 });
 
 function builtin(id: "postex" | "trax" | "leopards"): CourierAdapter {
-  const required = (COURIER_FIELDS[id] ?? []).filter((f) => !/optional/i.test(f.label)).map((f) => f.key);
+  const required = (COURIER_FIELDS[id] ?? []).filter((f) => !/optional/i.test(f.label) && (id !== "postex" || f.key === "token")).map((f) => f.key);
   return {
     id, ...unsupported(id),
+    ...(id === "postex" ? {
+      testConnection: async ({ creds }: AdapterContext) => {
+        const options = await postexOptions(creds);
+        return { ok: true, message: `Connected to PostEx — ${options.cities.length} delivery cities, ${options.orderTypes.length} order types` };
+      },
+      cancelShipment: async ({ creds }: AdapterContext, tracking: string) => cancelPostex(creds, tracking),
+      getLabel: async ({ creds }: AdapterContext, tracking: string) => ({ url: `data:application/pdf;base64,${await postexAirwayBills(creds, [tracking])}` }),
+    } : {}),
     capabilities: () => capabilitiesFor(id),
     validateCredentials: ({ creds }) => required.filter((k) => !creds[k]).map((k) => `Missing ${k}`),
     createShipment: ({ creds }, s) => bookShipment(id as CourierId, creds, s),

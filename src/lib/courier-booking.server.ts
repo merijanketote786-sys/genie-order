@@ -72,16 +72,18 @@ export async function bookShipment(courier: CourierId, c: Creds, s: ShipmentInpu
       cityName: s.city,
       invoiceDivision: 1,
       items: s.pieces,
-      orderType: "Normal",
+      orderType: c.orderType || "Normal",
+      bookingWeight: s.weightKg,
       transactionNotes: s.remarks ?? "",
       ...(c.pickupAddressCode ? { pickupAddressCode: c.pickupAddressCode } : {}),
       ...(c.storeAddressCode ? { storeAddressCode: c.storeAddressCode } : {}),
+      ...(c.returnAddressCode ? { returnAddressCode: c.returnAddressCode } : {}),
     };
     const r = await call("https://api.postex.pk/services/integration/api/order/v3/create-order", {
       method: "POST", headers: { token: c.token!, "Content-Type": "application/json" }, body: JSON.stringify(body),
     }, c);
     const tn = r?.dist?.trackingNumber;
-    if (!tn) throw new Error(r?.statusMessage || "PostEx did not return a tracking number");
+    if (String(r?.statusCode ?? "200") !== "200" || !tn) throw new Error(r?.statusMessage || "PostEx did not return a tracking number");
     return { tracking: String(tn), courierStatus: String(r?.dist?.orderStatus ?? "Unbooked"), raw: r };
   }
   if (courier === "trax") {
@@ -128,6 +130,7 @@ export async function trackShipment(courier: CourierId, c: Creds, tracking: stri
   if (courier === "postex") {
     need(c, "token");
     const r = await call(`https://api.postex.pk/services/integration/api/order/v1/track-order/${encodeURIComponent(tracking)}`, { headers: { token: c.token! } }, c);
+    assertPostexSuccess(r);
     return postexTrackResult(r);
   }
   if (courier === "trax") {
@@ -213,7 +216,42 @@ export function parsePostexAddresses(r: unknown): CourierAddress[] {
 export async function postexAddresses(c: Creds): Promise<CourierAddress[]> {
   need(c, "token");
   const r = await call("https://api.postex.pk/services/integration/api/order/v1/get-merchant-address", { headers: { token: c.token! } }, c);
+  assertPostexSuccess(r);
   return parsePostexAddresses(r);
+}
+
+function assertPostexSuccess(r: any) {
+  if (String(r?.statusCode ?? "") !== "200") throw new Error(r?.statusMessage || "PostEx could not complete this request");
+}
+
+/** Read-only merchant setup; never fetches settlements or posts payments. */
+export async function postexOptions(c: Creds) {
+  need(c, "token");
+  const headers = { token: String(c.token) };
+  const [cities, types] = await Promise.all([
+    call("https://api.postex.pk/services/integration/api/order/v2/get-operational-city", { headers }, c),
+    call("https://api.postex.pk/services/integration/api/order/v1/get-order-types", { headers }, c),
+  ]);
+  assertPostexSuccess(cities); assertPostexSuccess(types);
+  return {
+    cities: [...new Set<string>((Array.isArray(cities.dist) ? cities.dist : []).filter((x: any) => x.isDeliveryCity !== false && x.isDeliveryCity !== "false").map((x: any) => String(x.operationalCityName ?? "").trim()).filter(Boolean))].sort(),
+    orderTypes: (Array.isArray(types.dist) ? types.dist : []).filter((x: unknown): x is string => typeof x === "string" && x.length > 0),
+  };
+}
+
+/** Official airway bills, downloaded as PDF without revealing the merchant token. */
+export async function postexAirwayBills(c: Creds, trackings: string[]) {
+  need(c, "token");
+  const res = await safeFetch(`https://api.postex.pk/services/integration/api/order/v1/getinvoice?trackingNumbers=${encodeURIComponent(trackings.join(","))}`, {
+    headers: { token: String(c.token) }, secrets: Object.values(c), allowHosts: BUILTIN_HOSTS,
+    timeoutMs: 30000, maxBytes: 8_000_000, binary: true,
+  });
+  if (!res.ok) throw new Error(describeFailure(res, Object.values(c)));
+  const bytes = res.bytes ?? new Uint8Array();
+  if (String.fromCharCode(...bytes.slice(0, 4)) !== "%PDF") throw new Error("PostEx did not return an airway bill PDF");
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
 }
 
 export async function hmacHex(secret: string, body: string) {

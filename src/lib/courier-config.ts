@@ -177,7 +177,8 @@ const NONE: Capabilities = { testConnection: "unavailable", rates: "unavailable"
 /** Built-in adapters only list operations that are actually implemented. "pending" = configured, runs from Phase D. */
 export function capabilitiesFor(courier: string, config?: CustomCourierConfig | null): Capabilities {
   switch (courier) {
-    case "postex": case "trax": case "leopards": return { ...NONE, book: "available", track: "available" };
+    case "postex": return { ...NONE, testConnection: "available", book: "available", track: "available", cancel: "available", label: "available" };
+    case "trax": case "leopards": return { ...NONE, book: "available", track: "available" };
     case "confirmflow": return { ...NONE, testConnection: "available", book: "available", webhook: "available" };
     case "custom": {
       const e = config?.endpoints ?? {};

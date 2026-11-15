@@ -14,6 +14,7 @@
 - [ ] User: add real subscription plans in Super Admin → Plans tab (no prices may be invented; header shows them once added).
 
 ## Shipments upgrade (phased)
+- [x] Separate PostEx shipping view and settings; live connection, service types, delivery cities and pickup/return/store address lookup; booking weight/service/return code, tracking error handling and official airway bill downloads. Authenticated live lookup verified (904 delivery cities); no parcel or payment posted. Automatic CPR excluded; additional merchant APIs (address creation, shipper advice, portal-order import) not included.
 - [x] Phase A: inspection + plan.
 - [x] Phase B: invoice link, duplicate/idempotency guards, activity history, job tables, webhook dedupe; Create Shipment with preview; manual orders; dashboard with filters, sorting, paging, columns, selection, export, detail drawer.
 - [x] Phase C: encrypted courier secrets (existing PostEx key migrated and verified), custom courier configuration + OpenAPI import, outbound URL protection, adapter interface and capability registry.

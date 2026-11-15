@@ -153,7 +153,7 @@ test("OpenAPI import reads data only and rejects invalid documents", () => {
 
 test("capabilities never claim unsupported features", () => {
   const p = capabilitiesFor("postex");
-  assert.equal(p.cancel, "unavailable"); assert.equal(p.label, "unavailable"); assert.equal(p.rates, "unavailable"); assert.equal(p.book, "available");
+  assert.equal(p.cancel, "available"); assert.equal(p.label, "available"); assert.equal(p.testConnection, "available"); assert.equal(p.rates, "unavailable"); assert.equal(p.book, "available");
   const c = capabilitiesFor("custom", validConfig());
   assert.equal(c.book, "pending"); assert.equal(c.testConnection, "available"); assert.equal(c.cancel, "unavailable");
   assert.equal(capabilitiesFor("manual").book, "unavailable");
@@ -162,7 +162,7 @@ test("capabilities never claim unsupported features", () => {
 test("custom couriers do not book in this phase; unsupported operations throw", async () => {
   const ad = adapterFor("custom");
   await assert.rejects(ad.createShipment({ creds: {}, config: validConfig() }, {} as never), UnsupportedOperation);
-  await assert.rejects(adapterFor("postex").cancelShipment({ creds: {}, config: null }, "CN1"), UnsupportedOperation);
+  await assert.rejects(adapterFor("postex").cancelShipment({ creds: {}, config: null }, "CN1"), /missing "token"/);
 });
 
 test("test connection sends declared auth headers and reports failures without the key", async () => {

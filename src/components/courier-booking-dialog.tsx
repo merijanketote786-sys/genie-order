@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { createShipment, listCourierAccounts, listShipments } from "@/lib/courier.functions";
+import { createShipment, listCourierAccounts, listShipments, fetchPostexOptions } from "@/lib/courier.functions";
 import { confirmMessage, COURIER_NAMES, STATUS_LABEL } from "@/lib/courier-ui";
 import { duplicateShipmentError, shipmentFieldErrors } from "@/lib/shipment-rules";
 import { rs } from "@/components/pos-subnav";
@@ -30,7 +30,7 @@ export interface BookSource {
   shippingCharges?: number;
 }
 
-export function CourierBookingDialog({ source, business, onClose, accountId }: { source: BookSource; business: string; onClose: () => void; /** Preselected courier account (the firm's shipping method). */ accountId?: string }) {
+export function CourierBookingDialog({ source, business, onClose, accountId, provider }: { source: BookSource; business: string; onClose: () => void; /** Preselected courier account (the firm's shipping method). */ accountId?: string; provider?: "postex" | "other" }) {
   const qc = useQueryClient();
   const list = useServerFn(listCourierAccounts);
   const listShip = useServerFn(listShipments);
@@ -42,7 +42,7 @@ export function CourierBookingDialog({ source, business, onClose, accountId }: {
     enabled: !!source.saleId,
   });
   const existing = (existingQ.data?.shipments ?? []) as { status: string; doc_number: string; tracking_number: string | null; additional_parcel: boolean; courier: string }[];
-  const accounts = (accQ.data?.accounts ?? []).filter((a) => a.isActive);
+  const accounts = (accQ.data?.accounts ?? []).filter((a) => a.isActive && (!provider || (provider === "postex" ? a.courier === "postex" : a.courier !== "postex")));
   const manual = !source.saleId;
   // One key per dialog: repeated clicks or a retry after a slow network can never create two shipments.
   const [idemKey] = useState(() => crypto.randomUUID());
@@ -56,10 +56,13 @@ export function CourierBookingDialog({ source, business, onClose, accountId }: {
   const [step, setStep] = useState<"edit" | "preview">("edit");
   const [busy, setBusy] = useState(false);
   const acc = accounts.find((a) => a.id === f.accountId);
+  const getOptions = useServerFn(fetchPostexOptions);
+  const optionsQ = useQuery({ queryKey: ["postex-options", acc?.id], queryFn: () => acc ? getOptions({ data: { id: acc.id } }) : Promise.reject(new Error("Select PostEx")), enabled: acc?.courier === "postex", staleTime: 300000 });
 
   useEffect(() => {
     if (!f.accountId && accounts.length) {
-      const d = accounts.find((a) => a.id === accountId) ?? accounts.find((a) => a.isDefault) ?? accounts[0]!;
+      const d = accounts.find((a) => a.id === accountId) ?? accounts.find((a) => a.isDefault) ?? accounts[0];
+      if (!d) return;
       setF((p) => ({ ...p, accountId: d.id, requireConfirmation: d.courier === "confirmflow" ? false : d.settings["requireConfirmation"] !== false }));
     }
   }, [accounts, f.accountId]);
@@ -127,14 +130,15 @@ export function CourierBookingDialog({ source, business, onClose, accountId }: {
               </div>
             ) : null}
             <div className="space-y-1"><Label className="text-xs">Courier account</Label>
-              <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={f.accountId} onChange={(e) => set("accountId", e.target.value)}>
+              <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={f.accountId} onChange={(e) => { const next = accounts.find((a) => a.id === e.target.value); setF((p) => ({ ...p, accountId: e.target.value, requireConfirmation: next?.courier === "confirmflow" ? false : next?.settings["requireConfirmation"] !== false })); }}>
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.label} ({COURIER_NAMES[a.courier] ?? a.courier}){a.isDefault ? " — default" : ""}</option>)}
               </select>
             </div>
             {manual ? field("docNumber", "Order reference") : null}
             <div className="grid grid-cols-2 gap-2">{field("name", "Customer name")}{field("phone", "Phone", { inputMode: "tel" })}</div>
             {field("address", "Address")}
-            <div className="grid grid-cols-3 gap-2">{field("city", "City")}{field("postalCode", "Postal code")}{acc && (acc.courier === "trax" || acc.courier === "leopards") ? field("cityCode", "City ID") : <div />}</div>
+            <div className="grid grid-cols-2 gap-2">{field("city", "City", { list: acc?.courier === "postex" ? "postex-delivery-cities" : undefined })}{field("postalCode", "Postal code")}{acc && (acc.courier === "trax" || acc.courier === "leopards") ? field("cityCode", "City ID") : null}</div>
+            {acc?.courier === "postex" ? <><datalist id="postex-delivery-cities">{(optionsQ.data?.cities ?? []).map((city) => <option key={city} value={city} />)}</datalist>{optionsQ.isError ? <p className="text-xs text-destructive">PostEx cities could not be loaded. Check the connection in PostEx Settings.</p> : null}<div className="text-xs text-muted-foreground">PostEx order type: {acc.credentialSettings["orderType"] || "Account default"}</div></> : null}
             <div className="grid grid-cols-3 gap-2">{field("cod", "COD amount", { inputMode: "decimal" })}{field("shippingCharges", "Shipping charges", { inputMode: "decimal" })}{field("pieces", "Pieces", { inputMode: "numeric" })}</div>
             <div className="grid grid-cols-4 gap-2">{field("weightKg", "Weight kg", { inputMode: "decimal" })}{field("lengthCm", "L cm", { inputMode: "decimal" })}{field("widthCm", "W cm", { inputMode: "decimal" })}{field("heightCm", "H cm", { inputMode: "decimal" })}</div>
             <div className="space-y-1"><Label className="text-xs">Parcel description</Label><textarea className="min-h-16 w-full rounded-md border border-input bg-background p-2 text-sm" value={f.items} onChange={(e) => set("items", e.target.value)} maxLength={600} /></div>

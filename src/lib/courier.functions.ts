@@ -201,6 +201,34 @@ export const fetchCourierAddresses = createServerFn({ method: "POST" })
     return { addresses };
   });
 
+export const fetchPostexOptions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "view_pos");
+    const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).eq("courier", "postex").eq("is_active", true).maybeSingle();
+    if (!acc) throw new Error("Active PostEx account not found");
+    const { credentialsFor } = await import("./courier-secrets.server");
+    const { postexOptions } = await import("./courier-booking.server");
+    return await postexOptions(await credentialsFor(a, acc));
+  });
+
+export const downloadPostexLabels = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { a, ws } = await guard(context as Ctx, "view_pos");
+    const { data: rows, error } = await a.from("pos_shipments").select("id, account_id, courier, tracking_number").eq("workspace_id", ws).in("id", data.ids);
+    if (error || rows?.length !== new Set(data.ids).size || rows.some((r: any) => r.courier !== "postex" || !r.tracking_number)) throw new Error("Select only PostEx shipments with tracking numbers");
+    const first = rows[0];
+    if (!first || rows.some((r: any) => r.account_id !== first.account_id)) throw new Error("Select shipments from one PostEx account");
+    const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("workspace_id", ws).eq("id", first.account_id).maybeSingle();
+    if (!acc) throw new Error("PostEx account not found");
+    const { credentialsFor } = await import("./courier-secrets.server");
+    const { postexAirwayBills } = await import("./courier-booking.server");
+    return { pdf: await postexAirwayBills(await credentialsFor(a, acc), rows.map((r: any) => String(r.tracking_number))) };
+  });
+
 export const verifyCourierCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -272,6 +300,7 @@ export const listShipments = createServerFn({ method: "GET" })
     search: z.string().max(80).optional(),
     saleId: z.string().uuid().optional(),
     courier: z.string().max(30).optional(),
+    excludePostex: z.boolean().default(false),
     booking: z.enum(BOOKING_FILTERS).default("all"),
     delivery: z.enum(DELIVERY_FILTERS).default("all"),
     payment: z.enum(PAYMENT_FILTERS).default("all"),
@@ -290,6 +319,7 @@ export const listShipments = createServerFn({ method: "GET" })
       q = q.eq("workspace_id", ws);
       if (data.saleId) q = q.eq("sale_id", data.saleId);
       if (data.courier && data.courier !== "all") q = q.eq("courier", data.courier);
+      if (data.excludePostex) q = q.neq("courier", "postex");
       if (data.from) q = q.gte("created_at", `${data.from}T00:00:00+05:00`);
       if (data.to) q = q.lte("created_at", `${data.to}T23:59:59.999+05:00`);
       if (data.search) {
@@ -488,10 +518,14 @@ export const trackShipmentNow = createServerFn({ method: "POST" })
 
 export const refreshAllTracking = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) => z.object({ courier: z.enum(["all", "postex", "trax", "leopards", "other"]).default("all") }).parse(d ?? {}))
+  .handler(async ({ context, data }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
-    const { data: rows } = await a.from("pos_shipments").select("id, courier").eq("workspace_id", ws).not("tracking_number", "is", null)
+    let query = a.from("pos_shipments").select("id, courier").eq("workspace_id", ws).not("tracking_number", "is", null)
       .not("status", "in", "(delivered,returned,cancelled)").in("courier", ["postex", "trax", "leopards"]).limit(40);
+    if (data.courier === "other") query = query.neq("courier", "postex");
+    else if (data.courier !== "all") query = query.eq("courier", data.courier);
+    const { data: rows } = await query;
     const { trackRow } = await import("./courier-core.server");
     let ok = 0, failed = 0;
     for (const r of rows ?? []) { try { await trackRow(a, r.id); ok++; } catch { failed++; } }

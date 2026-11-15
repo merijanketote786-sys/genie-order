@@ -37,3 +37,48 @@ test("PostEx cancel sends PUT cancel-order with the tracking number", async () =
     assert.deepEqual(JSON.parse(seen!.body!), { trackingNumber: "28708660000211" });
   } finally { globalThis.fetch = orig; }
 });
+
+test("PostEx booking sends documented weight, service and return address while keeping invoice reference", async () => {
+  const orig = globalThis.fetch;
+  let body: Record<string, unknown> = {};
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (String(url).includes("dns-query")) return new Response(JSON.stringify({ Answer: [{ type: 1, data: "104.21.1.1" }] }));
+    body = JSON.parse(String(init.body));
+    return new Response(JSON.stringify({ statusCode: "200", dist: { trackingNumber: "CN-1", orderStatus: "Unbooked" } }));
+  }) as typeof fetch;
+  try {
+    await bookShipment("postex", { token: "t", pickupAddressCode: "002", returnAddressCode: "003", orderType: "Overland" }, { ...shipment, weightKg: 5 });
+    assert.equal(body.bookingWeight, 5);
+    assert.equal(body.orderType, "Overland");
+    assert.equal(body.returnAddressCode, "003");
+    assert.equal(body.orderRefNumber, "INV-1");
+    assert.equal(body.invoicePayment, 1000);
+  } finally { globalThis.fetch = orig; }
+});
+
+test("PostEx tracking rejects a provider failure instead of treating it as a valid status", async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => new Response(JSON.stringify(String(url).includes("dns-query") ? { Answer: [{ type: 1, data: "104.21.1.1" }] } : { statusCode: "400", statusMessage: "Invalid token" }))) as typeof fetch;
+  try {
+    const { trackShipment } = await import("./courier-booking.server");
+    await assert.rejects(trackShipment("postex", { token: "t" }, "CN-1"), /Invalid token/);
+  } finally { globalThis.fetch = orig; }
+});
+
+test("PostEx setup uses the unfiltered cities endpoint and excludes pickup-only cities", async () => {
+  const orig = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).includes("dns-query")) return new Response(JSON.stringify({ Answer: [{ type: 1, data: "104.21.1.1" }] }));
+    urls.push(String(url));
+    return new Response(JSON.stringify({ statusCode: "200", dist: String(url).includes("get-order-types") ? ["Normal", "Overland"] : [{ operationalCityName: "Lahore", isDeliveryCity: true }, { operationalCityName: "Pickup only", isDeliveryCity: "false" }] }));
+  }) as typeof fetch;
+  try {
+    const { postexOptions } = await import("./courier-booking.server");
+    const options = await postexOptions({ token: "t" });
+    assert.deepEqual(options.cities, ["Lahore"]);
+    assert.deepEqual(options.orderTypes, ["Normal", "Overland"]);
+    assert.ok(urls.includes("https://api.postex.pk/services/integration/api/order/v2/get-operational-city"));
+    assert.ok(urls.every((url) => !url.includes("payment-status")));
+  } finally { globalThis.fetch = orig; }
+});

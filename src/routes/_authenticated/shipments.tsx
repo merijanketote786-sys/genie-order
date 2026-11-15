@@ -21,7 +21,7 @@ import { usePosAccess } from "@/components/pos-access";
 import { ShippingMethodPicker } from "@/components/shipping-method-picker";
 import {
   bookShipmentNow, getShipmentDetail, listCourierAccounts, listShipments, refreshAllTracking,
-  trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup, confirmFlowPushStatus,
+  trackShipmentNow, updateShipment, cancelShipmentNow, requestCourierPickup, confirmFlowPushStatus, downloadPostexLabels,
 } from "@/lib/courier.functions";
 import { COURIER_NAMES, STATUS_LABEL, confirmMessage } from "@/lib/courier-ui";
 
@@ -78,6 +78,7 @@ function ShipmentsPage() {
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [courier, setCourier] = useState("all");
+  const [provider, setProvider] = useState<"all" | "postex" | "other">("all");
   const [booking, setBooking] = useState<BookingFilter>("all");
   const [delivery, setDelivery] = useState<DeliveryFilter>("all");
   const [payment, setPayment] = useState<(typeof PAYMENT_FILTERS)[number]>("all");
@@ -97,6 +98,7 @@ function ShipmentsPage() {
   const refreshAll = useServerFn(refreshAllTracking);
   const update = useServerFn(updateShipment);
   const pickup = useServerFn(requestCourierPickup);
+  const labels = useServerFn(downloadPostexLabels);
   const accList = useServerFn(listCourierAccounts);
   const accQ = useQuery({ queryKey: ["courier-accounts"], queryFn: () => accList() });
   const cf = useConfirmFlowPush();
@@ -109,7 +111,7 @@ function ShipmentsPage() {
   }, []);
   const toggleCol = (k: ColKey) => setHidden((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); localStorage.setItem("ship-hidden-cols", JSON.stringify([...n])); return n; });
 
-  const filters = { search: debounced || undefined, courier, booking, delivery, payment, pending: pending || undefined, from: from || undefined, to: to || undefined, sort, dir, page, pageSize: PAGE_SIZE };
+  const filters = { search: debounced || undefined, courier: provider === "postex" ? "postex" : courier, excludePostex: provider === "other", booking, delivery, payment, pending: pending || undefined, from: from || undefined, to: to || undefined, sort, dir, page, pageSize: PAGE_SIZE };
   const q = useQuery({ queryKey: ["shipments", filters], queryFn: () => list({ data: filters }), placeholderData: (p) => p });
   const rows = (q.data?.shipments ?? []) as any[];
   const total = q.data?.total ?? 0;
@@ -139,20 +141,26 @@ function ShipmentsPage() {
   }
 
   const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
-  const couriers = [...new Set((accQ.data?.accounts ?? []).map((a) => a.courier))];
+  const couriers = [...new Set((accQ.data?.accounts ?? []).filter((a) => provider !== "other" || a.courier !== "postex").map((a) => a.courier))];
+  const selectedRows = rows.filter((r) => selected.has(r.id));
+  const postexSelection = selectedRows.length > 0 && selectedRows.every((r) => r.courier === "postex" && r.tracking_number && r.account_id === selectedRows[0]?.account_id);
 
   return (
     <AppShell title="Shipments" subtitle="Courier booking, confirmation & tracking" active="/pos" wide>
       <div className="space-y-4">
         <PosSubnav />
+        <div className="flex flex-wrap gap-1 border-b border-border pb-2" role="group" aria-label="Shipping provider">
+          {([['all', 'All shipments'], ['postex', 'PostEx'], ['other', 'Other couriers']] as const).map(([key, label]) => <Button key={key} variant={provider === key ? "secondary" : "ghost"} aria-pressed={provider === key} onClick={() => { setProvider(key); setCourier("all"); setSelected(new Set()); setPage(1); }}>{label}</Button>)}
+        </div>
+        {provider === "postex" ? <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-semibold">PostEx Shipping</h2><span className="text-sm text-muted-foreground">{(accQ.data?.accounts ?? []).filter((a) => a.courier === "postex" && a.isActive).length} active account(s)</span></div> : null}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-52 flex-1"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input className="pl-9" placeholder="Invoice, customer, phone, tracking or CN" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search shipments" /></div>
           <Button onClick={() => setManualOpen(true)}><Plus className="size-4" /> Manual order</Button>
-          <Button variant="outline" onClick={() => void run(refreshAll(), "Tracking refreshed")}><RefreshCw className="size-4" /> Refresh tracking</Button>
-          {accQ.data?.isAdmin ? <Button variant="secondary" onClick={() => setSettings(true)}><Settings2 className="size-4" /> Courier Settings</Button> : null}
+          <Button variant="outline" onClick={() => void run(refreshAll({ data: { courier: provider } }).then((r) => { if (r.failed) throw new Error(`${r.ok} updated; ${r.failed} could not be refreshed`); }), "Tracking refreshed")}><RefreshCw className="size-4" /> Refresh tracking</Button>
+          {accQ.data?.isAdmin ? <Button variant="secondary" onClick={() => setSettings(true)}><Settings2 className="size-4" /> {provider === "postex" ? "PostEx Settings" : "Courier Settings"}</Button> : null}
         </div>
 
-        <ShippingMethodPicker currentId={cf.methodAccountId} canEdit={!!accQ.data?.isAdmin} accounts={(accQ.data?.accounts ?? []).filter((a) => a.isActive && a.courier !== "manual")} />
+        {provider !== "postex" ? <ShippingMethodPicker currentId={cf.methodAccountId} canEdit={!!accQ.data?.isAdmin} accounts={(accQ.data?.accounts ?? []).filter((a) => a.isActive && a.courier !== "manual")} /> : null}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
           <Stat label="Total" value={sm?.total} onClick={() => { setBooking("all"); setDelivery("all"); }} />
@@ -165,7 +173,7 @@ function ShipmentsPage() {
         </div>
 
         <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-card p-2">
-          <Filter label="Courier"><select className={sel} value={courier} onChange={(e) => setCourier(e.target.value)}><option value="all">All couriers</option>{couriers.map((c) => <option key={c} value={c}>{COURIER_NAMES[c] ?? c}</option>)}</select></Filter>
+          {provider !== "postex" ? <Filter label="Courier"><select className={sel} value={courier} onChange={(e) => setCourier(e.target.value)}><option value="all">All couriers</option>{couriers.map((c) => <option key={c} value={c}>{COURIER_NAMES[c] ?? c}</option>)}</select></Filter> : null}
           <Filter label="Booking"><select className={sel} value={booking} onChange={(e) => setBooking(e.target.value as BookingFilter)}>{BOOKING_FILTERS.map((b) => <option key={b} value={b}>{({ all: "All", not_booked: "Not booked", booked: "Booked", failed: "Failed", cancelled: "Cancelled" } as const)[b]}</option>)}</select></Filter>
           <Filter label="Delivery"><select className={sel} value={delivery} onChange={(e) => setDelivery(e.target.value as DeliveryFilter)}>{DELIVERY_FILTERS.map((d) => <option key={d} value={d}>{({ all: "All", in_transit: "In transit", delivered: "Delivered", returned: "Returned" } as const)[d]}</option>)}</select></Filter>
           <Filter label="Payment"><select className={sel} value={payment} onChange={(e) => setPayment(e.target.value as typeof payment)}>{PAYMENT_FILTERS.map((p) => <option key={p} value={p}>{p === "all" ? "All" : p[0]!.toUpperCase() + p.slice(1)}</option>)}</select></Filter>
@@ -183,7 +191,7 @@ function ShipmentsPage() {
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/50 bg-primary/10 p-2 text-sm">
             <b>{selected.size} selected</b>
             <Button size="sm" variant="outline" onClick={exportSelected}><Download className="size-4" /> Export selected</Button>
-            <Button size="sm" variant="outline" onClick={() => void run(pickup({ data: { ids: [...selected] } }).then((r) => openPdf(r.pdf, `postex-load-sheet-${new Date().toISOString().slice(0, 10)}.pdf`)), "Pickup requested — PostEx load sheet downloaded")}><Truck className="size-4" /> Request PostEx pickup</Button>
+            {postexSelection ? <><Button size="sm" variant="outline" onClick={() => void run(pickup({ data: { ids: [...selected] } }).then((r) => openPdf(r.pdf, `postex-load-sheet-${new Date().toISOString().slice(0, 10)}.pdf`)), "Pickup requested — PostEx load sheet downloaded")}><Truck className="size-4" /> Request PostEx pickup</Button><Button size="sm" variant="outline" onClick={() => void run(labels({ data: { ids: [...selected] } }).then((r) => openPdf(r.pdf, "postex-airway-bills.pdf")), "Airway bills downloaded")}><Download className="size-4" /> PostEx airway bills</Button></> : null}
             {cf.available && cf.isConfirmFlow ? <Button size="sm" variant="outline" disabled={bulkPushing} onClick={async () => {
               setBulkPushing(true);
               const pick = rows.filter((r) => selected.has(r.id) && r.status !== "cancelled");
@@ -266,8 +274,8 @@ function ShipmentsPage() {
           </DialogContent>
         </Dialog>
       ) : null}
-      {manualOpen ? <CourierBookingDialog source={{ saleId: null, docNumber: "", name: "", phone: "", address: "", city: "", cod: 0, items: "" }} business={business} onClose={() => setManualOpen(false)} /> : null}
-      {settings ? <CourierSettings onClose={() => setSettings(false)} /> : null}
+      {manualOpen ? <CourierBookingDialog provider={provider === "all" ? undefined : provider} source={{ saleId: null, docNumber: "", name: "", phone: "", address: "", city: "", cod: 0, items: "" }} business={business} onClose={() => setManualOpen(false)} /> : null}
+      {settings ? <CourierSettings provider={provider === "all" ? undefined : provider} onClose={() => setSettings(false)} /> : null}
     </AppShell>
   );
 }
@@ -284,6 +292,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
   const update = useServerFn(updateShipment);
   const cancel = useServerFn(cancelShipmentNow);
   const pickup = useServerFn(requestCourierPickup);
+  const labels = useServerFn(downloadPostexLabels);
   const q = useQuery({ queryKey: ["shipment-detail", id], queryFn: () => get({ data: { id } }) });
   const cfStatus = useServerFn(confirmFlowPushStatus);
   const cfQ = useQuery({ queryKey: ["confirmflow-status", "shipment", id], queryFn: () => cfStatus({ data: { shipmentId: id } }), enabled: cf.available });
@@ -332,6 +341,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
               {canBook ? <Button size="sm" onClick={() => void act(book({ data: { id: r.id } }), "Booked")}><Send className="size-4" /> Book now</Button> : null}
               {!r.tracking_number && r.confirmation !== "cancelled" ? <Button size="sm" variant="outline" onClick={() => onTracking(r.id)}>Enter tracking no.</Button> : null}
               {r.tracking_number && ["postex", "trax", "leopards"].includes(r.courier) ? <Button size="sm" variant="outline" onClick={() => void act(track({ data: { id: r.id } }), "Status updated")}><RefreshCw className="size-4" /> Track</Button> : null}
+              {r.tracking_number && r.courier === "postex" ? <Button size="sm" variant="outline" onClick={() => void act(labels({ data: { ids: [r.id] } }).then((x) => openPdf(x.pdf, `postex-airway-bill-${r.tracking_number}.pdf`)), "Airway bill downloaded")}><Download className="size-4" /> Airway bill</Button> : null}
               {r.tracking_number && r.courier === "postex" && r.status !== "cancelled" && (!r.pickup_requested_at || /un-?booked/i.test(r.courier_status ?? "")) ? (
                 <Button size="sm" variant="outline" onClick={() => void act(pickup({ data: { ids: [r.id] } }).then((x) => openPdf(x.pdf, `postex-load-sheet-${r.tracking_number}.pdf`)), "Pickup requested — load sheet downloaded")}><Truck className="size-4" /> Request pickup</Button>
               ) : null}
