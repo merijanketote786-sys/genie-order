@@ -138,7 +138,7 @@ function AppShellInner({
       ) : null}
 
       <section className="flex min-h-0 min-w-0 flex-col">
-        <header className="app-header shrink-0 border-b border-border bg-surface/95 backdrop-blur-sm">
+        <header className="app-header sticky top-0 z-30 shrink-0 border-b border-border bg-surface">
           <div className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 sm:min-h-16 sm:gap-3 sm:px-6 lg:px-8">
             <div className={cn("flex min-w-0 items-center gap-2.5", navHidden ? "" : "xl:hidden")}>
               <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-card">

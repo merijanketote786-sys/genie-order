@@ -94,7 +94,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "theme-color", content: "#172554" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       { name: "apple-mobile-web-app-title", content: "HBPOS" },
       { name: "twitter:title", content: "HBPOS — Smart POS & Business Management" },
       { name: "twitter:description", content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop." },

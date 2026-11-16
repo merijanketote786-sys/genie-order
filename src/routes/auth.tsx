@@ -22,7 +22,7 @@ function PlansHeader() {
   const [open, setOpen] = useState(false);
   const list = (plans.data ?? []).filter((p) => p.is_active);
   return (
-    <header className="relative z-10 flex items-center gap-3 border-b border-border bg-card/80 px-4 py-2.5 backdrop-blur-xl sm:px-6">
+    <header className="app-header sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6" style={{ paddingTop: "max(0.625rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))" }}>
       <img src={logo} alt="HB POS" width={32} height={32} className="size-8 rounded-lg" />
       <span className="hidden font-display font-bold sm:inline">HB POS</span>
       <div className="ml-auto flex min-w-0 items-center gap-2">
