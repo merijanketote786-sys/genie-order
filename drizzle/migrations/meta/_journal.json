@@ -743,6 +743,13 @@
       "when": 1795214212018,
       "tag": "0105_online_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1795215844607,
+      "tag": "0106_harden_restore_and_firm_list",
+      "breakpoints": true
     }
   ]
 }
