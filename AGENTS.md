@@ -51,4 +51,3 @@
 - Print/PDF product barcode is a per-page setting (printing.barcode, barcodePageOf).
 - Low stock: only isLowStock (src/lib/low-stock.ts) so all screens agree.
 - Manual serial numbers: pos_doc_counters via pos_doc_number in save functions (auto fallback); admin sets via pos_set_doc_counter.
-- Billing rates go through the pure applyRateMode (src/lib/rate-mode.ts): customer's last billed rate (from their bills/estimates by phone) > online rates when the Online toggle is on > regular; online prices are written only via pos_set_online_prices so existing product RPCs stay unchanged.
