@@ -47,7 +47,9 @@ const base = (p: InvProduct): Row => ({
   min_sale_price: p.minSalePrice?.toString() ?? "", stock: String(p.stock), min_stock: p.minStock?.toString() ?? "", tax_percent: p.taxPercent?.toString() ?? "",
   is_active: p.isActive === false ? "false" : "true",
 });
-const MK_KEY = "pos-bulk-markup";
+// v2: percentage pricing defaults OFF so manually set rates are never auto-changed
+// (the old key had it saved ON for many devices).
+const MK_KEY = "pos-bulk-markup-v2";
 const val = (r: Row) => { const s = Number(r.stock) || 0, c = Number(r.purchase_price) || 0; return r.purchase_price === "" ? "" : String(Math.round(Math.max(0, s) * c * 100) / 100); };
 
 function MkHead({ label, on, pct, onOn, onPct, disabled }: { label: string; on: boolean; pct: string; onOn: (v: boolean) => void; onPct: (v: string) => void; disabled?: boolean }) {
@@ -146,7 +148,9 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
   }, [pool, q, fKind, fCat, edits]);
   const rowOf = (id: string): Row => { const r = { ...orig[id], ...edits[id] }; return { ...r, stock_value: edits[id]?.stock_value ?? val(r) }; };
   // Auto pricing from purchase price: sale = purchase + sale%, wholesale = purchase + wholesale%
-  const [mk, setMk] = useState({ salePct: "45", wsPct: "15", saleOn: true, wsOn: true, pctOn: true });
+  // All percentage switches start OFF: typed/manually set rates stay untouched until the
+  // user deliberately turns "Rate by %" on.
+  const [mk, setMk] = useState({ salePct: "45", wsPct: "15", saleOn: false, wsOn: false, pctOn: false });
   useEffect(() => { try { const v = localStorage.getItem(MK_KEY); if (v) setMk((m) => ({ ...m, ...JSON.parse(v) })); } catch { /* ignore */ } }, []);
   const updMk = (p: Partial<typeof mk>) => setMk((m) => { const n = { ...m, ...p }; try { localStorage.setItem(MK_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [rowMk, setRowMk] = useState<Record<string, { sale?: boolean; ws?: boolean }>>({});
