@@ -26,6 +26,9 @@ export type DbProduct = {
   /** Cashier is se kam rate par nahi bech sakta */
   minSalePrice?: number | null;
   minStock?: number | null;
+  /** Online customers ke liye alag rates (khali = regular rate) */
+  onlineSale?: number | null;
+  onlineWholesale?: number | null;
 };
 
 const num = (v: unknown) => (v == null ? null : Number(v));
@@ -65,7 +68,7 @@ export const getProducts = createServerFn({ method: "GET" })
   const { data, error } = await supabase
     .from("products")
     .select(
-      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock",
+      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price",
     )
     .eq("is_active", true)
     .eq("scope", input?.scope ?? "rates")
@@ -103,6 +106,8 @@ export const getProducts = createServerFn({ method: "GET" })
         wholesaleMinQty: num(r["wholesale_min_qty"]),
         minSalePrice: num(r["min_sale_price"]),
         minStock: num(r["min_stock"]),
+        onlineSale: num(r["online_sale_price"]),
+        onlineWholesale: num(r["online_wholesale_price"]),
       };
     }) as DbProduct[],
   };
@@ -198,4 +203,29 @@ export const saveProductPricesBulk = createServerFn({ method: "POST" })
       failed,
       message: failed === 0 ? `${saved} products saved` : `${saved} saved, ${failed} failed`,
     };
+  });
+
+/** Is customer ko har item par pichle bill/estimate mein jo rate lagi thi (naya pehle). Key = item name (lowercase). */
+export const getCustomerLastRates = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ phone: z.string().regex(/^\d{10,15}$/) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    const tail = data.phone.slice(-10);
+    const { data: sales } = await sb.from("pos_sales").select("id, created_at")
+      .in("doc_type", ["sale", "quotation"]).neq("status", "cancelled")
+      .ilike("customer_phone", `%${tail}`).order("created_at", { ascending: false }).limit(60);
+    const ids = ((sales ?? []) as { id: string }[]).map((s) => s.id);
+    if (!ids.length) return { rates: {} as Record<string, number> };
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const { data: items } = await sb.from("pos_sale_items").select("sale_id, name, rate").in("sale_id", ids).limit(3000);
+    const best: Record<string, { rate: number; at: number }> = {};
+    for (const it of (items ?? []) as { sale_id: string; name: string; rate: number }[]) {
+      const k = String(it.name ?? "").trim().toLowerCase();
+      const r = Number(it.rate);
+      if (!k || !Number.isFinite(r) || r <= 0) continue;
+      const at = order.get(it.sale_id) ?? 999;
+      if (!best[k] || at < best[k].at) best[k] = { rate: r, at };
+    }
+    return { rates: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.rate])) as Record<string, number> };
   });

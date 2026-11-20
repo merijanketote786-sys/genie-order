@@ -17,7 +17,9 @@ import { usePinPrompt, usePosAccess } from "@/components/pos-access";
 import { AppShell } from "@/components/app-shell";
 import { UnitSelect } from "@/components/unit-select";
 import { Button } from "@/components/ui/button";
-import { getProducts, type DbProduct } from "@/lib/products.functions";
+import { getProducts, getCustomerLastRates, type DbProduct } from "@/lib/products.functions";
+import { applyRateMode } from "@/lib/rate-mode";
+import { Switch } from "@/components/ui/switch";
 import { isLowStock } from "@/lib/low-stock";
 import { getMySettings } from "@/lib/settings.functions";
 import { closePosDoc, getCustomerBalance, listPosDocs, savePosDoc } from "@/lib/pos.functions";
@@ -159,7 +161,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     if (pin) { setUnlocked(true); toast.success("Unlocked for this bill"); }
   };
   const activeStore = useActiveStore();
-  const products = useMemo(() => {
+  const baseProducts = useMemo(() => {
     const all = prodData?.products ?? [];
     const st = activeStore.stock;
     if (!st) return all;
@@ -219,6 +221,20 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   const [partyOpen, setPartyOpen] = useState(false);
   const [party, setParty] = useState({ name: "", phone: "", city: "", address: "", courierServiceName: "", goodsAddaName: "" });
   const [partySaving, setPartySaving] = useState(false);
+  // Online toggle: online sale/wholesale rates (khali ho to regular). Customer ki pichli rate sab se pehle.
+  const [onlineRates, setOnlineRates] = useState(false);
+  const lastRatePhone = customerPhone.replace(/\D/g, "");
+  const { data: lastRatesData } = useQuery({
+    queryKey: ["pos-last-rates", lastRatePhone],
+    queryFn: () => getCustomerLastRates({ data: { phone: lastRatePhone } }),
+    enabled: lastRatePhone.length >= 10 && lastRatePhone.length <= 15,
+    staleTime: 60_000,
+  });
+  const lastRates = lastRatePhone.length >= 10 ? lastRatesData?.rates : undefined;
+  const products = useMemo(
+    () => baseProducts.map((p) => applyRateMode(p, { online: onlineRates, lastRate: lastRates?.[p.name.trim().toLowerCase()] })),
+    [baseProducts, onlineRates, lastRates],
+  );
 
   const addParty = async () => {
     if (!party.name.trim() || !party.phone.trim()) {
@@ -920,6 +936,10 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               />
               <span className="border-l border-border pl-3">{new Date().toLocaleDateString("en-PK")}</span>
               <Button type="button" size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setGuideOpen(true)} title="Keyboard shortcuts (F1)"><Keyboard /> Shortcuts (F1)</Button>
+              <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
+                <Switch checked={onlineRates} onCheckedChange={setOnlineRates} aria-label="Online rates" />
+                Online rates
+              </label>
               <StoreSwitcher />
             </div>
           </div>

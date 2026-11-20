@@ -35,8 +35,8 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 });
 
 const KIND: Record<string, string> = { opening: "Opening", sale: "Sale", sale_return: "Sale return", purchase: "Purchase", purchase_return: "Purchase return", adjust_in: "Stock in", adjust_out: "Stock out", damage: "Damage", transfer_in: "Transfer in", transfer_out: "Transfer out", cancel: "Cancel", manufacture_in: "Manufactured", manufacture_out: "Used in manufacturing" };
-type Edit = Record<"salePrice" | "sku" | "barcode" | "category" | "brand" | "purchasePrice" | "wholesalePrice" | "wholesaleMinQty" | "minSalePrice" | "minStock" | "taxPercent", string>;
-const toEdit = (p: InvProduct): Edit => ({ salePrice: String(p.salePrice ?? 0), sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, purchasePrice: p.purchasePrice?.toString() ?? "", wholesalePrice: p.wholesalePrice?.toString() ?? "", wholesaleMinQty: p.wholesaleMinQty?.toString() ?? "", minSalePrice: p.minSalePrice?.toString() ?? "", minStock: p.minStock?.toString() ?? "", taxPercent: p.taxPercent?.toString() ?? "" });
+type Edit = Record<"salePrice" | "sku" | "barcode" | "category" | "brand" | "purchasePrice" | "wholesalePrice" | "wholesaleMinQty" | "minSalePrice" | "minStock" | "taxPercent" | "onlineSalePrice" | "onlineWholesalePrice", string>;
+const toEdit = (p: InvProduct): Edit => ({ salePrice: String(p.salePrice ?? 0), sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, purchasePrice: p.purchasePrice?.toString() ?? "", wholesalePrice: p.wholesalePrice?.toString() ?? "", wholesaleMinQty: p.wholesaleMinQty?.toString() ?? "", minSalePrice: p.minSalePrice?.toString() ?? "", minStock: p.minStock?.toString() ?? "", taxPercent: p.taxPercent?.toString() ?? "", onlineSalePrice: p.onlineSalePrice?.toString() ?? "", onlineWholesalePrice: p.onlineWholesalePrice?.toString() ?? "" });
 const n = (s: string) => (s.trim() === "" ? null : Number(s) || 0);
 
 function InventoryPage() {
@@ -82,7 +82,7 @@ function InventoryPage() {
   const saveEdit = async () => {
     if (!cur || !edit) return;
     try {
-      await updateProductDetails({ data: { id: cur.id, salePrice: n(edit.salePrice), sku: edit.sku, barcode: edit.barcode, category: edit.category, brand: edit.brand, purchasePrice: n(edit.purchasePrice), wholesalePrice: n(edit.wholesalePrice), wholesaleMinQty: n(edit.wholesaleMinQty), minSalePrice: n(edit.minSalePrice), minStock: n(edit.minStock), taxPercent: n(edit.taxPercent) } });
+      await updateProductDetails({ data: { id: cur.id, salePrice: n(edit.salePrice), sku: edit.sku, barcode: edit.barcode, category: edit.category, brand: edit.brand, purchasePrice: n(edit.purchasePrice), wholesalePrice: n(edit.wholesalePrice), wholesaleMinQty: n(edit.wholesaleMinQty), minSalePrice: n(edit.minSalePrice), minStock: n(edit.minStock), taxPercent: n(edit.taxPercent), onlineSalePrice: n(edit.onlineSalePrice), onlineWholesalePrice: n(edit.onlineWholesalePrice) } });
       toast.success("Product saved"); refresh();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not complete"); }
   };
@@ -181,7 +181,7 @@ function InventoryPage() {
                 <div><p className="font-bold text-foreground">{cur.name}</p><p className="text-xs text-muted-foreground">Stock {cur.stock} {cur.unit} · Sale price {rs(cur.salePrice)}</p></div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   <F k="sku" label="Item code" /><label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><input className={posInput} value={edit?.barcode ?? ""} aria-label="Barcode" onChange={(e) => { const v = e.target.value; setEdit((x) => (x ? setWithCodes(x, "barcode", v) : x)); }} /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setEdit((x) => (x ? setWithCodes(x, "barcode", code) : x))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={edit?.category ?? ""} onChange={(v) => setEdit((x) => (x ? { ...x, category: v } : x))} /></label><F k="brand" label="Brand" />
-                  <F k="salePrice" label="Sale price (POS rate)" dec /><F k="purchasePrice" label="Purchase price" dec /><F k="wholesalePrice" label="Wholesale price" dec /><F k="wholesaleMinQty" label="Min wholesale qty" dec /><F k="minSalePrice" label="Min sale price" dec />
+                  <F k="salePrice" label="Sale price (POS rate)" dec /><F k="purchasePrice" label="Purchase price" dec /><F k="wholesalePrice" label="Wholesale price" dec /><F k="wholesaleMinQty" label="Min wholesale qty" dec /><F k="onlineSalePrice" label="Online sale price" dec /><F k="onlineWholesalePrice" label="Online wholesale price" dec /><F k="minSalePrice" label="Min sale price" dec />
                   <F k="minStock" label="Min stock (alert)" dec /><F k="taxPercent" label="Tax %" dec />
                 </div>
                 <Button onClick={saveEdit}>Details save</Button>

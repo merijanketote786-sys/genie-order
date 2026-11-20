@@ -21,6 +21,8 @@ const FIELDS: { k: string; label: string; num?: boolean }[] = [
   { k: "purchase_price", label: "Purchase price", num: true },
   { k: "wholesale_price", label: "Wholesale price", num: true },
   { k: "wholesale_min_qty", label: "Min wholesale qty", num: true },
+  { k: "online_sale_price", label: "Online sale price", num: true },
+  { k: "online_wholesale_price", label: "Online wholesale price", num: true },
   { k: "min_sale_price", label: "Min sale price", num: true },
   { k: "min_stock", label: "Min stock", num: true },
   { k: "tax_percent", label: "Tax %", num: true },
@@ -33,6 +35,7 @@ function toForm(p: InvProduct, stock: number): Form {
     sale_price: s(p.salePrice), purchase_price: s(p.purchasePrice), wholesale_price: s(p.wholesalePrice),
     wholesale_min_qty: s(p.wholesaleMinQty), min_sale_price: s(p.minSalePrice), min_stock: s(p.minStock),
     tax_percent: s(p.taxPercent), stock: s(stock),
+    online_sale_price: s(p.onlineSalePrice), online_wholesale_price: s(p.onlineWholesalePrice),
   };
 }
 

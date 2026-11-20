@@ -2200,6 +2200,8 @@ export type Database = {
           min_stock: number | null
           name: string
           normalized_name: string
+          online_sale_price: number | null
+          online_wholesale_price: number | null
           p100_staff_price: number | null
           p250_staff_price: number | null
           p500_staff_price: number | null
@@ -2231,6 +2233,8 @@ export type Database = {
           min_stock?: number | null
           name: string
           normalized_name: string
+          online_sale_price?: number | null
+          online_wholesale_price?: number | null
           p100_staff_price?: number | null
           p250_staff_price?: number | null
           p500_staff_price?: number | null
@@ -2262,6 +2266,8 @@ export type Database = {
           min_stock?: number | null
           name?: string
           normalized_name?: string
+          online_sale_price?: number | null
+          online_wholesale_price?: number | null
           p100_staff_price?: number | null
           p250_staff_price?: number | null
           p500_staff_price?: number | null
@@ -3116,6 +3122,7 @@ export type Database = {
         Returns: undefined
       }
       pos_set_mfg_pin: { Args: { _pin: string }; Returns: undefined }
+      pos_set_online_prices: { Args: { _rows: Json }; Returns: number }
       pos_store_allowed: { Args: { _store: string }; Returns: boolean }
       pos_switch_firm: {
         Args: { _id: string; _pin?: string }

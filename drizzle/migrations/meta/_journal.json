@@ -736,6 +736,13 @@
       "when": 1794817818243,
       "tag": "0104_purchase_order_keep_serial",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1795214212018,
+      "tag": "0105_online_prices",
+      "breakpoints": true
     }
   ]
 }
