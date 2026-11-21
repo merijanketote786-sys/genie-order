@@ -229,7 +229,12 @@ export const restorePosBackup = createServerFn({ method: "POST" })
     }
     const cfg = parsed.pos_settings_config;
     payload.pos_settings_config = cfg && typeof cfg === "object" && !Array.isArray(cfg) ? cfg : null;
-    const { data: res, error } = await (context.supabase as Sb).rpc("pos_restore_backup", { _data: payload, _mode: data.mode });
-    if (error) throw new Error(error.message.includes("permission") ? "Only admins can restore a backup" : `Restore failed: ${error.message}`);
+    const sbUser = context.supabase as Sb;
+    const { data: allowed } = await sbUser.rpc("pos_can", { _perm: "settings" });
+    const { data: ws } = await sbUser.rpc("current_workspace");
+    if (allowed !== true || !ws) throw new Error("Only admins can restore a backup");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: res, error } = await (supabaseAdmin as any).rpc("pos_restore_backup_ws", { _ws: ws, _actor: context.userId, _data: payload, _mode: data.mode });
+    if (error) { console.error("restore failed", error); throw new Error("Restore failed. Please check the backup file."); }
     return { counts: (res ?? {}) as Record<string, number> };
   });

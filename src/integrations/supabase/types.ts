@@ -3002,6 +3002,7 @@ export type Database = {
       pos_is_admin: { Args: never; Returns: boolean }
       pos_list_firm_stores: { Args: { _firm: string }; Returns: Json }
       pos_list_firms: { Args: never; Returns: Json }
+      pos_list_firms_for: { Args: { _uid: string }; Returns: Json }
       pos_list_stores: { Args: never; Returns: Json }
       pos_list_transfer_orders: { Args: never; Returns: Json }
       pos_log_event: {
@@ -3066,6 +3067,10 @@ export type Database = {
       pos_reset_demo_workspace: { Args: never; Returns: undefined }
       pos_restore_backup: {
         Args: { _data: Json; _mode: string }
+        Returns: Json
+      }
+      pos_restore_backup_ws: {
+        Args: { _actor: string; _data: Json; _mode: string; _ws: string }
         Returns: Json
       }
       pos_restore_selfref: {

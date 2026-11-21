@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Building2, Lock, Plus } from "lucide-react";
 import { del } from "idb-keyval";
 import { supabase } from "@/integrations/supabase/client";
+import { listMyFirms } from "@/lib/firms.functions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { readOutbox, isOnline } from "@/lib/offline-sync";
@@ -27,7 +28,7 @@ export function FirmSwitcher() {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ["pos-firms"],
-    queryFn: async () => { const { data, error } = await rpc("pos_list_firms"); if (error) throw new Error(error.message); return (data ?? []) as Firm[]; },
+    queryFn: async () => (await listMyFirms()) as Firm[],
     staleTime: 60_000,
   });
   const firms = data ?? [];

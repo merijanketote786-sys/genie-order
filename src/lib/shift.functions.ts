@@ -50,7 +50,9 @@ export const closeShift = createServerFn({ method: "POST" })
     if (!shift) throw new Error("No open shift found");
     const closedAt = new Date().toISOString();
     const { summary } = await summarize(sb, { ...shift, closed_at: closedAt }, context.userId);
-    const { error } = await sb.from("pos_shifts").update({ status: "closed", closed_at: closedAt, counted_cash: data.counted, expected_cash: summary.expected, summary, note: data.note || null }).eq("id", shift.id);
+    // Staff cannot update shifts directly; totals are calculated here and written by the server.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as any).from("pos_shifts").update({ status: "closed", closed_at: closedAt, counted_cash: data.counted, expected_cash: summary.expected, summary, note: data.note || null }).eq("id", shift.id).eq("user_id", context.userId).eq("status", "open");
     if (error) throw new Error(error.message);
     return { summary, counted: data.counted, closedAt, openedAt: shift.opened_at };
   });

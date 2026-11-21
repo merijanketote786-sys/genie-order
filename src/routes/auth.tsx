@@ -71,7 +71,8 @@ function PlansHeader() {
 
 function safeNext(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  if (!value.startsWith("/") || value.startsWith("//")) return undefined;
+  // Same-site paths only: block "//", "/\\" and control characters that browsers treat as another site.
+  if (!/^\/(?![\/\\])/.test(value) || /[\\\u0000-\u001f]/.test(value)) return undefined;
   return value;
 }
 

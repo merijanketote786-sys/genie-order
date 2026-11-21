@@ -533,12 +533,29 @@ export const createAppUser = createServerFn({ method: "POST" })
 
     let userId: string | null = null;
     if (invite) {
+      // Invite links may only return to this app's own sites.
+      const ALLOWED_ORIGINS = ["https://www.hbpos.click", "https://hbpos.click", "https://hbpos.lovable.app"];
+      let redirectTo: string | undefined;
+      if (data.redirectTo) {
+        try {
+          const u = new URL(data.redirectTo);
+          const okHost = ALLOWED_ORIGINS.includes(u.origin) || /^https:\/\/[a-z0-9-]+\.lovable\.app$/.test(u.origin) || /^https:\/\/[a-z0-9-]+\.lovableproject\.com$/.test(u.origin);
+          if (okHost) redirectTo = u.origin + u.pathname;
+        } catch { /* ignored */ }
+        if (!redirectTo) return { ok: false as const, message: "Invalid invite return link." };
+      }
+      // Limit invitation emails so the app cannot be used to mail people in bulk.
+      const since = new Date(Date.now() - 86_400_000).toISOString();
+      const { count } = await supabaseAdmin.from("audit_log").select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws).eq("action", "invite_user").gte("created_at", since);
+      if ((count ?? 0) >= 10) return { ok: false as const, message: "Daily invite limit reached (10). Create the user with a password instead." };
       const { data: res, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
-        redirectTo: data.redirectTo,
+        redirectTo,
         data: { full_name: data.fullName ?? "" },
       });
       if (error) return { ok: false as const, message: error.message };
       userId = res.user?.id ?? null;
+      await supabaseAdmin.from("audit_log").insert({ workspace_id: ws, action: "invite_user", entity: "user", entity_id: userId, created_by: context.userId });
     } else {
       const { data: res, error } = await supabaseAdmin.auth.admin.createUser({
         email,

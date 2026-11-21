@@ -757,6 +757,13 @@
       "when": 1795262870975,
       "tag": "0107_promo_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1795264748209,
+      "tag": "0108_lock_restore_firms_shifts",
+      "breakpoints": true
     }
   ]
 }
