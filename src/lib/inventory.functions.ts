@@ -11,6 +11,7 @@ export type InvProduct = {
   id: string; name: string; unit: string; stock: number; salePrice: number; purchasePrice: number | null;
   wholesalePrice: number | null; wholesaleMinQty: number | null; minSalePrice: number | null; minStock: number | null; taxPercent: number | null;
   onlineSalePrice: number | null; onlineWholesalePrice: number | null;
+  promoSalePrice?: number | null; promoOnlineSalePrice?: number | null; promoFrom?: string; promoTo?: string;
   sku: string; barcode: string; category: string; brand: string; isActive?: boolean;
 };
 
@@ -18,7 +19,7 @@ export const listInventory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { data } = await (context.supabase as Sb).from("products")
-      .select("id, name, unit, stock, is_active, sale_price, custom_sale_price, purchase_price, wholesale_price, wholesale_min_qty, min_sale_price, min_stock, tax_percent, sku, barcode, category, brand, online_sale_price, online_wholesale_price")
+      .select("id, name, unit, stock, is_active, sale_price, custom_sale_price, purchase_price, wholesale_price, wholesale_min_qty, min_sale_price, min_stock, tax_percent, sku, barcode, category, brand, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to")
       .eq("scope", "pos").order("name").limit(5000);
     const toInv = (p: any): InvProduct => ({
       id: p.id, name: p.name, unit: p.unit, stock: Number(p.stock ?? 0), salePrice: Number(p.custom_sale_price ?? p.sale_price ?? 0),
@@ -28,6 +29,8 @@ export const listInventory = createServerFn({ method: "GET" })
       taxPercent: p.tax_percent == null ? null : Number(p.tax_percent), sku: p.sku ?? "", barcode: p.barcode ?? "", category: p.category ?? "", brand: p.brand ?? "",
       isActive: p.is_active !== false,
       onlineSalePrice: p.online_sale_price == null ? null : Number(p.online_sale_price), onlineWholesalePrice: p.online_wholesale_price == null ? null : Number(p.online_wholesale_price),
+      promoSalePrice: p.promo_sale_price == null ? null : Number(p.promo_sale_price), promoOnlineSalePrice: p.promo_online_sale_price == null ? null : Number(p.promo_online_sale_price),
+      promoFrom: p.promo_from ?? "", promoTo: p.promo_to ?? "",
     });
     const rows = ((data ?? []) as any[]).map(toInv);
     // products = active only (existing behaviour), inactive = soft-deleted items for bulk edit
@@ -63,7 +66,7 @@ export const bulkUpdateProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ rows: z.array(z.record(z.string(), z.union([z.string().max(200), z.boolean()])).refine((r) => typeof r.id === "string")).min(1).max(2000) }).parse(d))
   .handler(async ({ data, context }) => {
-    const ONLINE = ["online_sale_price", "online_wholesale_price"];
+    const ONLINE = ["online_sale_price", "online_wholesale_price", "promo_sale_price", "promo_online_sale_price", "promo_from", "promo_to"];
     const online = data.rows.filter((r) => ONLINE.some((k) => k in r)).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k === "id" || ONLINE.includes(k))));
     const rest = data.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !ONLINE.includes(k)))).filter((r) => Object.keys(r).length > 1);
     let res: { updated: number } = { updated: 0 };

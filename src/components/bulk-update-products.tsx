@@ -17,7 +17,7 @@ import { applyPctRates, priced } from "@/lib/bulk-pricing";
 const TINTS = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--primary", "--success", "--warning"];
 const tint = (i: number, pct: number) => ({ backgroundColor: `color-mix(in oklab, var(${TINTS[i % TINTS.length]}) ${pct}%, var(--card))` });
 
-type Col = { k: string; label: string; w: string; num?: boolean };
+type Col = { k: string; label: string; w: string; num?: boolean; date?: boolean };
 const COLS: Col[] = [
   { k: "name", label: "Product name", w: "w-36 sm:w-64" },
   { k: "sku", label: "Item code", w: "w-28" },
@@ -26,11 +26,15 @@ const COLS: Col[] = [
   { k: "brand", label: "Brand", w: "w-28" },
   { k: "unit", label: "Unit", w: "w-36" },
   { k: "purchase_price", label: "Purchase price", w: "w-32", num: true },
-  { k: "sale_price", label: "Sale price", w: "w-80", num: true },
-  { k: "wholesale_price", label: "Wholesale price", w: "w-80", num: true },
+  { k: "sale_price", label: "Sale price (retail)", w: "w-80", num: true },
+  { k: "wholesale_price", label: "Wholesale price (bulk qty)", w: "w-80", num: true },
   { k: "wholesale_min_qty", label: "Min wholesale qty", w: "w-32", num: true },
   { k: "online_sale_price", label: "Online sale price", w: "w-32", num: true },
   { k: "online_wholesale_price", label: "Online wholesale price", w: "w-32", num: true },
+  { k: "promo_sale_price", label: "Discount sale price", w: "w-32", num: true },
+  { k: "promo_online_sale_price", label: "Discount online price", w: "w-32", num: true },
+  { k: "promo_from", label: "Discount from", w: "w-40", date: true },
+  { k: "promo_to", label: "Discount to", w: "w-40", date: true },
   { k: "min_sale_price", label: "Min sale price", w: "w-32", num: true },
   { k: "stock", label: "Stock qty", w: "w-24", num: true },
   { k: "stock_value", label: "Stock value", w: "w-32", num: true },
@@ -44,6 +48,8 @@ const base = (p: InvProduct): Row => ({
   purchase_price: p.purchasePrice?.toString() ?? "", sale_price: String(p.salePrice ?? 0), wholesale_price: p.wholesalePrice?.toString() ?? "",
   wholesale_min_qty: p.wholesaleMinQty?.toString() ?? "",
   online_sale_price: p.onlineSalePrice?.toString() ?? "", online_wholesale_price: p.onlineWholesalePrice?.toString() ?? "",
+  promo_sale_price: p.promoSalePrice?.toString() ?? "", promo_online_sale_price: p.promoOnlineSalePrice?.toString() ?? "",
+  promo_from: p.promoFrom ?? "", promo_to: p.promoTo ?? "",
   min_sale_price: p.minSalePrice?.toString() ?? "", stock: String(p.stock), min_stock: p.minStock?.toString() ?? "", tax_percent: p.taxPercent?.toString() ?? "",
   is_active: p.isActive === false ? "false" : "true",
 });
@@ -287,6 +293,8 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       const r = rowOf(id);
       if (!r.name.trim()) return toast.error("Product name cannot be empty");
       for (const c of COLS) if (c.num && c.k !== "stock_value" && r[c.k] !== "" && (!isFinite(Number(r[c.k])) || (c.k !== "stock" && Number(r[c.k]) < 0))) return toast.error(`${r.name}: ${c.label} is invalid`);
+      if (r.promo_from && r.promo_to && r.promo_from > r.promo_to) return toast.error(`${r.name}: Discount "from" date is after "to" date`);
+      if ((r.promo_sale_price || r.promo_online_sale_price) && (!r.promo_from || !r.promo_to)) return toast.error(`${r.name}: select discount from and to dates`);
     }
     const rows = dirtyIds.map((id) => { const r = rowOf(id); const o: Record<string, string> = { id }; COLS.forEach((c) => { if (c.k !== "stock_value" && r[c.k] !== orig[id][c.k]) o[c.k] = r[c.k].trim(); }); return o; });
     setSaving(true);
@@ -387,7 +395,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         <span className="text-xs text-muted-foreground">{picked.size ? `${picked.size} selected` : "All visible"} products:</span>
         <select className={`${posInput} w-40`} value={applyCol} onChange={(e) => setApplyCol(e.target.value)} aria-label="Field">{COLS.filter((c) => !["name", "sku", "barcode", "stock_value", "is_active"].includes(c.k)).map((c) => <option key={c.k} value={c.k}>{c.label}</option>)}</select>
         {COLS.find((c) => c.k === applyCol)?.num ? <select className={`${posInput} w-32`} value={applyMode} onChange={(e) => setApplyMode(e.target.value as "set")} aria-label="Method"><option value="set">This value</option><option value="pct" disabled={!mk.pctOn}>% increase/decrease</option><option value="add">+/− amount</option>{applyCol === "sale_price" || applyCol === "wholesale_price" ? <option value="cost" disabled={!mk.pctOn}>% over purchase price</option> : null}</select> : null}
-        {applyCol === "unit" ? <UnitSelect className={`${posInput} w-40`} value={applyVal} onChange={setApplyVal} /> : <input className={`${posInput} w-28`} value={applyVal} onChange={(e) => setApplyVal(e.target.value)} placeholder="Value" />}
+        {applyCol === "unit" ? <UnitSelect className={`${posInput} w-40`} value={applyVal} onChange={setApplyVal} /> : <input type={COLS.find((c) => c.k === applyCol)?.date ? "date" : "text"} className={`${posInput} w-36`} value={applyVal} onChange={(e) => setApplyVal(e.target.value)} placeholder="Value" />}
         <Button variant="outline" onClick={applyAll}>Apply</Button>
         <label className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent"><Upload className="size-4" /> Upload Excel / CSV
           <input type="file" accept=".csv,text/csv,.xlsx,.xls" className="hidden" onChange={async (e) => {
@@ -476,7 +484,8 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
                     {c.k === "is_active" ? <select className={`${posInput} h-9 w-full px-1 ${r.is_active !== orig[p.id].is_active ? "border-primary" : ""}`} value={r.is_active} onChange={(e) => set(p.id, "is_active", e.target.value)} aria-label={`Active ${p.name}`}><option value="true">Yes</option><option value="false">No</option></select>
                       : c.k === "category" ? <CatPicker value={r.category} original={orig[p.id].category} options={catOptions} onPick={(v) => set(p.id, "category", v)} label={`Category — ${p.name}`} />
                       : c.k === "sale_price" || c.k === "wholesale_price" ? <div className="flex items-center gap-2"><input type="checkbox" className="size-3.5 shrink-0" disabled={!mk.pctOn} title="Auto % from purchase price (untick for custom rate)" checked={autoOn(p.id, c.k === "sale_price" ? "sale" : "ws")} onChange={() => toggleRowMk(p.id, c.k === "sale_price" ? "sale" : "ws")} aria-label={`Auto ${c.label} ${p.name}`} /><span className="inline-flex shrink-0 items-center text-[11px] text-muted-foreground"><input className={`${posInput} h-9 w-14! px-1 text-right text-[11px]`} disabled={!mk.pctOn} value={rowPct[p.id]?.[c.k === "sale_price" ? "sale" : "ws"] ?? ""} placeholder={c.k === "sale_price" ? mk.salePct : mk.wsPct} inputMode="decimal" title="This product's % over purchase price" onChange={(e) => setRowPct(p.id, c.k === "sale_price" ? "sale" : "ws", e.target.value)} aria-label={`${c.label} percent ${p.name}`} />%</span><input className={`${posInput} h-10 w-auto! min-w-40 flex-1 px-3 text-right text-base! tabular-nums ${r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} inputMode="decimal" onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} /></div>
-                      : c.k === "unit" ? <UnitSelect className={`${posInput} h-9 w-full px-1 ${r.unit !== orig[p.id].unit ? "border-primary" : ""}`} value={r.unit} onChange={(v) => set(p.id, "unit", v)} label={`Unit ${p.name}`} /> : <input className={`${posInput} h-9 w-full px-2 ${c.num ? "text-right" : ""} ${c.k !== "stock_value" && r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} inputMode={c.num ? "decimal" : undefined}
+                      : c.k === "unit" ? <UnitSelect className={`${posInput} h-9 w-full px-1 ${r.unit !== orig[p.id].unit ? "border-primary" : ""}`} value={r.unit} onChange={(v) => set(p.id, "unit", v)} label={`Unit ${p.name}`} /> : c.date ? <input type="date" className={`${posInput} h-9 w-full px-2 ${r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} />
+                      : <input className={`${posInput} h-9 w-full px-2 ${c.num ? "text-right" : ""} ${c.k !== "stock_value" && r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} inputMode={c.num ? "decimal" : undefined}
                       title={c.k === "stock_value" ? "Changing stock value will auto-calculate the purchase price" : undefined} onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} />}
                   </td>
                 ))}

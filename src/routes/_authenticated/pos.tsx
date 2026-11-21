@@ -223,6 +223,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   const [partySaving, setPartySaving] = useState(false);
   // Online toggle: online sale/wholesale rates (khali ho to regular). Customer ki pichli rate sab se pehle.
   const [onlineRates, setOnlineRates] = useState(false);
+  const [creditTaxPct, setCreditTaxPct] = useState("");
   const lastRatePhone = customerPhone.replace(/\D/g, "");
   const { data: lastRatesData } = useQuery({
     queryKey: ["pos-last-rates", lastRatePhone],
@@ -590,7 +591,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
   const pre = totals(cart, 0, 0);
   const discAmt = billDiscountAmount(discType === "pct" ? (pre.subtotal + pre.taxTotal) * Math.min(100, n(billDiscount)) / 100 : n(billDiscount), pre.subtotal + pre.taxTotal);
-  const billCustomFields = cfg.printing.customFields
+  const baseCustomFields = cfg.printing.customFields
     .map((field, index) => ({
       ...field,
       value: customFieldValues[index] ?? field.value ?? "",
@@ -598,16 +599,23 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       enabled: customFieldOn[index] ?? false,
     }))
     .filter((field) => field.enabled && (field.value.trim() || field.addToTotal));
-  const customCharges = customChargesTotal(billCustomFields);
-  const { subtotal, taxTotal, itemDiscount, total } = totals(cart, discAmt, n(delivery), customCharges);
-  const qtyTotal = Math.round(cart.reduce((s, l) => s + (l.qty || 0), 0) * 1000) / 1000;
-
   // Payments: sirf ek line aur amount khali = poora us method se
   const payParts: PaymentPart[] = (() => {
     const filled = pays.map((p) => ({ method: p.method, amount: n(p.amount) }));
     return filled.filter((p) => p.amount > 0);
   })();
   const paidNum = payParts.filter((p) => p.method !== "Credit").reduce((s, p) => s + p.amount, 0);
+  const preCredit = totals(cart, discAmt, n(delivery), customChargesTotal(baseCustomFields)).total;
+  // Credit tax: user-set % on the unpaid (credit) amount, e.g. 4% COD withholding. Saved as a custom charge.
+  const fullPaidOne = pays.length === 1 && pays[0]?.method !== "Credit" && !String(pays[0]?.amount ?? "").trim();
+  const creditBase = fullPaidOne ? 0 : Math.max(0, preCredit - paidNum);
+  const creditPct = Math.min(100, Math.max(0, n(creditTaxPct)));
+  const creditTax = Math.round(creditBase * creditPct) / 100;
+  const billCustomFields = creditTax > 0 ? [...baseCustomFields, { label: `Credit tax (${creditPct}%)`, value: String(creditTax), addToTotal: true, show: true, enabled: true }] : baseCustomFields;
+  const customCharges = customChargesTotal(billCustomFields);
+  const { subtotal, taxTotal, itemDiscount, total } = totals(cart, discAmt, n(delivery), customCharges);
+  const qtyTotal = Math.round(cart.reduce((s, l) => s + (l.qty || 0), 0) * 1000) / 1000;
+
   const methodLabel = payParts.length ? payParts.map((p) => p.method).join("+") : "Credit";
 
   const phoneDigits = customerPhone.replace(/\D/g, "");
@@ -665,6 +673,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setCustomFieldValues({});
     setCustomFieldTotals({});
     setCustomFieldOn({});
+    setCreditTaxPct("");
     if (!cfg.sales.keepCustomerAfterSale) {
       setCustomerName("");
       setCustomerPhone("");
@@ -1325,6 +1334,12 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               </label>
               <div className="text-xs text-muted-foreground"><span className="flex items-center justify-between">Delivery<ShippingCalcButton onUse={(a) => setDelivery(String(a))} /></span><input aria-label="Delivery" className={inputCls} value={delivery} onChange={(e) => setDelivery(e.target.value)} inputMode="decimal" placeholder="0" /></div>
             </div>
+
+            {creditBase > 0 || creditTaxPct ? (
+              <label className="block text-xs text-muted-foreground">Credit tax % <span className="text-[10px]">(on unpaid Rs {money(creditBase)}, e.g. 4% COD tax)</span>
+                <input aria-label="Credit tax percent" className={inputCls} value={creditTaxPct} onChange={(e) => setCreditTaxPct(e.target.value)} inputMode="decimal" placeholder="0" />
+              </label>
+            ) : null}
 
             <div className="space-y-2 border-t border-border pt-4 text-sm">
               <Row a="Subtotal" b={`Rs ${money(subtotal)}`} />

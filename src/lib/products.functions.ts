@@ -29,6 +29,11 @@ export type DbProduct = {
   /** Online customers ke liye alag rates (khali = regular rate) */
   onlineSale?: number | null;
   onlineWholesale?: number | null;
+  /** Discount sale (date range, inclusive) */
+  promoSale?: number | null;
+  promoOnlineSale?: number | null;
+  promoFrom?: string | null;
+  promoTo?: string | null;
 };
 
 const num = (v: unknown) => (v == null ? null : Number(v));
@@ -68,7 +73,7 @@ export const getProducts = createServerFn({ method: "GET" })
   const { data, error } = await supabase
     .from("products")
     .select(
-      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price",
+      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to",
     )
     .eq("is_active", true)
     .eq("scope", input?.scope ?? "rates")
@@ -108,6 +113,10 @@ export const getProducts = createServerFn({ method: "GET" })
         minStock: num(r["min_stock"]),
         onlineSale: num(r["online_sale_price"]),
         onlineWholesale: num(r["online_wholesale_price"]),
+        promoSale: num(r["promo_sale_price"]),
+        promoOnlineSale: num(r["promo_online_sale_price"]),
+        promoFrom: r["promo_from"] ? String(r["promo_from"]) : null,
+        promoTo: r["promo_to"] ? String(r["promo_to"]) : null,
       };
     }) as DbProduct[],
   };

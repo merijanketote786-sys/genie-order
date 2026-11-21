@@ -750,6 +750,13 @@
       "when": 1795215844607,
       "tag": "0106_harden_restore_and_firm_list",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1795262870975,
+      "tag": "0107_promo_prices",
+      "breakpoints": true
     }
   ]
 }

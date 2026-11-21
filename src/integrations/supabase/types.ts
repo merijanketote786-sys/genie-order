@@ -2205,6 +2205,10 @@ export type Database = {
           p100_staff_price: number | null
           p250_staff_price: number | null
           p500_staff_price: number | null
+          promo_from: string | null
+          promo_online_sale_price: number | null
+          promo_sale_price: number | null
+          promo_to: string | null
           purchase_price: number | null
           sale_price: number
           scope: string
@@ -2238,6 +2242,10 @@ export type Database = {
           p100_staff_price?: number | null
           p250_staff_price?: number | null
           p500_staff_price?: number | null
+          promo_from?: string | null
+          promo_online_sale_price?: number | null
+          promo_sale_price?: number | null
+          promo_to?: string | null
           purchase_price?: number | null
           sale_price?: number
           scope?: string
@@ -2271,6 +2279,10 @@ export type Database = {
           p100_staff_price?: number | null
           p250_staff_price?: number | null
           p500_staff_price?: number | null
+          promo_from?: string | null
+          promo_online_sale_price?: number | null
+          promo_sale_price?: number | null
+          promo_to?: string | null
           purchase_price?: number | null
           sale_price?: number
           scope?: string
