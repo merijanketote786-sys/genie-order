@@ -2,6 +2,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { parseWeightBarcode, weightInProductUnit } from "@/lib/weight-barcode";
 import { billDiscountAmount, productTaxPercent } from "@/lib/pos-tax";
+import { creditTaxBreakdown, creditTaxSettings, DEFAULT_CREDIT_TAX } from "@/lib/credit-tax";
 import { ProductEditDialog } from "@/components/product-edit-dialog";
 import { PosTabs } from "@/components/pos-tabs";
 import { PosCustomerSearch } from "@/components/pos-customer-search";
@@ -224,6 +225,36 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   // Online toggle: online sale/wholesale rates (khali ho to regular). Customer ki pichli rate sab se pehle.
   const [onlineRates, setOnlineRates] = useState(false);
   const [creditTaxPct, setCreditTaxPct] = useState("");
+  const [creditTaxEnabled, setCreditTaxEnabled] = useState(false);
+  const savedCreditTax = useRef({ ...DEFAULT_CREDIT_TAX });
+  const creditTaxKey = me?.email ? `pos-credit-tax:v1:${me.email}` : null;
+  useEffect(() => {
+    if (!creditTaxKey) return;
+    try {
+      const saved = creditTaxSettings(JSON.parse(localStorage.getItem(creditTaxKey) || "null"));
+      savedCreditTax.current = saved;
+      // A saved document's settings are authoritative when editing.
+      if (!editing) {
+        setCreditTaxEnabled(saved.enabled);
+        setCreditTaxPct(String(saved.percent));
+      }
+    } catch { /* Keep defaults when storage is unavailable. */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creditTaxKey]);
+  const saveCreditTaxSettings = () => {
+    const percent = Number(creditTaxPct);
+    if (!creditTaxPct.trim() || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+      toast.error("Enter a tax percentage between 0 and 100");
+      return;
+    }
+    if (!creditTaxKey) return toast.error("Please wait for your settings to load");
+    try {
+      const saved = { enabled: creditTaxEnabled, percent };
+      localStorage.setItem(creditTaxKey, JSON.stringify(saved));
+      savedCreditTax.current = saved;
+      toast.success("Credit tax settings saved on this device");
+    } catch { toast.error("Could not save credit tax settings on this device"); }
+  };
   const [customerRef, setCustomerRef] = useState("");
   const lastRateRef = customerRef.trim();
   const lastRatePhone = customerPhone.replace(/\D/g, "");
@@ -608,11 +639,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   })();
   const paidNum = payParts.filter((p) => p.method !== "Credit").reduce((s, p) => s + p.amount, 0);
   const preCredit = totals(cart, discAmt, n(delivery), customChargesTotal(baseCustomFields)).total;
-  // Credit tax: user-set % on the unpaid (credit) amount, e.g. 4% COD withholding. Saved as a custom charge.
-  const fullPaidOne = pays.length === 1 && pays[0]?.method !== "Credit" && !String(pays[0]?.amount ?? "").trim();
-  const creditBase = fullPaidOne ? 0 : Math.max(0, preCredit - paidNum);
   const creditPct = Math.min(100, Math.max(0, n(creditTaxPct)));
-  const creditTax = Math.round(creditBase * creditPct) / 100;
+  const { remaining: creditBase, tax: creditTax } = creditTaxBreakdown(preCredit, paidNum, { enabled: creditTaxEnabled, percent: creditPct });
   const billCustomFields = creditTax > 0 ? [...baseCustomFields, { label: `Credit tax (${creditPct}%)`, value: String(creditTax), addToTotal: true, show: true, enabled: true }] : baseCustomFields;
   const customCharges = customChargesTotal(billCustomFields);
   const { subtotal, taxTotal, itemDiscount, total } = totals(cart, discAmt, n(delivery), customCharges);
@@ -675,7 +703,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setCustomFieldValues({});
     setCustomFieldTotals({});
     setCustomFieldOn({});
-    setCreditTaxPct("");
+    setCreditTaxPct(String(savedCreditTax.current.percent));
+    setCreditTaxEnabled(savedCreditTax.current.enabled);
     setCustomerRef("");
     if (!cfg.sales.keepCustomerAfterSale) {
       setCustomerName("");
@@ -748,7 +777,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             lineTotal: lineTotal(l),
             note: [l.note, l.weight?.trim() ? `Wt: ${l.weight.trim()}` : "", l.size?.trim() ? `Size: ${l.size.trim()}` : ""].filter(Boolean).join(" · ") || undefined,
           })),
-           ui: { cart, billDiscount, discType, delivery, notes, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), currency: r.currency, customFields: r.customFields },
+           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled, percent: creditPct }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
       };
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", posData as unknown as Record<string, unknown>, { label: kind === "quotation" ? "Estimate" : kind === "held" ? "Held bill" : "Sale", numberField: "docNumber" });
@@ -791,7 +820,11 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
   const openDoc = (d: PosDocRow, asInvoice: boolean) => {
     try {
-      const ui = d.payload ? (JSON.parse(d.payload) as Partial<{ cart: CartLine[]; billDiscount: string; discType: "amt" | "pct"; delivery: string; notes: string; customerName: string; customerPhone: string; customerAddress: string; customerCityArea: string; courierServiceName: string; goodsAddaName: string; customerRef: string; customFields: { label: string; value: string; show?: boolean; sizePt?: number; addToTotal?: boolean }[] }>) : {};
+      const ui = d.payload ? (JSON.parse(d.payload) as Partial<{ cart: CartLine[]; billDiscount: string; discType: "amt" | "pct"; delivery: string; notes: string; creditTax: { enabled: boolean; percent: number }; customerName: string; customerPhone: string; customerAddress: string; customerCityArea: string; courierServiceName: string; goodsAddaName: string; customerRef: string; customFields: { label: string; value: string; show?: boolean; sizePt?: number; addToTotal?: boolean }[] }>) : {};
+      const legacyTax = (ui.customFields ?? []).find((f) => /^Credit tax \([\d.]+%\)$/.test(f.label));
+      const restoredTax = creditTaxSettings(ui.creditTax ?? (legacyTax ? { enabled: true, percent: Number(legacyTax.label.match(/[\d.]+/)?.[0]) } : DEFAULT_CREDIT_TAX));
+      setCreditTaxEnabled(restoredTax.enabled);
+      setCreditTaxPct(String(restoredTax.percent));
       setCart(ui.cart ?? []);
       setBillDiscount(ui.billDiscount ?? "");
       setDiscType(ui.discType ?? "amt");
@@ -1313,7 +1346,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                     <select className="h-10 rounded-lg border border-border bg-background px-2 text-sm" value={p.method} onChange={(e) => setPays((all) => all.map((x, j) => (j === i ? { ...x, method: e.target.value as PayMethod } : x)))} aria-label="Payment method">
                       {cfg.payMethods.map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
-                    <input className={inputCls} value={p.amount} inputMode="decimal" placeholder={i === 0 && pays.length === 1 ? `${money(total)} (full)` : "0"} onChange={(e) => setPays((all) => all.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} aria-label="Amount" />
+                    <label className="min-w-0 flex-1 text-xs text-muted-foreground">{p.method === "Credit" ? "Credit amount" : "Received amount"}<input className={inputCls} value={p.amount} inputMode="decimal" placeholder="0" onChange={(e) => setPays((all) => all.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} aria-label={p.method === "Credit" ? "Credit amount" : "Received amount"} /></label>
                     {pays.length > 1 ? <Button size="icon" variant="ghost" onClick={() => setPays((all) => all.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 /></Button> : null}
                   </div>
                 ))}
@@ -1321,6 +1354,9 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                   <Button size="sm" variant="outline" onClick={() => setPays((all) => [...all, { method: all.some((x) => x.method === "Cash") ? "Bank" : "Cash", amount: "" }])}><Plus /> Split payment</Button>
                   <Button size="sm" variant="outline" onClick={() => setPays([{ method: "Credit", amount: "0" }])}>Full credit</Button>
                 </div>
+                <label className="block text-xs text-muted-foreground">Remaining amount (before credit tax)
+                  <input aria-label="Remaining amount before credit tax" className={`${inputCls} bg-muted font-semibold text-foreground`} value={money(creditBase)} readOnly />
+                </label>
               </div>
               {balance?.found ? <div className={`border-t border-border pt-3 text-xs ${balance.balance > 0 ? "text-destructive" : "text-muted-foreground"}`}>Previous balance: <b>Rs {money(balance.balance)}</b>{balance.creditLimit ? ` · Credit limit Rs ${money(balance.creditLimit)}` : ""}</div> : null}
             </div>
@@ -1340,11 +1376,18 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <div className="text-xs text-muted-foreground"><span className="flex items-center justify-between">Delivery<ShippingCalcButton onUse={(a) => setDelivery(String(a))} /></span><input aria-label="Delivery" className={inputCls} value={delivery} onChange={(e) => setDelivery(e.target.value)} inputMode="decimal" placeholder="0" /></div>
             </div>
 
-            {creditBase > 0 || creditTaxPct ? (
-              <label className="block text-xs text-muted-foreground">Credit tax % <span className="text-[10px]">(on unpaid Rs {money(creditBase)}, e.g. 4% COD tax)</span>
-                <input aria-label="Credit tax percent" className={inputCls} value={creditTaxPct} onChange={(e) => setCreditTaxPct(e.target.value)} inputMode="decimal" placeholder="0" />
+            <div className="space-y-3 border-t border-border pt-3">
+              <label className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">
+                Credit tax <Switch checked={creditTaxEnabled} onCheckedChange={setCreditTaxEnabled} aria-label="Enable credit tax" />
               </label>
-            ) : null}
+              <div className="flex items-end gap-2">
+                <label className="min-w-0 flex-1 text-xs text-muted-foreground">Credit tax %
+                  <input aria-label="Credit tax percent" className={inputCls} value={creditTaxPct} onChange={(e) => setCreditTaxPct(e.target.value)} inputMode="decimal" placeholder="0" />
+                </label>
+                <Button type="button" variant="outline" onClick={saveCreditTaxSettings}><Save /> Save tax settings</Button>
+              </div>
+              <Row a={`Tax on remaining (${creditPct}%)`} b={`Rs ${money(creditTax)}`} />
+            </div>
 
             <div className="space-y-2 border-t border-border pt-4 text-sm">
               <Row a="Subtotal" b={`Rs ${money(subtotal)}`} />

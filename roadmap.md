@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Correct billing credit tax: automatic remaining amount, device-saved percentage and on/off switch, payload settings/payment restoration and shared printed charge. 11 tests passed; signed-in real-item calculation, held-bill save/read-back/close, settings reload and phone layout verified without posting stock or payments.
+
 - [x] Party product activity: ranked purchases from / sales to the selected party, saved quantities and amounts, date filters, return adjustment, and mobile checks.
 
 - [x] Remove every visible Workspace element (admin panel Records tab, Workspace access buttons/tick box, old order defaults, page titles, help answers, login text); old /labels opens POS Labels.
