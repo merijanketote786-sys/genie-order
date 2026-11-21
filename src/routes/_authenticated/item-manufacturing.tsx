@@ -32,6 +32,7 @@ export const Route = createFileRoute("/_authenticated/item-manufacturing")({
 type MatRow = { productId: string; qty: string; cost: string };
 type ExpRow = { name: string; amount: string };
 const num = (s: string) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
+const qty = (n: number) => (Math.round(n * 10000) / 10000 + 0).toLocaleString("en-PK", { maximumFractionDigits: 4 });
 
 function ProductSearch({ products, value, onPick, placeholder, exclude }: { products: InvProduct[]; value: string; onPick: (id: string) => void; placeholder: string; exclude?: string }) {
   const cur = products.find((p) => p.id === value);
@@ -110,6 +111,7 @@ function ManufacturingPage() {
   const product = byId.get(productId);
   const matRate = (m: MatRow) => (m.cost.trim() !== "" ? num(m.cost) : (byId.get(m.productId)?.purchasePrice ?? 0));
   const matCost = mats.reduce((s, m) => s + num(m.qty) * matRate(m), 0);
+  const matQtyTotal = mats.reduce((s, m) => s + num(m.qty), 0);
   const expCost = exps.reduce((s, e) => s + num(e.amount), 0);
   const total = matCost + expCost;
   const oq = num(outputQty);
@@ -185,6 +187,13 @@ function ManufacturingPage() {
                   </div>
                 );
               })}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:grid sm:grid-cols-[1fr_7rem_7rem_7rem_auto] sm:items-center sm:gap-2 sm:px-1">
+                <span className="text-sm font-bold text-foreground">Total</span>
+                <span className="text-sm font-bold tabular-nums text-foreground">Qty {qty(matQtyTotal)}</span>
+                <span className="hidden sm:block" />
+                <span className="text-sm font-bold tabular-nums text-foreground sm:text-right">Amount {rs(matCost)}</span>
+                <span className="hidden sm:block" />
+              </div>
               <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => setMats((x) => [...x, { productId: "", qty: "", cost: "" }])}><Plus /> Add raw material</Button>
             </section>
 
@@ -197,6 +206,11 @@ function ManufacturingPage() {
                   <Button variant="ghost" size="icon" disabled={!canEdit} onClick={() => setExps((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : [{ name: "", amount: "" }]))} aria-label="Remove expense"><Trash2 /></Button>
                 </div>
               ))}
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:grid sm:grid-cols-[1fr_10rem_auto] sm:items-center sm:gap-2 sm:px-1">
+                <span className="text-sm font-bold text-foreground">Total</span>
+                <span className="text-sm font-bold tabular-nums text-foreground sm:text-right sm:justify-self-end">Amount {rs(expCost)}</span>
+                <span className="hidden sm:block" />
+              </div>
               <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => setExps((x) => [...x, { name: "", amount: "" }])}><Plus /> Add expense</Button>
             </section>
 
