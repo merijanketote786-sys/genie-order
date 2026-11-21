@@ -2,6 +2,15 @@ import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { creditTaxBreakdown, creditTaxSettings } from "./credit-tax";
 
+test("custom charge identity survives saved settings without changing calculation", () => {
+  const settings = creditTaxSettings(JSON.parse(JSON.stringify({ enabled: true, percent: 4, name: "  COD withholding  " })));
+  assert.equal(settings.name, "COD withholding");
+  assert.equal(creditTaxBreakdown(1000, 200, settings).tax, 32);
+});
+test("older settings without a name retain the original charge identity", () => {
+  assert.equal(creditTaxSettings({ enabled: true, percent: 4 }).name, "Credit tax");
+});
+
 test("received amount updates remaining and adds 4 percent only to unpaid balance", () => {
   assert.deepEqual(creditTaxBreakdown(1000, 200, { enabled: true, percent: 4 }), { remaining: 800, tax: 32, total: 1032, outstanding: 832 });
   assert.deepEqual(creditTaxBreakdown(1000, 500, { enabled: true, percent: 4 }), { remaining: 500, tax: 20, total: 1020, outstanding: 520 });

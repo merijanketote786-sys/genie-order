@@ -1,6 +1,6 @@
 # src/lib rules
 
-- Billing credit tax uses credit-tax.ts on the pre-charge total minus received payments; save its settings and payments in the document payload and reuse the shared custom-charge print path to avoid compounding or losing charges on edit.
+- Billing credit tax uses credit-tax.ts on the pre-charge total minus received payments; save its settings (including user-defined name) and payments in the document payload and reuse the shared custom-charge print path to avoid compounding or losing charges on edit.
 
 - Courier shipments: the DB enforces firm consistency, one open shipment per invoice unless additional_parcel, idempotency keys and webhook dedupe_key; activity goes to pos_shipment_events; pure filter/duplicate/COD rules live in shipment-rules.ts so they stay testable.
 - Courier secrets are AES-256-GCM envelopes in server-only pos_courier_secrets (key from the COURIER_CREDENTIALS_KEY server secret, AAD = firm+account, optional _PREVIOUS key for rotation) handled by courier-vault.ts; browsers only ever receive field names, so keys cannot leak through the UI or client queries.
