@@ -1,3 +1,4 @@
+import { ContactPickButton } from "@/components/contact-pick-button";
 // Combined parties browser: sales and purchase records shown together by phone.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -394,6 +395,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
             <div className="space-y-2 rounded-lg border border-primary p-2">
               <div className="grid gap-2 sm:grid-cols-2">
                 <input className={inputCls} placeholder="Name *" value={addName} onChange={(e) => setAddName(e.target.value)} />
+                <ContactPickButton className="w-full sm:col-span-2" onPick={(c) => { if (c.name) setAddName(c.name); setAddPhone(c.phone); }} />
                 <input className={inputCls} placeholder="Phone (optional)" inputMode="tel" value={addPhone} onChange={(e) => setAddPhone(e.target.value.replace(/[^\d+\s-]/g, ""))} />
               </div>
               <Button type="button" className="w-full" disabled={saving} onClick={addParty}>{saving ? "Saving…" : "Save party"}</Button>

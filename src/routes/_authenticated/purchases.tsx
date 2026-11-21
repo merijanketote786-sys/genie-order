@@ -1,3 +1,4 @@
+import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { AppShell } from "@/components/app-shell";
 import { PAY_OPTS, PosSubnav, posInput, rs } from "@/components/pos-subnav";
@@ -391,6 +392,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
                  <DialogHeader><DialogTitle>Add party</DialogTitle></DialogHeader>
                  <div className="space-y-2">
                    <input className={posInput} autoFocus placeholder="Party name *" value={np?.name ?? ""} onChange={(e) => setNp((x) => x && { ...x, name: e.target.value })} />
+                   <ContactPickButton className="w-full" onPick={(c) => setNp((x) => x && { ...x, name: c.name || x.name, phone: c.phone })} />
                    <input className={posInput} placeholder="Phone (optional)" inputMode="tel" value={np?.phone ?? ""} onChange={(e) => setNp((x) => x && { ...x, phone: e.target.value.replace(/[^\d+\s-]/g, "") })} />
                    <input className={posInput} placeholder="Address (optional)" value={np?.address ?? ""} onChange={(e) => setNp((x) => x && { ...x, address: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addNewParty(); } }} />
                    <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setNp(null)}>Cancel</Button><Button disabled={npBusy} onClick={() => void addNewParty()}>{npBusy ? "Saving..." : "Save party"}</Button></div>

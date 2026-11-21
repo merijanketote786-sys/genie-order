@@ -1,3 +1,4 @@
+import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { parseWeightBarcode, weightInProductUnit } from "@/lib/weight-barcode";
@@ -999,6 +1000,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             <div ref={custRef} className="flex flex-wrap items-center gap-2">
               <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Customer name" /></div>
               <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Phone" /></div>
+              <ContactPickButton onPick={(c) => { setCustomerName(c.name); setCustomerPhone(c.phone); clearPickedDetails(); }} />
               <div className="min-w-[90px] flex-[1_1_0%]"><input aria-label="Customer reference number" title="Customer reference no. — uses this customer's previous rates on any phone" className={inputCls} value={customerRef} onChange={(e) => setCustomerRef(e.target.value.slice(0, 40))} placeholder="Ref no." /></div>
               {balance?.found && Math.abs(balance.balance) > 0.009 ? (
                 <span title="Customer outstanding balance before this bill" className={`inline-flex shrink-0 items-center self-center rounded-full border px-3 py-1 text-xs font-semibold ${balance.balance > 0 ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary"}`}>
@@ -1027,6 +1029,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                 <p className="mb-2 text-sm font-bold text-foreground">Add new party</p>
                 <div className="grid grid-cols-2 gap-2">
                   <input className={inputCls} placeholder="Name *" value={party.name} onChange={(e) => setParty((p) => ({ ...p, name: e.target.value }))} />
+                  <ContactPickButton className="col-span-2 w-full gap-2" onPick={(c) => setParty((p) => ({ ...p, name: c.name || p.name, phone: c.phone }))} />
                   <input className={inputCls} placeholder="Phone *" inputMode="tel" value={party.phone} onChange={(e) => setParty((p) => ({ ...p, phone: e.target.value.replace(/[^\d+\s-]/g, "") }))} />
                   <input className={inputCls} placeholder="City" value={party.city} onChange={(e) => setParty((p) => ({ ...p, city: e.target.value }))} />
                   <input className={inputCls} placeholder="Address" value={party.address} onChange={(e) => setParty((p) => ({ ...p, address: e.target.value }))} />

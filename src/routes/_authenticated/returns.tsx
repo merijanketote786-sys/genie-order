@@ -1,3 +1,4 @@
+import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { AppShell } from "@/components/app-shell";
 import { usePinPrompt } from "@/components/pos-access";
@@ -193,7 +194,7 @@ function ReturnsPage() {
           </div>
 
           <div className="relative space-y-2 px-4 py-3">
-            {!saleId ? <div className="grid gap-2 sm:grid-cols-2"><PosCustomerSearch field="name" value={customerName} onChange={(v) => { setCustomerName(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer name (optional)" className={cell} /><PosCustomerSearch field="phone" value={customerPhone} onChange={(v) => { setCustomerPhone(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer phone (optional)" className={cell} /></div> : null}
+            {!saleId ? <div className="grid gap-2 sm:grid-cols-2"><PosCustomerSearch field="name" value={customerName} onChange={(v) => { setCustomerName(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer name (optional)" className={cell} /><PosCustomerSearch field="phone" value={customerPhone} onChange={(v) => { setCustomerPhone(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer phone (optional)" className={cell} /><ContactPickButton onPick={(c) => { setCustomerId(null); setCustomerName(c.name); setCustomerPhone(c.phone); }} /></div> : null}
             <label className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:border-primary">
               <Search className="size-4 text-primary" />
               <input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Optional: search original bill by number, customer or phone" aria-label="Search bill" />
