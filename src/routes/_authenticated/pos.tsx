@@ -224,14 +224,16 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   // Online toggle: online sale/wholesale rates (khali ho to regular). Customer ki pichli rate sab se pehle.
   const [onlineRates, setOnlineRates] = useState(false);
   const [creditTaxPct, setCreditTaxPct] = useState("");
+  const [customerRef, setCustomerRef] = useState("");
+  const lastRateRef = customerRef.trim();
   const lastRatePhone = customerPhone.replace(/\D/g, "");
   const { data: lastRatesData } = useQuery({
-    queryKey: ["pos-last-rates", lastRatePhone],
-    queryFn: () => getCustomerLastRates({ data: { phone: lastRatePhone } }),
-    enabled: lastRatePhone.length >= 10 && lastRatePhone.length <= 15,
+    queryKey: ["pos-last-rates", lastRateRef ? `ref:${lastRateRef.toLowerCase()}` : lastRatePhone],
+    queryFn: () => getCustomerLastRates({ data: lastRateRef ? { phone: "", ref: lastRateRef } : { phone: lastRatePhone } }),
+    enabled: !!lastRateRef || (lastRatePhone.length >= 10 && lastRatePhone.length <= 15),
     staleTime: 60_000,
   });
-  const lastRates = lastRatePhone.length >= 10 ? lastRatesData?.rates : undefined;
+  const lastRates = lastRateRef || lastRatePhone.length >= 10 ? lastRatesData?.rates : undefined;
   const products = useMemo(
     () => baseProducts.map((p) => applyRateMode(p, { online: onlineRates, lastRate: lastRates?.[p.name.trim().toLowerCase()] })),
     [baseProducts, onlineRates, lastRates],
@@ -674,6 +676,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setCustomFieldTotals({});
     setCustomFieldOn({});
     setCreditTaxPct("");
+    setCustomerRef("");
     if (!cfg.sales.keepCustomerAfterSale) {
       setCustomerName("");
       setCustomerPhone("");
@@ -745,7 +748,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             lineTotal: lineTotal(l),
             note: [l.note, l.weight?.trim() ? `Wt: ${l.weight.trim()}` : "", l.size?.trim() ? `Size: ${l.size.trim()}` : ""].filter(Boolean).join(" · ") || undefined,
           })),
-           ui: { cart, billDiscount, discType, delivery, notes, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, currency: r.currency, customFields: r.customFields },
+           ui: { cart, billDiscount, discType, delivery, notes, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
       };
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", posData as unknown as Record<string, unknown>, { label: kind === "quotation" ? "Estimate" : kind === "held" ? "Held bill" : "Sale", numberField: "docNumber" });
@@ -788,7 +791,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
   const openDoc = (d: PosDocRow, asInvoice: boolean) => {
     try {
-      const ui = d.payload ? (JSON.parse(d.payload) as Partial<{ cart: CartLine[]; billDiscount: string; discType: "amt" | "pct"; delivery: string; notes: string; customerName: string; customerPhone: string; customerAddress: string; customerCityArea: string; courierServiceName: string; goodsAddaName: string; customFields: { label: string; value: string; show?: boolean; sizePt?: number; addToTotal?: boolean }[] }>) : {};
+      const ui = d.payload ? (JSON.parse(d.payload) as Partial<{ cart: CartLine[]; billDiscount: string; discType: "amt" | "pct"; delivery: string; notes: string; customerName: string; customerPhone: string; customerAddress: string; customerCityArea: string; courierServiceName: string; goodsAddaName: string; customerRef: string; customFields: { label: string; value: string; show?: boolean; sizePt?: number; addToTotal?: boolean }[] }>) : {};
       setCart(ui.cart ?? []);
       setBillDiscount(ui.billDiscount ?? "");
       setDiscType(ui.discType ?? "amt");
@@ -798,6 +801,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       setCustomerPhone(ui.customerPhone ?? d.customer_phone ?? "");
       setCustomerAddress(ui.customerAddress ?? "");
       setCustomerCityArea(ui.customerCityArea ?? "");
+      setCustomerRef(ui.customerRef ?? "");
       setCourierServiceName(ui.courierServiceName ?? "");
       setGoodsAddaName(ui.goodsAddaName ?? "");
       setCustomFieldValues(Object.fromEntries(cfg.printing.customFields.map((field, index) => {
@@ -956,6 +960,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             <div ref={custRef} className="flex flex-wrap items-center gap-2">
               <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Customer name" /></div>
               <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Phone" /></div>
+              <div className="min-w-[90px] flex-[1_1_0%]"><input aria-label="Customer reference number" title="Customer reference no. — uses this customer's previous rates on any phone" className={inputCls} value={customerRef} onChange={(e) => setCustomerRef(e.target.value.slice(0, 40))} placeholder="Ref no." /></div>
               {balance?.found && Math.abs(balance.balance) > 0.009 ? (
                 <span title="Customer outstanding balance before this bill" className={`inline-flex shrink-0 items-center self-center rounded-full border px-3 py-1 text-xs font-semibold ${balance.balance > 0 ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary"}`}>
                   {balance.balance > 0 ? "Dues" : "Advance"}: Rs {money(Math.abs(balance.balance))}

@@ -217,13 +217,18 @@ export const saveProductPricesBulk = createServerFn({ method: "POST" })
 /** Is customer ko har item par pichle bill/estimate mein jo rate lagi thi (naya pehle). Key = item name (lowercase). */
 export const getCustomerLastRates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ phone: z.string().regex(/^\d{10,15}$/) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ phone: z.string().regex(/^\d{0,15}$/), ref: z.string().trim().max(40).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
-    const tail = data.phone.slice(-10);
-    const { data: sales } = await sb.from("pos_sales").select("id, created_at")
-      .in("doc_type", ["sale", "quotation"]).neq("status", "cancelled")
-      .ilike("customer_phone", `%${tail}`).order("created_at", { ascending: false }).limit(60);
+    // Reference number given: match by the customer's allotted reference only (any phone).
+    // No reference: old rule, match by phone.
+    const ref = (data.ref ?? "").trim();
+    let q = sb.from("pos_sales").select("id, created_at")
+      .in("doc_type", ["sale", "quotation"]).neq("status", "cancelled");
+    if (ref) q = q.ilike("payload->>customerRef", ref.replace(/[%_\\]/g, (c: string) => "\\" + c));
+    else if (data.phone.length >= 10) q = q.ilike("customer_phone", `%${data.phone.slice(-10)}`);
+    else return { rates: {} as Record<string, number> };
+    const { data: sales } = await q.order("created_at", { ascending: false }).limit(60);
     const ids = ((sales ?? []) as { id: string }[]).map((s) => s.id);
     if (!ids.length) return { rates: {} as Record<string, number> };
     const order = new Map(ids.map((id, i) => [id, i]));
