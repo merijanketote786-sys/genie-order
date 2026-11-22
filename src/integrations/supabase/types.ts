@@ -2966,6 +2966,7 @@ export type Database = {
       pos_delete_doc: { Args: { _id: string }; Returns: undefined }
       pos_delete_doc_v2: { Args: { _id: string }; Returns: undefined }
       pos_delete_products: { Args: { _ids: string[] }; Returns: number }
+      pos_delete_products_v2: { Args: { _ids: string[] }; Returns: Json }
       pos_delete_recipe: { Args: { _product: string }; Returns: undefined }
       pos_doc_counters_list: {
         Args: never

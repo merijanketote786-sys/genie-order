@@ -122,7 +122,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     if (Object.keys(d).length) localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); else localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } }, 400); return () => window.clearTimeout(t); }, [edits, draftReady, orig]);
   const [qRaw, setQ] = useState("");
   const q = useDeferredValue(qRaw);
-  const [fKind, setFKind] = useState("all");
+  const [fKind, setFKind] = useState("active");
   const [fCat, setFCat] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [applyCol, setApplyCol] = useState("sale_price");
@@ -306,8 +306,11 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
 
   const del = async (ids: string[]) => {
     if (!ids.length) return toast.info("Select products first");
-    if (!confirm(`Delete ${ids.length} product(s)? They will still appear on past bills.`)) return;
-    try { const r = await deletePosProducts({ data: { ids } }); toast.success(`${r.deleted} product(s) deleted`); setPicked(new Set()); setEdits((e) => { const n = { ...e }; ids.forEach((i) => delete n[i]); return n; }); onSaved(); }
+    if (!confirm(`Delete ${ids.length} product(s)? Items never used on a bill are deleted permanently; items used on bills become inactive.`)) return;
+    try { const r = await deletePosProducts({ data: { ids } });
+      const list = (a: string[]) => a.slice(0, 8).join(", ") + (a.length > 8 ? ` +${a.length - 8} more` : "");
+      if (r.deleted.length) toast.success(`Deleted permanently: ${list(r.deleted)}`, { duration: 8000 });
+      if (r.inactivated.length) toast.warning(`Not deleted, made inactive (used on bills): ${list(r.inactivated)}`, { duration: 10000 }); setPicked(new Set()); setEdits((e) => { const n = { ...e }; ids.forEach((i) => delete n[i]); return n; }); onSaved(); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); }
   };
 

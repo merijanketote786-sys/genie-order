@@ -214,9 +214,10 @@ export const deletePosProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(2000) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: n, error } = await (context.supabase as Sb).rpc("pos_delete_products", { _ids: data.ids });
+    const { data: r, error } = await (context.supabase as Sb).rpc("pos_delete_products_v2", { _ids: data.ids });
     if (error) throw new Error(enMsg(error.message) || "Failed to delete");
-    return { deleted: Number(n) };
+    const res = (r ?? {}) as { deleted?: string[]; inactivated?: string[] };
+    return { deleted: res.deleted ?? [], inactivated: res.inactivated ?? [] };
   });
 
 export type ItemHistoryRow = {
