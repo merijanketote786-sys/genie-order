@@ -316,6 +316,16 @@
   button:not(:disabled):hover, [role="switch"]:not([aria-disabled="true"]):hover {
     transform: scale(1.025);
   }
+  /* Hovered item rises above its neighbours so the enlarged edges overlap them instead of hiding behind. */
+  button:not(:disabled):hover:not([class*="absolute"]):not([class*="fixed"]):not([class*="sticky"]) {
+    position: relative;
+    z-index: 5;
+  }
+  /* Full-width rows sit inside scrolling lists that clip their sides: grow only in height + shadow. */
+  button.w-full:not(:disabled):hover {
+    transform: scale(1, 1.06);
+    box-shadow: var(--shadow-elegant);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
