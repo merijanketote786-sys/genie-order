@@ -12,6 +12,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { MODULE_RECOVERY_SCRIPT } from "../lib/module-recovery";
+import { Button } from "@/components/ui/button";
 
 function NotFoundComponent() {
   return (
@@ -40,6 +42,7 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
+    window.dispatchEvent(new CustomEvent("pos:module-error", { detail: error }));
   }, [error]);
 
   return (
@@ -52,15 +55,20 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
+          <Button
             onClick={() => {
-              router.invalidate();
+              const message = error instanceof Error ? error.message : String(error);
+              if (/module script|dynamically imported module|Loading chunk/i.test(message)) {
+                window.location.reload();
+                return;
+              }
+              void router.invalidate();
               reset();
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Try again
-          </button>
+          </Button>
           <a
             href="/"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
@@ -127,6 +135,7 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className="light">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: MODULE_RECOVERY_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -145,19 +154,6 @@ function RootComponent() {
     void import("@/lib/offline-boot").then((m) => { if (!cancelled) stop = m.bootOffline(queryClient); });
     return () => { cancelled = true; stop?.(); };
   }, [queryClient]);
-  // After an app update, old page files disappear; reload once to fetch the new ones instead of a blank screen.
-  useEffect(() => {
-    const KEY = "pos-chunk-reload";
-    const stale = (m: string) => /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(m);
-    const reload = () => { try { if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 15000) return; sessionStorage.setItem(KEY, String(Date.now())); } catch { /* ignore */ } window.location.reload(); };
-    const onPre = (e: Event) => { e.preventDefault(); reload(); };
-    const onRej = (e: PromiseRejectionEvent) => { if (stale(String((e.reason as Error)?.message ?? e.reason))) reload(); };
-    const onErr = (e: ErrorEvent) => { if (stale(String(e.message))) reload(); };
-    window.addEventListener("vite:preloadError", onPre);
-    window.addEventListener("unhandledrejection", onRej);
-    window.addEventListener("error", onErr);
-    return () => { window.removeEventListener("vite:preloadError", onPre); window.removeEventListener("unhandledrejection", onRej); window.removeEventListener("error", onErr); };
-  }, []);
 
 
   return (
