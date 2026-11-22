@@ -76,11 +76,13 @@ export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           <ul className="max-h-[58vh] min-h-[180px] w-full flex-1 divide-y divide-border overflow-y-auto overscroll-contain rounded-lg border border-border">
             {q.isLoading ? <li className="p-4 text-center text-sm text-muted-foreground">Loading items…</li> : null}
             {!q.isLoading && !list.length ? <li className="p-4 text-center text-sm text-muted-foreground">No item found.</li> : null}
-            {list.map((p) => {
+            {list.map((p, i) => {
               const stock = stockOf(p);
               return (
                 <li key={p.id}>
                   <button type="button" onClick={() => setItem(p)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted">
+                    {/* Row number follows the list position, so deleting an item renumbers the rest automatically. */}
+                    <span className="w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground" aria-hidden="true">{i + 1}</span>
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-foreground">{p.name}</span>
                       <span className="block text-[11px] text-muted-foreground">Item code {p.sku || "—"} · Barcode {p.barcode || "—"}</span>

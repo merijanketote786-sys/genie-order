@@ -157,10 +157,11 @@ function InventoryPage() {
             </div>
             <div className="max-h-[32rem] overflow-auto">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-card"><tr className="text-left text-xs text-muted-foreground"><th>Product</th><th className="hidden sm:table-cell">Category</th><th className="text-right">Stock</th><th className="text-right">Cost</th><th className="hidden text-right sm:table-cell">Value</th><th></th></tr></thead>
+                <thead className="sticky top-0 bg-card"><tr className="text-left text-xs text-muted-foreground"><th className="w-8 px-1 text-center" title="Row number">#</th><th>Product</th><th className="hidden sm:table-cell">Category</th><th className="text-right">Stock</th><th className="text-right">Cost</th><th className="hidden text-right sm:table-cell">Value</th><th></th></tr></thead>
                 <tbody>
-                  {list.slice(0, 500).map((p) => (
+                  {list.slice(0, 500).map((p, i) => (
                     <tr key={p.id} onClick={() => { setSel(p.id); setEdit(toEdit(p)); showDetail(); }} className={`cursor-pointer border-t border-border hover:bg-accent ${sel === p.id ? "bg-accent" : ""}`}>
+                      <td className="px-1 text-center text-xs tabular-nums text-muted-foreground">{i + 1}</td>
                       <td className="py-1.5">{isLow(p) || p.stock <= 0 ? <AlertTriangle className="mr-1 inline size-3.5 text-destructive" /> : null}{p.name}<span className="block text-xs text-muted-foreground">{[p.sku, p.barcode].filter(Boolean).join(" · ")}</span></td>
                       <td className="hidden text-xs sm:table-cell">{p.category}</td>
                       <td className={`text-right ${p.stock <= 0 ? "text-destructive" : ""}`}>{p.stock} <span className="text-xs text-muted-foreground">{p.unit}</span></td>
