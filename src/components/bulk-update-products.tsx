@@ -283,7 +283,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     const p = findByCode(pool.map((x) => ({ ...x, sku: rowOf(x.id).sku, barcode: rowOf(x.id).barcode })), code);
     if (!p) { setQ(code); return toast.error(`No item with code ${code}`); }
     setFKind("all"); setFCat(""); setQ(p.sku || p.barcode || code); toast.success(p.name);
-    window.setTimeout(() => { const el = document.querySelector<HTMLInputElement>(`[data-bulk-grid] tr[data-id="${p.id}"] td:nth-child(2) input`); el?.focus(); el?.select(); el?.scrollIntoView({ block: "nearest" }); }, 250);
+    window.setTimeout(() => { const el = document.querySelector<HTMLInputElement>(`[data-bulk-grid] tr[data-id="${p.id}"] td:nth-child(3) input`); el?.focus(); el?.select(); el?.scrollIntoView({ block: "nearest" }); }, 250);
   };
 
   const save = async () => {
@@ -458,7 +458,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       </div>
       <div className="flex items-center gap-2">
       <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
-        <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" ref={searchRef} value={qRaw} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); const el = document.querySelector<HTMLInputElement>("[data-bulk-grid] tbody tr td:nth-child(3) input, [data-bulk-grid] tbody tr input:not([type=checkbox])"); el?.focus(); el?.select(); } }} placeholder="Search product (press / or Ctrl+F) — Enter jumps to the list" aria-label="Search product" />
+        <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" ref={searchRef} value={qRaw} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); const el = document.querySelector<HTMLInputElement>("[data-bulk-grid] tbody tr td:nth-child(4) input, [data-bulk-grid] tbody tr input:not([type=checkbox])"); el?.focus(); el?.select(); } }} placeholder="Search product (press / or Ctrl+F) — Enter jumps to the list" aria-label="Search product" />
         {qRaw ? <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => { setQ(""); searchRef.current?.focus(); }} aria-label="Clear search"><X className="size-4" /></button> : null}
       </label>
       <ScanButton label="Scan barcode to find product" size="icon" className="shrink-0" onCode={scanFind} />
@@ -467,20 +467,23 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         <table className="w-full min-w-[2300px] table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-12" />
+            <col className="w-10" />
             {COLS.map((c) => <col key={c.k} className={c.w} />)}
             <col className="w-14" />
           </colgroup>
           <thead className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0] shadow-border"><tr className="text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             <th className="sticky left-0 z-20 bg-card px-2 py-2"><input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((p) => p.id)))} aria-label="Select all" /></th>
-            {COLS.map((c, i) => <th key={c.k} style={c.k === "name" ? undefined : tint(i, activeCol === c.k ? 45 : 18)} className={`truncate px-2 py-2 transition-colors ${activeCol === c.k ? "text-foreground" : ""} ${c.k === "name" ? "sticky left-12 z-20 border-r border-border bg-card" : ""}`} title={c.label}>{c.k === "sale_price" || c.k === "wholesale_price" ? <MkHead label={c.label} on={c.k === "sale_price" ? mk.saleOn : mk.wsOn} pct={c.k === "sale_price" ? mk.salePct : mk.wsPct} onOn={(v) => { updMk(c.k === "sale_price" ? { saleOn: v } : { wsOn: v }); setRowMk((m) => Object.fromEntries(Object.entries(m).map(([id, x]) => [id, { ...x, [c.k === "sale_price" ? "sale" : "ws"]: undefined }]))); }} onPct={(v) => updMk(c.k === "sale_price" ? { salePct: v } : { wsPct: v })} disabled={!mk.pctOn} /> : c.label}</th>)}
+            <th className="px-1 py-2 text-center" title="Row number">#</th>
+            {COLS.map((c, i) => <th key={c.k} style={c.k === "name" ? undefined : tint(i, activeCol === c.k ? 45 : 18)} className={`truncate px-2 py-2 transition-colors ${activeCol === c.k ? "text-foreground" : ""} ${c.k === "name" ? "sticky left-22 z-20 border-r border-border bg-card" : ""}`} title={c.label}>{c.k === "sale_price" || c.k === "wholesale_price" ? <MkHead label={c.label} on={c.k === "sale_price" ? mk.saleOn : mk.wsOn} pct={c.k === "sale_price" ? mk.salePct : mk.wsPct} onOn={(v) => { updMk(c.k === "sale_price" ? { saleOn: v } : { wsOn: v }); setRowMk((m) => Object.fromEntries(Object.entries(m).map(([id, x]) => [id, { ...x, [c.k === "sale_price" ? "sale" : "ws"]: undefined }]))); }} onPct={(v) => updMk(c.k === "sale_price" ? { salePct: v } : { wsPct: v })} disabled={!mk.pctOn} /> : c.label}</th>)}
             <th className="px-2 py-2">Delete</th>
           </tr></thead>
           <tbody onKeyDown={gridKeys} onBlur={() => setActiveCol(null)}>
-            {list.slice(0, limit).map((p) => { const r = rowOf(p.id); return (
+            {list.slice(0, limit).map((p, rowIdx) => { const r = rowOf(p.id); return (
               <tr key={p.id} data-id={p.id} className={`border-t border-border ${dirtySet.has(p.id) ? "bg-accent" : ""}`}>
                 <td className={`sticky left-0 z-10 px-2 py-1 ${dirtySet.has(p.id) ? "bg-accent" : "bg-card"}`}><input type="checkbox" checked={picked.has(p.id)} onChange={() => setPicked((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; })} aria-label={`Select ${p.name}`} /></td>
+                <td className="px-1 py-1 text-center text-xs tabular-nums text-muted-foreground">{rowIdx + 1}</td>
                 {COLS.map((c, i) => (
-                  <td key={c.k} onFocus={() => setActiveCol(c.k)} style={c.k === "name" || dirtySet.has(p.id) && activeCol !== c.k ? undefined : tint(i, activeCol === c.k ? 32 : 8)} className={`px-1 py-1 transition-colors ${c.k === "name" ? `sticky left-12 z-10 border-r border-border ${dirtySet.has(p.id) ? "bg-accent" : "bg-card"}` : ""}`}>
+                  <td key={c.k} onFocus={() => setActiveCol(c.k)} style={c.k === "name" || dirtySet.has(p.id) && activeCol !== c.k ? undefined : tint(i, activeCol === c.k ? 32 : 8)} className={`px-1 py-1 transition-colors ${c.k === "name" ? `sticky left-22 z-10 border-r border-border ${dirtySet.has(p.id) ? "bg-accent" : "bg-card"}` : ""}`}>
                     {c.k === "is_active" ? <select className={`${posInput} h-9 w-full px-1 ${r.is_active !== orig[p.id].is_active ? "border-primary" : ""}`} value={r.is_active} onChange={(e) => set(p.id, "is_active", e.target.value)} aria-label={`Active ${p.name}`}><option value="true">Yes</option><option value="false">No</option></select>
                       : c.k === "category" ? <CatPicker value={r.category} original={orig[p.id].category} options={catOptions} onPick={(v) => set(p.id, "category", v)} label={`Category — ${p.name}`} />
                       : c.k === "sale_price" || c.k === "wholesale_price" ? <div className="flex items-center gap-2"><input type="checkbox" className="size-3.5 shrink-0" disabled={!mk.pctOn} title="Auto % from purchase price (untick for custom rate)" checked={autoOn(p.id, c.k === "sale_price" ? "sale" : "ws")} onChange={() => toggleRowMk(p.id, c.k === "sale_price" ? "sale" : "ws")} aria-label={`Auto ${c.label} ${p.name}`} /><span className="inline-flex shrink-0 items-center text-[11px] text-muted-foreground"><input className={`${posInput} h-9 w-14! px-1 text-right text-[11px]`} disabled={!mk.pctOn} value={rowPct[p.id]?.[c.k === "sale_price" ? "sale" : "ws"] ?? ""} placeholder={c.k === "sale_price" ? mk.salePct : mk.wsPct} inputMode="decimal" title="This product's % over purchase price" onChange={(e) => setRowPct(p.id, c.k === "sale_price" ? "sale" : "ws", e.target.value)} aria-label={`${c.label} percent ${p.name}`} />%</span><input className={`${posInput} h-10 w-auto! min-w-40 flex-1 px-3 text-right text-base! tabular-nums ${r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} inputMode="decimal" onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} /></div>
