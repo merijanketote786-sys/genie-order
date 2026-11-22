@@ -80,10 +80,10 @@ export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               const stock = stockOf(p);
               return (
                 <li key={p.id}>
-                  <button type="button" onClick={() => setItem(p)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted">
+                  <button type="button" onClick={() => setItem(p)} className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-muted">
                     {/* Row number follows the list position, so deleting an item renumbers the rest automatically. */}
-                    <span className="w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground" aria-hidden="true">{i + 1}</span>
-                    <span className="min-w-0">
+                    <span className="w-5 shrink-0 text-left text-xs tabular-nums text-muted-foreground" aria-hidden="true">{i + 1}</span>
+                    <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-foreground">{p.name}</span>
                       <span className="block text-[11px] text-muted-foreground">Item code {p.sku || "—"} · Barcode {p.barcode || "—"}</span>
                       <span className="block text-[11px] text-muted-foreground">Sale {rs(p.salePrice || 0)} · Purchase {p.purchasePrice == null ? "—" : rs(p.purchasePrice)} · Wholesale {p.wholesalePrice == null ? "—" : rs(p.wholesalePrice)} · Min wholesale qty {p.wholesaleMinQty == null ? "—" : `${p.wholesaleMinQty} ${p.unit}`}</span>
