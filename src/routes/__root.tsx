@@ -154,6 +154,12 @@ function RootComponent() {
     void import("@/lib/offline-boot").then((m) => { if (!cancelled) stop = m.bootOffline(queryClient); });
     return () => { cancelled = true; stop?.(); };
   }, [queryClient]);
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void import("@/lib/ui-unfreeze").then((m) => { if (!cancelled) stop = m.startUnfreezeWatch(); });
+    return () => { cancelled = true; stop?.(); };
+  }, []);
 
 
   return (

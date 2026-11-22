@@ -304,15 +304,33 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     } catch (e) { toast.error(e instanceof Error ? e.message : "Save failed"); } finally { setSaving(false); }
   };
 
-  const del = async (ids: string[]) => {
+  // In-app confirm (not window.confirm): native confirm boxes can leave installed apps unresponsive.
+  const [askDel, setAskDel] = useState<string[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const del = (ids: string[]) => {
     if (!ids.length) return toast.info("Select products first");
-    if (!confirm(`Delete ${ids.length} product(s)? Items never used on a bill are deleted permanently; items used on bills become inactive.`)) return;
+    setAskDel(ids);
+  };
+  const doDel = async (ids: string[]) => {
+    if (deleting) return; setAskDel(null); setDeleting(true);
     try { const r = await deletePosProducts({ data: { ids } });
       const list = (a: string[]) => a.slice(0, 8).join(", ") + (a.length > 8 ? ` +${a.length - 8} more` : "");
       if (r.deleted.length) toast.success(`Deleted permanently: ${list(r.deleted)}`, { duration: 8000 });
       if (r.inactivated.length) toast.warning(`Not deleted, made inactive (used on bills): ${list(r.inactivated)}`, { duration: 10000 }); setPicked(new Set()); setEdits((e) => { const n = { ...e }; ids.forEach((i) => delete n[i]); return n; }); onSaved(); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); }
+    finally { setDeleting(false); }
   };
+  const delNode = askDel && typeof document !== "undefined" ? createPortal(
+    <div className="app-popup fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" onKeyDown={(e) => { if (e.key === "Escape") setAskDel(null); }}>
+      <div className="w-full max-w-md rounded-xl border bg-card p-5 shadow-xl">
+        <h2 className="text-base font-semibold text-destructive">Delete {askDel.length} product(s)?</h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">Items never used on a bill are deleted permanently. Items used on bills become inactive so past bills stay correct.</p>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={() => setAskDel(null)}>Cancel</Button>
+          <Button variant="destructive" autoFocus onClick={() => void doDel(askDel)}>Delete</Button>
+        </div>
+      </div>
+    </div>, document.body) : null;
 
   const guardNode = useUnsavedGuard(dirtyIds.length > 0, save);
   const saveRef = useRef(save); saveRef.current = save;
@@ -385,7 +403,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
   };
   return (
     <section className="space-y-2 rounded-xl border border-border bg-card p-3">
-      {guardNode}
+      {guardNode}{delNode}
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto font-bold text-foreground">Bulk update items <span className="text-xs font-normal text-muted-foreground">{dirtyIds.length} changed</span>
           <span className="ml-2 hidden text-[11px] font-normal text-muted-foreground lg:inline">Keys: / search · Enter next row · Shift+Enter up · arrows move · Ctrl+S save</span></p>
