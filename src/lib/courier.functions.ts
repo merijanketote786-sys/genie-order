@@ -81,7 +81,7 @@ export const listCourierAccounts = createServerFn({ method: "GET" })
 /** Chooses the firm's shipping method: the courier account (ConfirmFlow or one with an API key) used by every push button. Stored as the default courier account. */
 export const saveShippingMethod = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ accountId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ accountId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: acc } = await a.from("pos_courier_accounts").select("id, courier, label, is_active").eq("id", data.accountId).eq("workspace_id", ws).maybeSingle();
@@ -97,7 +97,7 @@ export const saveShippingMethod = createServerFn({ method: "POST" })
 
 export const saveCourierAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     id: z.string().uuid().optional(),
     courier: z.enum(COURIERS),
     label: z.string().trim().min(1).max(60),
@@ -162,7 +162,7 @@ export const saveCourierAccount = createServerFn({ method: "POST" })
 
 export const deleteCourierAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: prev } = await a.from("pos_courier_accounts").select("id, courier, label").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
@@ -175,7 +175,7 @@ export const deleteCourierAccount = createServerFn({ method: "POST" })
 
 export const rotateWebhookToken = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: up } = await a.from("pos_courier_accounts").update({ webhook_token: newToken() }).eq("id", data.id).eq("workspace_id", ws).select("id").maybeSingle();
@@ -188,7 +188,7 @@ export const rotateWebhookToken = createServerFn({ method: "POST" })
 /** Admin: list the courier's registered pickup addresses (PostEx) so the right code can be picked. */
 export const fetchCourierAddresses = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
@@ -204,7 +204,7 @@ export const fetchCourierAddresses = createServerFn({ method: "POST" })
 
 export const fetchPostexOptions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).eq("courier", "postex").eq("is_active", true).maybeSingle();
@@ -216,7 +216,7 @@ export const fetchPostexOptions = createServerFn({ method: "POST" })
 
 export const downloadPostexLabels = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
+  .validator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     const { data: rows, error } = await a.from("pos_shipments").select("id, account_id, courier, tracking_number").eq("workspace_id", ws).in("id", data.ids);
@@ -262,7 +262,7 @@ export const verifyCourierCredentials = createServerFn({ method: "POST" })
 
 export const testCourierConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
@@ -297,7 +297,7 @@ const SORTABLE = ["created_at", "doc_number", "consignee_name", "city", "cod_amo
 
 export const listShipments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     search: z.string().max(80).optional(),
     saleId: z.string().uuid().optional(),
     courier: z.string().max(30).optional(),
@@ -357,7 +357,7 @@ export const listShipments = createServerFn({ method: "GET" })
 
 export const getShipmentDetail = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     const { data: s } = await a.from("pos_shipments").select("*, sale:pos_sales!pos_shipments_sale_fk(doc_number, payment_status, grand_total, paid_total, balance, created_at)").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
@@ -368,7 +368,7 @@ export const getShipmentDetail = createServerFn({ method: "GET" })
 
 export const createShipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     idempotencyKey: z.string().uuid(),
     saleId: z.string().uuid().nullable(),
     docNumber: z.string().trim().min(1).max(40),
@@ -458,7 +458,7 @@ export const createShipment = createServerFn({ method: "POST" })
 
 export const pushOrderToConfirmFlow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     saleId: z.string().uuid().optional(),
     shipmentId: z.string().uuid().optional(),
     draft: z.object({
@@ -491,7 +491,7 @@ export const pushOrderToConfirmFlow = createServerFn({ method: "POST" })
 
 export const confirmFlowPushStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ saleIds: z.array(z.string().uuid()).max(200).optional(), shipmentId: z.string().uuid().optional() }).parse(d))
+  .validator((d: unknown) => z.object({ saleIds: z.array(z.string().uuid()).max(200).optional(), shipmentId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     const { pushStatus } = await import("./confirmflow.server");
@@ -507,7 +507,7 @@ async function ownRow(a: any, ws: string, id: string) {
 }
 
 export const bookShipmentNow = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth]).inputValidator(idInput)
+  .middleware([requireSupabaseAuth]).validator(idInput)
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "create_sale");
     await ownRow(a, ws, data.id);
@@ -516,7 +516,7 @@ export const bookShipmentNow = createServerFn({ method: "POST" })
   });
 
 export const trackShipmentNow = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth]).inputValidator(idInput)
+  .middleware([requireSupabaseAuth]).validator(idInput)
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     await ownRow(a, ws, data.id);
@@ -526,7 +526,7 @@ export const trackShipmentNow = createServerFn({ method: "POST" })
 
 export const refreshAllTracking = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ courier: z.enum(["all", "postex", "trax", "leopards", "other"]).default("all") }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ courier: z.enum(["all", "postex", "trax", "leopards", "other"]).default("all") }).parse(d ?? {}))
   .handler(async ({ context, data }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     let query = a.from("pos_shipments").select("id, courier").eq("workspace_id", ws).not("tracking_number", "is", null)
@@ -542,7 +542,7 @@ export const refreshAllTracking = createServerFn({ method: "POST" })
 
 export const updateShipment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     id: z.string().uuid(),
     action: z.enum(["confirm", "cancel", "set_tracking", "set_status"]),
     tracking: z.string().trim().max(60).optional(),
@@ -566,7 +566,7 @@ export const updateShipment = createServerFn({ method: "POST" })
   });
 
 export const cancelShipmentNow = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth]).inputValidator(idInput)
+  .middleware([requireSupabaseAuth]).validator(idInput)
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "create_sale");
     const s = await ownRow(a, ws, data.id);
@@ -576,7 +576,7 @@ export const cancelShipmentNow = createServerFn({ method: "POST" })
 
 export const requestCourierPickup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
+  .validator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "create_sale");
     const { data: rows } = await a.from("pos_shipments").select("*").eq("workspace_id", ws).in("id", data.ids);
@@ -589,7 +589,7 @@ export const requestCourierPickup = createServerFn({ method: "POST" })
 const tokenInput = (d: unknown) => z.object({ token: z.string().regex(/^[a-f0-9]{48,80}$/) }).parse(d);
 
 export const getConfirmInfo = createServerFn({ method: "GET" })
-  .inputValidator(tokenInput)
+  .validator(tokenInput)
   .handler(async ({ data }) => {
     const { admin } = await import("./courier-core.server");
     const a = await admin();
@@ -601,7 +601,7 @@ export const getConfirmInfo = createServerFn({ method: "GET" })
   });
 
 export const submitConfirmation = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ token: z.string().regex(/^[a-f0-9]{48,80}$/), decision: z.enum(["confirmed", "cancelled"]) }).parse(d))
+  .validator((d: unknown) => z.object({ token: z.string().regex(/^[a-f0-9]{48,80}$/), decision: z.enum(["confirmed", "cancelled"]) }).parse(d))
   .handler(async ({ data }) => {
     const core = await import("./courier-core.server");
     const a = await core.admin();
@@ -615,7 +615,7 @@ export const submitConfirmation = createServerFn({ method: "POST" })
 /** PostEx portal-style dashboard: status buckets for the last N days, today's orders and pending COD. */
 export const getPostexDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ days: z.number().int().min(1).max(365).default(7) }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ days: z.number().int().min(1).max(365).default(7) }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
     const pk = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);

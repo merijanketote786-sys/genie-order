@@ -29,7 +29,7 @@ export const listMoneyAccounts = createServerFn({ method: "GET" })
 
 export const addBankAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ name: z.string().trim().min(2).max(60), opening: z.number().min(-1e10).max(1e10) }).parse(d))
+  .validator((d: unknown) => z.object({ name: z.string().trim().min(2).max(60), opening: z.number().min(-1e10).max(1e10) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_add_bank_account", { _name: data.name, _opening: data.opening });
     if (error) throw new Error(error.message.includes("permission") ? "You don't have permission to add accounts" : error.message);
@@ -38,7 +38,7 @@ export const addBankAccount = createServerFn({ method: "POST" })
 
 export const saveCashCount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), counted: z.number().min(0).max(1e10), expected: z.number(), note: z.string().max(300).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), counted: z.number().min(0).max(1e10), expected: z.number(), note: z.string().max(300).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_save_cash_count", { _date: data.date, _counted: data.counted, _expected: data.expected, _note: data.note ?? "" });
     if (error) throw new Error(error.message.includes("permission") ? "You don't have permission" : "Could not save cash count");
@@ -47,7 +47,7 @@ export const saveCashCount = createServerFn({ method: "POST" })
 
 export const getCashCount = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(d))
+  .validator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: row } = await (context.supabase as Sb).from("pos_cash_counts").select("counted, expected, note, created_at").eq("count_date", data.date).maybeSingle();
     return { count: row ? { counted: Number(row.counted), expected: Number(row.expected), note: (row.note ?? "") as string, at: row.created_at as string } : null };

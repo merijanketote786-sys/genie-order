@@ -9,7 +9,7 @@ export const reportInput = z.object({ id: z.string().refine(v => REPORT_IDS.incl
 
 export const getDetailedReport = createServerFn({method:"GET"})
   .middleware([requireSupabaseAuth])
-  .inputValidator((d:unknown)=>reportInput.parse(d))
+  .validator((d:unknown)=>reportInput.parse(d))
   .handler(async ({data,context})=>{
     const sb = context.supabase;
     for (const perm of new Set(["view_reports",reportPermission(data.id),...(data.id === "pnl" ? ["view_pnl"] : []),...(["bank","balance-sheet"].includes(data.id) ? ["view_accounting"] : [])])) {

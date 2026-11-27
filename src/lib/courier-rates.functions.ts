@@ -101,7 +101,7 @@ function parseCourierSheet(text: string) {
 
 export const importCourierDocument = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         fileName: z.string().min(1).max(260),
@@ -201,7 +201,7 @@ const configSchema = z.object({
 
 export const saveCourier = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         name: z.string().trim().min(2).max(80),
@@ -246,7 +246,7 @@ export const saveCourier = createServerFn({ method: "POST" })
 
 export const deleteCourier = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     if (await blocked(context)) {
       return { ok: false as const, message: "Aapka access band hai." };

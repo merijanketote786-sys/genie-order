@@ -59,7 +59,7 @@ async function upsertCustomer(
 /** Add or update a party (customer) from POS billing; phone is the unique key */
 export const saveParty = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         name: z.string().trim().min(1).max(200),
@@ -98,7 +98,7 @@ export const saveParty = createServerFn({ method: "POST" })
 
 export const saveOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         orderText: z.string().trim().min(5).max(8000),
@@ -182,7 +182,7 @@ export type OrderRow = {
 
 export const listOrders = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({ search: z.string().trim().max(120).optional(), limit: z.number().max(500).optional() })
       .parse(data ?? {}),
@@ -245,7 +245,7 @@ async function profileNames(supabase: any, ids: (string | null)[]) {
 
 export const deleteOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     const { error } = await supabase.from("orders").delete().eq("id", data.id);
@@ -270,7 +270,7 @@ export type CustomerRow = {
 
 export const listCustomers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ search: z.string().trim().max(120).optional(), posOnly: z.boolean().optional() }).parse(data ?? {}),
   )
   .handler(async ({ data, context }) => {
@@ -315,7 +315,7 @@ export const listCustomers = createServerFn({ method: "GET" })
 
 export const getCustomerDetail = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     if (await blocked(context)) return { orders: [], invoices: [] };
     const supabase = context.supabase as any;
@@ -353,7 +353,7 @@ export type InvoiceRow = {
 
 export const saveInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         invoiceText: z.string().trim().min(5).max(20000),
@@ -413,7 +413,7 @@ export const saveInvoice = createServerFn({ method: "POST" })
 
 export const listInvoices = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ search: z.string().trim().max(120).optional() }).parse(data ?? {}),
   )
   .handler(async ({ data, context }) => {
@@ -465,7 +465,7 @@ export const listInvoices = createServerFn({ method: "GET" })
 
 export const setInvoiceStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({ id: z.string().uuid(), status: z.enum(["unpaid", "partial", "paid"]) })
       .parse(data),
@@ -486,7 +486,7 @@ export const setInvoiceStatus = createServerFn({ method: "POST" })
 
 export const deleteInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     const { error } = await supabase.from("invoices").delete().eq("id", data.id);

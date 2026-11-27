@@ -37,7 +37,7 @@ export const getPosAccess = createServerFn({ method: "GET" })
 
 export const verifyPosPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ pin: z.string().max(8) }).parse(d))
+  .validator((d: unknown) => z.object({ pin: z.string().max(8) }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: ok } = await (context.supabase as Sb).rpc("pos_verify_pin", { _pin: data.pin });
     if (ok) await (context.supabase as Sb).from("audit_log").insert({ action: "pin_override", entity: "pos", details: {} }).then(() => null, () => null);
@@ -46,7 +46,7 @@ export const verifyPosPin = createServerFn({ method: "POST" })
 
 export const savePosSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     config: z.record(z.string(), z.unknown()).refine((c) => JSON.stringify(c).length < 600_000, "Settings are too large (shrink the logo)"),
     pin: z.string().max(8).nullable(),
   }).parse(d))
@@ -92,7 +92,7 @@ export const listPosMembers = createServerFn({ method: "GET" })
 
 export const setPosMemberPerms = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ userId: z.string().uuid(), perms: z.array(z.string().max(40)).max(60) }).parse(d))
+  .validator((d: unknown) => z.object({ userId: z.string().uuid(), perms: z.array(z.string().max(40)).max(60) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_set_member_perms", { _user: data.userId, _perms: data.perms });
     if (error) throw new Error("Could not save POS access");
@@ -102,7 +102,7 @@ export const setPosMemberPerms = createServerFn({ method: "POST" })
 /** Which stores a user may work in (null = all) and the store their POS opens in. */
 export const setPosMemberStores = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     userId: z.string().uuid(),
     storeIds: z.array(z.string().uuid()).min(1).max(500).nullable(),
     defaultStoreId: z.string().uuid().nullable(),
@@ -158,7 +158,7 @@ export const POS_PERM_GROUPS: { title: string; items: { key: PosPerm; label: str
 
 export const setPosMemberRole = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ userId: z.string().uuid(), role: z.enum(POS_ROLES) }).parse(d))
+  .validator((d: unknown) => z.object({ userId: z.string().uuid(), role: z.enum(POS_ROLES) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_set_member_role", { _user: data.userId, _role: data.role });
     if (error) {
@@ -173,7 +173,7 @@ export const setPosMemberRole = createServerFn({ method: "POST" })
 
 export const cancelWithPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300), pin: z.string().max(8) }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300), pin: z.string().max(8) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await withStore((context.supabase as Sb).rpc("pos_cancel_sale_pin", { _id: data.id, _reason: data.reason, _pin: data.pin }));
     if (error) throw new Error(error.message.includes("PIN") ? "Incorrect PIN" : "Could not cancel");
@@ -210,7 +210,7 @@ export const exportPosBackup = createServerFn({ method: "GET" })
 /** Backup file wapas POS me: merge (sirf missing records) ya replace (transactions badal do). */
 export const restorePosBackup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ mode: z.enum(["merge", "replace"]), json: z.string().min(2).max(80_000_000) }).parse(d))
+  .validator((d: unknown) => z.object({ mode: z.enum(["merge", "replace"]), json: z.string().min(2).max(80_000_000) }).parse(d))
   .handler(async ({ data, context }) => {
     let parsed: any;
     try { parsed = JSON.parse(data.json); } catch { throw new Error("This is not a valid backup file"); }

@@ -15,7 +15,7 @@ export const listStores = createServerFn({ method: "GET" })
 
 export const saveStore = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid().nullable(), name: z.string().trim().min(1).max(80), kind: z.enum(["store", "godown"]), active: z.boolean() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid().nullable(), name: z.string().trim().min(1).max(80), kind: z.enum(["store", "godown"]), active: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: id, error } = await (context.supabase as Sb).rpc("pos_save_store", { _id: data.id, _name: data.name, _kind: data.kind, _active: data.active });
     if (error) throw new Error(error.message || "Failed to save store");
@@ -24,7 +24,7 @@ export const saveStore = createServerFn({ method: "POST" })
 
 export const setCommonProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ on: z.boolean() }).parse(d))
+  .validator((d: unknown) => z.object({ on: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_set_common_products", { _on: data.on });
     if (error) throw new Error(error.message || "Failed to save");
@@ -34,7 +34,7 @@ export const setCommonProducts = createServerFn({ method: "POST" })
 /** Active stores of another firm owned by the same user (for firm-to-firm transfer). */
 export const listFirmStores = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ firmId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ firmId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: stores, error } = await (context.supabase as Sb).rpc("pos_list_firm_stores", { _firm: data.firmId });
     if (error) throw new Error(error.message || "Failed to load firm stores");
@@ -44,7 +44,7 @@ export const listFirmStores = createServerFn({ method: "GET" })
 /** Per-store stock + product visibility (when products are not common between stores). */
 export const getStoreStock = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ storeId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ storeId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: st }, { data: prods }, { data: store }, { data: allowed }] = await Promise.all([

@@ -46,7 +46,7 @@ export const listSuppliers = createServerFn({ method: "GET" })
 
 export const saveSupplier = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1).max(120), phone: z.string().max(30).optional(), address: z.string().max(300).optional(), openingBalance: z.number().finite().min(-1e9).max(1e9).optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -63,7 +63,7 @@ export const saveSupplier = createServerFn({ method: "POST" })
 /** Resolve a POS party to its purchase-side record without changing historical document IDs. */
 export const ensurePurchaseParty = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional() }).refine((d) => !!d.customerId !== !!d.supplierId).parse(d))
+  .validator((d: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional() }).refine((d) => !!d.customerId !== !!d.supplierId).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: allowed, error: accessError } = await sb.rpc("pos_can", { _perm: "manage_purchases" });
@@ -89,7 +89,7 @@ export const ensurePurchaseParty = createServerFn({ method: "POST" })
 
 export const partyPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({ kind: z.enum(["supplier_payment", "receipt", "customer_payment_out", "supplier_receipt"]), partyId: z.string().uuid(), amount: z.number().positive().max(1e9), method: z.string().max(30), note: z.string().max(300).optional(), clientRef: z.string().uuid().optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -100,7 +100,7 @@ export const partyPayment = createServerFn({ method: "POST" })
 
 export const getSupplierLedger = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: s }, { data: purs }, { data: pays }] = await Promise.all([
@@ -142,7 +142,7 @@ export const listProductsLite = createServerFn({ method: "GET" })
 
 export const savePurchase = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({
       docType: z.enum(["purchase", "return"]),
       supplierId: z.string().uuid().optional(),
@@ -191,7 +191,7 @@ const orderPayload = z.object({
 /** Save a purchase order — rate optional, no stock / payment / accounting. */
 export const savePurchaseOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => orderPayload.extend({ clientRef: z.string().uuid().optional() }).parse(d))
+  .validator((d: unknown) => orderPayload.extend({ clientRef: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { items, subtotal, tax, total } = orderTotals(data.items);
     const { data: res, error } = await withStore((context.supabase as Sb).rpc("pos_save_purchase_order", {
@@ -208,7 +208,7 @@ export const savePurchaseOrder = createServerFn({ method: "POST" })
 /** Convert an open order into a real purchase with editable rates/paid etc. */
 export const convertPurchaseOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => orderPayload.extend({ orderId: z.string().uuid(), paid: amt, method: z.string().max(30) }).parse(d))
+  .validator((d: unknown) => orderPayload.extend({ orderId: z.string().uuid(), paid: amt, method: z.string().max(30) }).parse(d))
   .handler(async ({ data, context }) => {
     if (getRequestHeader("x-pos-store") === "all-stores") throw new Error("Select a specific store before saving a purchase");
     const { items, subtotal, tax, total } = orderTotals(data.items);
@@ -226,7 +226,7 @@ export const convertPurchaseOrder = createServerFn({ method: "POST" })
 /** Cancel an open order — no stock, payment or accounting effects. */
 export const cancelPurchaseOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300).default("") }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300).default("") }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await withStore((context.supabase as Sb).rpc("pos_cancel_purchase_order" as never, { _id: data.id, _reason: data.reason } as never));
     if (error) throw new Error(friendlyDbError(error, "Failed to cancel purchase order."));
@@ -246,7 +246,7 @@ function orderTotals(items: z.infer<typeof orderItem>[]) {
 
 export const listPurchases = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     let q = (context.supabase as Sb).from("purchases").select("id, doc_number, doc_type, status, payment_status, supplier_id, supplier_name, ref_purchase_id, discount_total, notes, supplier_bill_no, freight, grand_total, paid_total, balance, created_at").neq("status", "cancelled").order("created_at", { ascending: false }).limit(100);
     if (data.from) q = q.gte("created_at", data.from);
@@ -257,7 +257,7 @@ export const listPurchases = createServerFn({ method: "GET" })
 
 export const getPurchaseItems = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: p }, { data: items }] = await Promise.all([
@@ -271,7 +271,7 @@ export const getPurchaseItems = createServerFn({ method: "GET" })
 
 export const searchSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ q: z.string().max(60) }).parse(d))
+  .validator((d: unknown) => z.object({ q: z.string().max(60) }).parse(d))
   .handler(async ({ data, context }) => {
     let q = (context.supabase as Sb).from("pos_sales").select("id, doc_number, customer_name, customer_phone, grand_total, payment_status, created_at").eq("doc_type", "sale").neq("status", "cancelled").order("created_at", { ascending: false }).limit(30);
     const t = data.q.trim().replace(/[,()%]/g, "");
@@ -302,7 +302,7 @@ async function returnable(sb: Sb, saleId: string) {
 
 export const getSaleForReturn = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const r = await returnable(context.supabase as Sb, data.id);
     if (!r.sale) throw new Error("Bill not found");
@@ -311,7 +311,7 @@ export const getSaleForReturn = createServerFn({ method: "GET" })
 
 export const saveSalesReturn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({ saleId: z.string().uuid(), mode: z.enum(["refund", "credit"]), method: z.string().max(30), reason: z.string().max(300).optional(), lines: z.array(z.object({ itemId: z.string().uuid(), qty: z.number().positive().max(1e7) })).min(1).max(300), clientRef: z.string().uuid().optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -348,7 +348,7 @@ export const saveSalesReturn = createServerFn({ method: "POST" })
 
 export const saveUnlinkedSalesReturn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     customerId: z.string().uuid().optional(), customerName: z.string().max(120).optional(),
     mode: z.enum(["refund", "credit"]), method: z.string().max(30), reason: z.string().max(300).optional(),
     clientRef: z.string().uuid(),
@@ -365,7 +365,7 @@ export const saveUnlinkedSalesReturn = createServerFn({ method: "POST" })
 
 export const listReturns = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     let q = (context.supabase as Sb).from("pos_sales").select("id, doc_number, customer_name, grand_total, paid_total, notes, status, created_at").eq("doc_type", "return").order("created_at", { ascending: false }).limit(100);
     if (data.from) q = q.gte("created_at", data.from);
@@ -376,7 +376,7 @@ export const listReturns = createServerFn({ method: "GET" })
 
 export const cancelDoc = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300) }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await withStore((context.supabase as Sb).rpc("pos_cancel_sale", { _id: data.id, _reason: data.reason }));
     if (error) throw new Error(friendlyDbError(error, "Failed to cancel."));
@@ -386,7 +386,7 @@ export const cancelDoc = createServerFn({ method: "POST" })
 /** Standalone party payment (receipt / payment out) delete — sirf admin. Bill se juri payments nahi. */
 export const deletePartyPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: isAdmin } = await sb.rpc("pos_is_admin");
@@ -404,7 +404,7 @@ export const deletePartyPayment = createServerFn({ method: "POST" })
 
 export const cancelPurchase = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300).default("") }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300).default("") }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await withStore((context.supabase as Sb).rpc("pos_cancel_purchase" as never, { _id: data.id, _reason: data.reason } as never));
     if (error) throw new Error(friendlyDbError(error, "Failed to cancel purchase."));
@@ -414,7 +414,7 @@ export const cancelPurchase = createServerFn({ method: "POST" })
 /** Kisi unpaid/partial sale invoice par seedha payment receive — atomic DB function. */
 export const receiveSalePayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z.object({ saleId: z.string().uuid(), amount: z.number().positive().max(1e9), method: z.string().min(1).max(30), note: z.string().max(300).optional(), clientRef: z.string().uuid().optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {

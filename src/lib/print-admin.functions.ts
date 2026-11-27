@@ -16,7 +16,7 @@ const printerSchema = z.object({
 /** Printer configurations + defaults (manage_printers ya settings ijazat). */
 export const savePrinters = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     printers: z.array(printerSchema).max(30),
     defaults: z.partialRecord(z.enum(["sales", "pos", "a4", "a5", "thermal", "report"]), z.string().max(40)),
   }).parse(d))
@@ -29,7 +29,7 @@ export const savePrinters = createServerFn({ method: "POST" })
 /** Reprint / backup / export / print error — audit log me. */
 export const logPosEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     action: z.enum(["reprint", "print", "backup", "export", "print_error"]),
     entity: z.string().max(40),
     entityId: z.string().uuid().optional(),
@@ -42,7 +42,7 @@ export const logPosEvent = createServerFn({ method: "POST" })
 
 export const listAuditLog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ action: z.string().max(40).optional(), entity: z.string().max(40).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ action: z.string().max(40).optional(), entity: z.string().max(40).optional(), limit: z.number().int().min(1).max(500).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     let q = sb.from("audit_log").select("id, action, entity, entity_id, details, created_by, created_at").order("created_at", { ascending: false }).limit(data.limit ?? 200);
@@ -69,7 +69,7 @@ const TABLE: Record<keyof typeof EXPORTS, string> = { products: "products", cust
 /** CSV-ready rows (sirf safe business columns — koi secret/ID nahi). */
 export const exportData = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ what: z.enum(Object.keys(EXPORTS) as [keyof typeof EXPORTS, ...(keyof typeof EXPORTS)[]]) }).parse(d))
+  .validator((d: unknown) => z.object({ what: z.enum(Object.keys(EXPORTS) as [keyof typeof EXPORTS, ...(keyof typeof EXPORTS)[]]) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: ok } = await sb.rpc("pos_can", { _perm: "settings" });

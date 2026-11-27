@@ -65,7 +65,7 @@ async function posAllowed(context: { supabase: unknown }) {
 
 export const getProducts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ scope: z.enum(["rates", "pos"]).optional() }).optional().parse(d ?? undefined))
+  .validator((d: unknown) => z.object({ scope: z.enum(["rates", "pos"]).optional() }).optional().parse(d ?? undefined))
   .handler(async ({ context, data: input }) => {
     if (await blocked(context)) return { products: [] as DbProduct[], ok: false };
     if (input?.scope === "pos" && !(await posAllowed(context))) return { products: [] as DbProduct[], ok: false };
@@ -133,7 +133,7 @@ const priceField = z
 
 export const saveProductPrices = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         name: z.string().min(1),
@@ -165,7 +165,7 @@ export const saveProductPrices = createServerFn({ method: "POST" })
 
 export const saveProductPricesBulk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         items: z
@@ -217,7 +217,7 @@ export const saveProductPricesBulk = createServerFn({ method: "POST" })
 /** Is customer ko har item par pichle bill/estimate mein jo rate lagi thi (naya pehle). Key = item name (lowercase). */
 export const getCustomerLastRates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ phone: z.string().regex(/^\d{0,15}$/), ref: z.string().trim().max(40).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ phone: z.string().regex(/^\d{0,15}$/), ref: z.string().trim().max(40).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     // Reference number given: match by the customer's allotted reference only (any phone).

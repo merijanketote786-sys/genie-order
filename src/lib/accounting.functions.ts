@@ -93,7 +93,7 @@ export const getAccountingBase = createServerFn({ method: "GET" })
 
 export const saveAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     id: z.string().uuid().optional(), code: z.string().trim().min(1).max(20), name: z.string().trim().min(1).max(120),
     type: z.enum(["asset", "liability", "equity", "income", "cogs", "expense"]), parentId: z.string().uuid().nullable(),
     opening: z.number().min(-1e10).max(1e10), active: z.boolean(),
@@ -106,7 +106,7 @@ export const saveAccount = createServerFn({ method: "POST" })
 
 export const deleteAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("acc_delete_account", { _id: data.id });
     if (error) throw new Error(msg(error, "Account could not be deleted"));
@@ -115,7 +115,7 @@ export const deleteAccount = createServerFn({ method: "POST" })
 
 export const saveAccSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ fyStart: optDate, fyEnd: optDate, lockDate: optDate, creditDays: z.number().int().min(0).max(365) }).parse(d))
+  .validator((d: unknown) => z.object({ fyStart: optDate, fyEnd: optDate, lockDate: optDate, creditDays: z.number().int().min(0).max(365) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("acc_save_settings", { _p: { fy_start: data.fyStart ?? null, fy_end: data.fyEnd ?? null, lock_date: data.lockDate ?? null, credit_days: data.creditDays } });
     if (error) throw new Error(msg(error, "Settings could not be saved"));
@@ -134,7 +134,7 @@ export const syncAccounting = createServerFn({ method: "POST" })
 
 export const listJournals = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: dateStr, to: dateStr, source: z.string().max(20).optional(), q: z.string().max(100).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ from: dateStr, to: dateStr, source: z.string().max(20).optional(), q: z.string().max(100).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     let q = sb.from("acc_journals").select("id, entry_date, reference, description, status, source_type, total, reversal_of, reversed_by, created_at, acc_journal_lines(account_id, debit, credit, memo, line_no)")
@@ -155,7 +155,7 @@ const lineSchema = z.object({ accountId: z.string().uuid(), debit: z.number().mi
 
 export const saveJournal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid().optional(), date: dateStr, reference: z.string().max(120), description: z.string().max(300), lines: z.array(lineSchema).min(2).max(100), post: z.boolean() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid().optional(), date: dateStr, reference: z.string().max(120), description: z.string().max(300), lines: z.array(lineSchema).min(2).max(100), post: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("acc_save_journal", { _p: { id: data.id ?? null, date: data.date, reference: data.reference, description: data.description, post: data.post, lines: data.lines.map((l) => ({ account_id: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo ?? "" })) } });
     if (error) throw new Error(msg(error, "Journal could not be saved"));
@@ -164,7 +164,7 @@ export const saveJournal = createServerFn({ method: "POST" })
 
 export const journalAction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), action: z.enum(["post", "reverse", "cancel"]), date: optDate, reason: z.string().max(300).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), action: z.enum(["post", "reverse", "cancel"]), date: optDate, reason: z.string().max(300).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { error } = data.action === "post" ? await sb.rpc("acc_post_journal", { _id: data.id })
@@ -178,7 +178,7 @@ export const journalAction = createServerFn({ method: "POST" })
 
 export const getGeneralLedger = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ accountId: z.string().uuid(), from: dateStr, to: dateStr, ref: z.string().max(100).optional(), source: z.string().max(20).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ accountId: z.string().uuid(), from: dateStr, to: dateStr, ref: z.string().max(100).optional(), source: z.string().max(20).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const list = await balances(sb, data.from, data.to);
@@ -205,7 +205,7 @@ export const getGeneralLedger = createServerFn({ method: "GET" })
 
 export const getTrialBalance = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ to: dateStr }).parse(d))
+  .validator((d: unknown) => z.object({ to: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const list = await balances(context.supabase as Sb, null, data.to);
     const rows = list.filter((a) => Math.abs(a.close) > 0.004).map((a) => ({ code: a.code, name: a.name, type: a.type, debit: a.close > 0 ? a.close : 0, credit: a.close < 0 ? -a.close : 0 }));
@@ -235,12 +235,12 @@ function pnl(list: BalRow[]) {
 
 export const getProfitLoss = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: dateStr, to: dateStr }).parse(d))
+  .validator((d: unknown) => z.object({ from: dateStr, to: dateStr }).parse(d))
   .handler(async ({ data, context }) => pnl(await balances(context.supabase as Sb, data.from, data.to)));
 
 export const getBalanceSheet = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ to: dateStr }).parse(d))
+  .validator((d: unknown) => z.object({ to: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const st = await loadSettings(sb);
@@ -304,7 +304,7 @@ function ageFifo(parties: Map<string, { name: string; opening: number; created: 
 
 export const getReceivables = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ today: dateStr }).parse(d))
+  .validator((d: unknown) => z.object({ today: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: custs }, { data: sales }, { data: pays }, st] = await Promise.all([
@@ -327,7 +327,7 @@ export const getReceivables = createServerFn({ method: "GET" })
 
 export const getPayables = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ today: dateStr }).parse(d))
+  .validator((d: unknown) => z.object({ today: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: sups }, { data: purs }, { data: pays }, st] = await Promise.all([
@@ -352,7 +352,7 @@ export const getPayables = createServerFn({ method: "GET" })
 
 export const getAccountingDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ today: dateStr }).parse(d))
+  .validator((d: unknown) => z.object({ today: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const st = await loadSettings(sb);

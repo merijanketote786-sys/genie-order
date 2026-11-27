@@ -25,7 +25,7 @@ export const getShiftState = createServerFn({ method: "GET" })
 
 export const openShift = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ float: z.number().min(0).max(1e9) }).parse(d))
+  .validator((d: unknown) => z.object({ float: z.number().min(0).max(1e9) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).from("pos_shifts").insert({ opening_float: data.float });
     if (error) throw new Error(error.code === "23505" ? "A shift is already open" : error.message);
@@ -34,7 +34,7 @@ export const openShift = createServerFn({ method: "POST" })
 
 export const addShiftMove = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ shiftId: z.string().uuid(), direction: z.enum(["in", "out"]), amount: z.number().positive().max(1e9), note: z.string().trim().max(200) }).parse(d))
+  .validator((d: unknown) => z.object({ shiftId: z.string().uuid(), direction: z.enum(["in", "out"]), amount: z.number().positive().max(1e9), note: z.string().trim().max(200) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).from("pos_shift_moves").insert({ shift_id: data.shiftId, direction: data.direction, amount: data.amount, note: data.note || null });
     if (error) throw new Error(error.message);
@@ -43,7 +43,7 @@ export const addShiftMove = createServerFn({ method: "POST" })
 
 export const closeShift = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ shiftId: z.string().uuid(), counted: z.number().min(0).max(1e10), note: z.string().trim().max(300) }).parse(d))
+  .validator((d: unknown) => z.object({ shiftId: z.string().uuid(), counted: z.number().min(0).max(1e10), note: z.string().trim().max(300) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: shift } = await sb.from("pos_shifts").select("*").eq("id", data.shiftId).eq("user_id", context.userId).eq("status", "open").maybeSingle();

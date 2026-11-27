@@ -45,7 +45,7 @@ export const listTransferOrders = createServerFn({ method: "GET" })
 /** Receiving store raises a transfer order against the sending store. No stock moves. */
 export const createTransferOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     fromStore: z.string().uuid(), toStore: z.string().uuid(), note: z.string().max(200),
     items: z.array(z.object({ productId: z.string().uuid(), qty: z.number().positive().max(1e7) })).min(1).max(500),
   }).parse(d))
@@ -60,7 +60,7 @@ export const createTransferOrder = createServerFn({ method: "POST" })
 /** Sending store opens an order by its reference number. */
 export const openTransferOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ ref }).parse(d))
+  .validator((d: unknown) => z.object({ ref }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: r, error } = await (context.supabase as Sb).rpc("pos_open_transfer_order", { _ref: data.ref });
     if (error) fail(error, "Transfer order nahi mila");
@@ -70,7 +70,7 @@ export const openTransferOrder = createServerFn({ method: "POST" })
 /** Sending store transfers stock against the order; the reference is checked again in the database. */
 export const fulfilTransferOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     ref, note: z.string().max(200),
     items: z.array(z.object({ line: z.number().int().positive(), qty: z.number().min(0).max(1e7) })).min(1).max(500),
   }).parse(d))
@@ -83,7 +83,7 @@ export const fulfilTransferOrder = createServerFn({ method: "POST" })
 /** Requester cancels its open order; sender rejects it (needs the reference). */
 export const closeTransferOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), ref: z.string().trim().max(40).nullable(), reason: z.string().max(200) }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), ref: z.string().trim().max(40).nullable(), reason: z.string().max(200) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_close_transfer_order", { _id: data.id, _ref: data.ref || null, _reason: data.reason });
     if (error) fail(error, "Transfer order band nahi hua");
@@ -93,7 +93,7 @@ export const closeTransferOrder = createServerFn({ method: "POST" })
 /** Requester edits its own waiting order (items + note); the order is marked edited. */
 export const updateTransferOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     id: z.string().uuid(), note: z.string().max(200),
     items: z.array(z.object({ productId: z.string().uuid(), qty: z.number().positive().max(1e7) })).min(1).max(500),
   }).parse(d))
@@ -108,7 +108,7 @@ export const updateTransferOrder = createServerFn({ method: "POST" })
 /** Available qty per store per product (sister-firm stores matched by item name). */
 export const getTransferStock = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ stores: z.array(z.string().uuid()).max(10), products: z.array(z.string().uuid()).max(500) }).parse(d))
+  .validator((d: unknown) => z.object({ stores: z.array(z.string().uuid()).max(10), products: z.array(z.string().uuid()).max(500) }).parse(d))
   .handler(async ({ data, context }) => {
     if (!data.stores.length || !data.products.length) return {} as Record<string, Record<string, number>>;
     const { data: r, error } = await (context.supabase as Sb).rpc("pos_transfer_stock", { _stores: data.stores, _products: data.products });

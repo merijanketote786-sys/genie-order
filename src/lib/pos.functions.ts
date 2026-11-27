@@ -49,7 +49,7 @@ export type PosDocInput = z.infer<typeof docInput>;
 /** Bill / quotation / hold / return — ek database transaction me (stock + payment + invoice record + conversion). */
 export const savePosDoc = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => docInput.parse(d))
+  .validator((d: unknown) => docInput.parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     const names = [...new Set(data.items.map((s) => s.name))];
@@ -103,7 +103,7 @@ export const savePosDoc = createServerFn({ method: "POST" })
 /** Held bills / quotations ki list (sirf open wale). */
 export const listPosDocs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ docType: z.enum(["quotation", "held", "sale"]) }).parse(d))
+  .validator((d: unknown) => z.object({ docType: z.enum(["quotation", "held", "sale"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     const q = supabase
@@ -121,7 +121,7 @@ export const listPosDocs = createServerFn({ method: "GET" })
 /** POS invoice record — sirf POS sales (items + payments ke saath), print/share ke liye. */
 export const listPosSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ search: z.string().trim().max(80).optional(), estimates: z.boolean().optional(), from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ search: z.string().trim().max(80).optional(), estimates: z.boolean().optional(), from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     let q = supabase
@@ -164,7 +164,7 @@ export const listPosSales = createServerFn({ method: "GET" })
 /** Ek sale/return ka poora record (items + payments) — edit popup ke liye. */
 export const getSaleForEdit = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     const { data: r, error } = await supabase
@@ -183,7 +183,7 @@ export const getSaleForEdit = createServerFn({ method: "GET" })
 /** Held bill wapas kholne par band (converted) mark karein. */
 export const closePosDoc = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as any).rpc("pos_close_doc", { _id: data.id });
     if (error) throw new Error(friendlyDbError(error, "Failed to update."));
@@ -193,7 +193,7 @@ export const closePosDoc = createServerFn({ method: "POST" })
 /** Estimate / held bill ko record se hamesha ke liye delete karein (invoices sirf cancel hoti hain). */
 export const deletePosDoc = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await withStore((context.supabase as any).rpc("pos_delete_doc_v2", { _id: data.id }));
     if (error) throw new Error(friendlyDbError(error, "Failed to delete."));
@@ -203,7 +203,7 @@ export const deletePosDoc = createServerFn({ method: "POST" })
 /** Customer ka purana baqaya: opening + POS udhaar − returns/receipts. */
 export const getCustomerBalance = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ phone: z.string().max(30) }).parse(d))
+  .validator((d: unknown) => z.object({ phone: z.string().max(30) }).parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     const phone = data.phone.replace(/\D/g, "");

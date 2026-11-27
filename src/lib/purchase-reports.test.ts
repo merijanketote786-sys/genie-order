@@ -10,7 +10,7 @@ function handlers(file: string) {
   const source = readFileSync(new URL(file, import.meta.url), "utf8");
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports: Record<string, (args: unknown) => Promise<any>> = {};
-  const builder = { middleware: () => builder, inputValidator: () => builder, handler: (fn: unknown) => fn };
+  const builder = { middleware: () => builder, validator: () => builder, handler: (fn: unknown) => fn };
   const requireStub = (id: string) => {
     if (id === "@tanstack/react-start") return { createServerFn: () => builder };
     if (id.includes("auth-middleware")) return { requireSupabaseAuth: {} };

@@ -152,7 +152,7 @@ export const listAppUsers = createServerFn({ method: "GET" })
 
 export const updateUserAccess = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         userId: z.string().uuid(),
@@ -228,7 +228,7 @@ export const updateUserAccess = createServerFn({ method: "POST" })
 /** Platform owner approves a pending mobile-number signup. */
 export const approveSignup = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const { data: owner } = await (context.supabase as any).rpc("is_platform_owner");
     if (owner !== true) return { ok: false as const, message: "Only the main owner can approve signups." };
@@ -244,7 +244,7 @@ export const approveSignup = createServerFn({ method: "POST" })
 /** Admin manually confirms a user's email so they can sign in without the confirmation link. */
 export const confirmUserEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     if (!(await isAdminUser(context.supabase, context.userId))) {
       return { ok: false as const, message: "Only an admin can confirm signups." };
@@ -262,7 +262,7 @@ export const confirmUserEmail = createServerFn({ method: "POST" })
 /** Platform owner moves a self-signed-up user (their own workspace) into the owner's workspace as staff. */
 export const adoptAppUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const { data: owner } = await (context.supabase as any).rpc("is_platform_owner");
     if (owner !== true) return { ok: false as const, message: "Only the main owner can do this." };
@@ -292,7 +292,7 @@ export const adoptAppUser = createServerFn({ method: "POST" })
 /** Platform owner moves a staff user out into their own separate workspace, where they become admin. */
 export const detachAppUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const { data: owner } = await (context.supabase as any).rpc("is_platform_owner");
     if (owner !== true) return { ok: false as const, message: "Only the main owner can do this." };
@@ -323,7 +323,7 @@ export const detachAppUser = createServerFn({ method: "POST" })
 /** Admin removes a user: access ends immediately and they only see the sign-in page. */
 export const deleteAppUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
+  .validator((data: unknown) => z.object({ userId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     if (!(await isAdminUser(context.supabase, context.userId))) {
       return { ok: false as const, message: "Only an admin can delete users." };
@@ -349,7 +349,7 @@ export const deleteAppUser = createServerFn({ method: "POST" })
 /** Admin sets a new password for a user. Existing passwords are hashed and can never be read back. */
 export const setUserPassword = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         userId: z.string().uuid(),
@@ -375,7 +375,7 @@ export const setUserPassword = createServerFn({ method: "POST" })
 /** Sends the user an email with a password reset link. */
 export const sendPasswordReset = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ userId: z.string().uuid(), redirectTo: z.string().url() }).parse(data),
   )
   .handler(async ({ data, context }) => {
@@ -495,7 +495,7 @@ export const getAdminStats = createServerFn({ method: "GET" })
 
 export const createAppUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         email: z.string().email().optional(),
@@ -617,7 +617,7 @@ function toCsv(rows: Record<string, unknown>[]) {
 
 export const exportRecordsCsv = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ kind: z.enum(["pos_sales", "customers", "products"]) }).parse(data),
   )
   .handler(async ({ data, context }) => {

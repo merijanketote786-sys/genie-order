@@ -11,7 +11,7 @@ function scopeOf(data: unknown): LabelScope {
 
 export const getMyLabelSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => ({ scope: scopeOf(data) }))
+  .validator((data: unknown) => ({ scope: scopeOf(data) }))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as unknown as AnySupabase;
     const { data: row } = await supabase
@@ -25,7 +25,7 @@ export const getMyLabelSettings = createServerFn({ method: "GET" })
 
 export const saveMyLabelSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => ({
+  .validator((data: unknown) => ({
     scope: scopeOf(data),
     config: normalizeConfig((data as any)?.config),
   }))

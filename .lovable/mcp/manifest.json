@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sdk_version": "2.3.0",
+  "sdk_version": "3.6.0",
   "path": "/mcp",
   "auth": {
     "type": "oauth",
@@ -43,7 +43,8 @@
           },
           "required": [
             "query"
-          ]
+          ],
+          "additionalProperties": false
         },
         "outputSchema": null
       },
@@ -76,7 +77,8 @@
               "minimum": 1,
               "maximum": 100
             }
-          }
+          },
+          "additionalProperties": false
         },
         "outputSchema": null
       },
@@ -112,7 +114,8 @@
               "minimum": 1,
               "maximum": 100
             }
-          }
+          },
+          "additionalProperties": false
         },
         "outputSchema": null
       },
@@ -140,7 +143,8 @@
               "minimum": 1,
               "maximum": 100
             }
-          }
+          },
+          "additionalProperties": false
         },
         "outputSchema": null
       },
@@ -175,7 +179,8 @@
           "required": [
             "invoice_number",
             "payment_status"
-          ]
+          ],
+          "additionalProperties": false
         },
         "outputSchema": null
       }

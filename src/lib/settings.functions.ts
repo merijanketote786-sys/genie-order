@@ -94,7 +94,7 @@ const userSettingsInput = z.object({
 
 export const saveMySettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => userSettingsInput.parse(data))
+  .validator((data: unknown) => userSettingsInput.parse(data))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as unknown as AnySupabase;
     const userId = context.userId;
@@ -131,7 +131,7 @@ export const saveMySettings = createServerFn({ method: "POST" })
 
 export const saveMyProfileName = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ fullName: z.string().max(120) }).parse(data))
+  .validator((data: unknown) => z.object({ fullName: z.string().max(120) }).parse(data))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as unknown as AnySupabase;
     const { error } = await supabase
@@ -157,7 +157,7 @@ export const getWorkspaceSettings = createServerFn({ method: "GET" })
 
 export const saveWorkspaceSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         businessName: z.string().max(120).optional(),
@@ -233,7 +233,7 @@ export const listMemberSections = createServerFn({ method: "GET" })
 
 export const saveMemberSections = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({ userId: z.string().uuid(), allowedSections: z.array(z.string().max(40)).max(30) })
       .parse(data),
@@ -277,7 +277,7 @@ function toCsv(rows: Record<string, unknown>[]) {
 
 export const exportMyRecordsCsv = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ kind: z.enum(["orders", "invoices", "customers"]) }).parse(data),
   )
   .handler(async ({ data, context }) => {

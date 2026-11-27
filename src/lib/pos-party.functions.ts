@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export const editPosPartyDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({
+  .validator((input: unknown) => z.object({
     customerId: z.string().uuid().optional(),
     supplierId: z.string().uuid().optional(),
     name: z.string().trim().min(1).max(120),
@@ -36,7 +36,7 @@ export const editPosPartyDetails = createServerFn({ method: "POST" })
 
 export const getPosPartyDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional() }).parse(input))
+  .validator((input: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional() }).parse(input))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     const c = data.customerId ? (await sb.from("customers").select("name, phone, address, city, email, courier_service_name, goods_adda_name, credit_limit").eq("id", data.customerId).maybeSingle()).data : null;

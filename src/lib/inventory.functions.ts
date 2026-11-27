@@ -39,7 +39,7 @@ export const listInventory = createServerFn({ method: "GET" })
 
 export const updateProductDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     id: z.string().uuid(), sku: z.string().max(60), barcode: z.string().max(60), category: z.string().max(60), brand: z.string().max(60),
     salePrice: optNum.optional(), purchasePrice: optNum, wholesalePrice: optNum, wholesaleMinQty: optNum.optional(), minSalePrice: optNum, minStock: optNum, taxPercent: z.number().min(0).max(100).nullable(),
     onlineSalePrice: optNum.optional(), onlineWholesalePrice: optNum.optional(),
@@ -64,7 +64,7 @@ export const updateProductDetails = createServerFn({ method: "POST" })
 
 export const bulkUpdateProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ rows: z.array(z.record(z.string(), z.union([z.string().max(200), z.boolean()])).refine((r) => typeof r.id === "string")).min(1).max(2000) }).parse(d))
+  .validator((d: unknown) => z.object({ rows: z.array(z.record(z.string(), z.union([z.string().max(200), z.boolean()])).refine((r) => typeof r.id === "string")).min(1).max(2000) }).parse(d))
   .handler(async ({ data, context }) => {
     const ONLINE = ["online_sale_price", "online_wholesale_price", "promo_sale_price", "promo_online_sale_price", "promo_from", "promo_to"];
     const online = data.rows.filter((r) => ONLINE.some((k) => k in r)).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k === "id" || ONLINE.includes(k))));
@@ -85,7 +85,7 @@ export const bulkUpdateProducts = createServerFn({ method: "POST" })
 
 export const adjustStock = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), qty: z.number().positive().max(1e7), kind: z.enum(["adjust_in", "adjust_out", "damage", "opening"]), note: z.string().max(300), storeId: z.string().uuid().optional() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), qty: z.number().positive().max(1e7), kind: z.enum(["adjust_in", "adjust_out", "damage", "opening"]), note: z.string().max(300), storeId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const rpc = (context.supabase as Sb).rpc("pos_adjust_stock", { _id: data.id, _qty: data.qty, _kind: data.kind, _note: data.note });
     const b = rpc as unknown as { setHeader?: (k: string, v: string) => typeof rpc };
@@ -96,7 +96,7 @@ export const adjustStock = createServerFn({ method: "POST" })
 
 export const getStockLedger = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: p }, { data: mv }] = await Promise.all([
@@ -113,7 +113,7 @@ export const getStockLedger = createServerFn({ method: "GET" })
 
 export const getReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), tzOffsetMin: z.number().min(-840).max(840) }).parse(d))
+  .validator((d: unknown) => z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), tzOffsetMin: z.number().min(-840).max(840) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: allowed } = await sb.rpc("pos_can", { _perm: "view_reports" });
@@ -199,7 +199,7 @@ export const getReport = createServerFn({ method: "GET" })
 const txt = z.string().max(200).optional();
 export const createPosProduct = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ name: z.string().trim().min(1).max(200), unit: txt, sku: txt, barcode: txt, category: txt, brand: txt, sale_price: txt, purchase_price: txt, wholesale_price: txt, wholesale_min_qty: txt, stock: txt, min_stock: txt, tax_percent: txt, online_sale_price: txt, online_wholesale_price: txt }).parse(d))
+  .validator((d: unknown) => z.object({ name: z.string().trim().min(1).max(200), unit: txt, sku: txt, barcode: txt, category: txt, brand: txt, sale_price: txt, purchase_price: txt, wholesale_price: txt, wholesale_min_qty: txt, stock: txt, min_stock: txt, tax_percent: txt, online_sale_price: txt, online_wholesale_price: txt }).parse(d))
   .handler(async ({ data, context }) => {
     const { online_sale_price, online_wholesale_price, ...rest } = data;
     const { data: id, error } = await withStore((context.supabase as Sb).rpc("pos_create_product", { _p: rest }));
@@ -212,7 +212,7 @@ export const createPosProduct = createServerFn({ method: "POST" })
 
 export const deletePosProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(2000) }).parse(d))
+  .validator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(2000) }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: r, error } = await (context.supabase as Sb).rpc("pos_delete_products_v2", { _ids: data.ids });
     if (error) throw new Error(enMsg(error.message) || "Failed to delete");
@@ -227,7 +227,7 @@ export type ItemHistoryRow = {
 /** Date-wise history of one item: sales, estimates, returns, purchases, manufacturing and stock moves. */
 export const getItemHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ productId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ productId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [sales, purch, moves, stores] = await Promise.all([

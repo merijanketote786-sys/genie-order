@@ -53,12 +53,12 @@ async function loadAll(context: { supabase: any; userId: string }, kind: string)
 
 export const getOrderTemplate = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ kind: kindSchema }).parse(data ?? {}))
+  .validator((data: unknown) => z.object({ kind: kindSchema }).parse(data ?? {}))
   .handler(async ({ data, context }) => loadAll(context as any, data.kind));
 
 export const saveOrderTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         id: z.string().uuid().optional(),
@@ -104,7 +104,7 @@ export const saveOrderTemplate = createServerFn({ method: "POST" })
 
 export const selectOrderTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ id: z.string().uuid().nullable(), kind: kindSchema }).parse(data),
   )
   .handler(async ({ data, context }) => {
@@ -129,7 +129,7 @@ export const selectOrderTemplate = createServerFn({ method: "POST" })
 
 export const deleteOrderTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ id: z.string().uuid(), kind: kindSchema }).parse(data),
   )
   .handler(async ({ data, context }) => {
@@ -145,7 +145,7 @@ export const deleteOrderTemplate = createServerFn({ method: "POST" })
 
 export const resetOrderTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) => z.object({ kind: kindSchema }).parse(data ?? {}))
+  .validator((data: unknown) => z.object({ kind: kindSchema }).parse(data ?? {}))
   .handler(async ({ data, context }) => {
     const ctx = context as any;
     const { error } = await ctx.supabase

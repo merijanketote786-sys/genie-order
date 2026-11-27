@@ -19,7 +19,7 @@ export const listFixedAssets = createServerFn({ method: "GET" })
 
 export const saveFixedAsset = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => assetSchema.parse(input))
+  .validator((input: unknown) => assetSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase.from("pos_fixed_assets").upsert(data, { onConflict: "id" });
     if (error) {

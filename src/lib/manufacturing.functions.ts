@@ -24,7 +24,7 @@ export const listRecipes = createServerFn({ method: "GET" })
 
 export const saveRecipe = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     productId: z.string().uuid(), outputQty: z.number().positive().max(1e7),
     materials: z.array(z.object({ product_id: z.string().uuid(), qty: z.number().positive().max(1e7), cost: z.number().min(0).max(1e9).nullish() })).max(100),
     expenses: z.array(z.object({ name: z.string().max(100), amount: z.number().min(0).max(1e9) })).max(50),
@@ -37,7 +37,7 @@ export const saveRecipe = createServerFn({ method: "POST" })
 
 export const deleteRecipe = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ productId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ productId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_delete_recipe", { _product: data.productId });
     if (error) throw new Error(error.message || "Delete failed");
@@ -46,7 +46,7 @@ export const deleteRecipe = createServerFn({ method: "POST" })
 
 export const manufactureProduct = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ productId: z.string().uuid(), qty: z.number().positive().max(1e7), note: z.string().max(300).default("") }).parse(d))
+  .validator((d: unknown) => z.object({ productId: z.string().uuid(), qty: z.number().positive().max(1e7), note: z.string().max(300).default("") }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: res, error } = await withStore((context.supabase as Sb).rpc("pos_manufacture", { _product: data.productId, _qty: data.qty, _note: data.note }));
     if (error) throw new Error(error.message || "Manufacturing failed");
@@ -65,7 +65,7 @@ export const getMfgStatus = createServerFn({ method: "GET" })
 
 export const verifyMfgPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ pin: z.string().max(8) }).parse(d))
+  .validator((d: unknown) => z.object({ pin: z.string().max(8) }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: ok } = await (context.supabase as Sb).rpc("pos_verify_mfg_pin", { _pin: data.pin });
     return { ok: !!ok };
@@ -73,7 +73,7 @@ export const verifyMfgPin = createServerFn({ method: "POST" })
 
 export const setMfgPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ pin: z.string().regex(/^\d{4,8}$/).nullable() }).parse(d))
+  .validator((d: unknown) => z.object({ pin: z.string().regex(/^\d{4,8}$/).nullable() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_set_mfg_pin", { _pin: data.pin });
     if (error) throw new Error(error.message.includes("admin") ? "Only admin can change the manufacturing PIN" : "Could not save PIN");

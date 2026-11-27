@@ -7,7 +7,7 @@ export const EXTRACT_EXTENSIONS = ["xlsx", "xls", "csv", "txt", "docx"];
 /** Excel / CSV / Word / TXT file se text nikalta hai — bina AI. */
 export const extractFileText = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z.object({ fileName: z.string().min(1).max(260), dataUrl: z.string().min(1).max(20_000_000) }).parse(data),
   )
   .handler(async ({ data }) => {

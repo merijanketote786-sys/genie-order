@@ -27,7 +27,7 @@ export type CustomerBal = { id: string; name: string; phone: string; city: strin
 
 export const listCustomerBalances = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ posOnly: z.boolean().optional() }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ posOnly: z.boolean().optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: custs }, flows] = await Promise.all([
@@ -49,7 +49,7 @@ export const listCustomerBalances = createServerFn({ method: "GET" })
 
 export const getCustomerLedger = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: c }, flows] = await Promise.all([
@@ -76,7 +76,7 @@ export const getCustomerLedger = createServerFn({ method: "GET" })
 
 export const saveCustomerAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), openingBalance: z.number().min(-1e9).max(1e9), creditLimit: z.number().min(0).max(1e9).nullable() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), openingBalance: z.number().min(-1e9).max(1e9), creditLimit: z.number().min(0).max(1e9).nullable() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).from("customers").update({ opening_balance: data.openingBalance, credit_limit: data.creditLimit }).eq("id", data.id);
     if (error) throw new Error("Failed to save");
@@ -89,7 +89,7 @@ export const EXPENSE_CATEGORIES = ["Rent", "Electricity", "Gas", "Salary", "Tran
 
 export const listExpenses = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: z.string().max(10), to: z.string().max(10), storeId: z.string().uuid().optional() }).parse(d))
+  .validator((d: unknown) => z.object({ from: z.string().max(10), to: z.string().max(10), storeId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     let q = sb.from("expenses").select("id, category, amount, expense_date, method, description, status, created_at, store_id").gte("expense_date", data.from).lte("expense_date", data.to);
@@ -107,7 +107,7 @@ export const listExpenses = createServerFn({ method: "GET" })
 
 export const saveExpense = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ category: z.string().trim().min(1).max(60), amount: z.number().positive().max(1e9), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), method: z.string().max(30), description: z.string().max(500).optional(), clientRef: z.string().uuid().optional(), storeId: z.string().uuid().optional() }).parse(d))
+  .validator((d: unknown) => z.object({ category: z.string().trim().min(1).max(60), amount: z.number().positive().max(1e9), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), method: z.string().max(30), description: z.string().max(500).optional(), clientRef: z.string().uuid().optional(), storeId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: row, error } = await sb.from("expenses").insert({ category: data.category, amount: data.amount, expense_date: data.date, method: data.method, description: data.description || null, client_ref: data.clientRef ?? null, store_id: data.storeId ?? null }).select("id").single();
@@ -120,7 +120,7 @@ export const saveExpense = createServerFn({ method: "POST" })
 /** Move an expense to another store of the same business (no accounting change). */
 export const moveExpenseStore = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), storeId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), storeId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const { data: cur } = await sb.from("expenses").select("store_id, status").eq("id", data.id).maybeSingle();
@@ -135,7 +135,7 @@ export const moveExpenseStore = createServerFn({ method: "POST" })
 
 export const cancelExpense = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).from("expenses").update({ status: "cancelled" }).eq("id", data.id);
     if (error) throw new Error("Failed to cancel");
@@ -146,7 +146,7 @@ export const cancelExpense = createServerFn({ method: "POST" })
 
 export const getDayBook = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), tzOffsetMin: z.number().min(-840).max(840) }).parse(d))
+  .validator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), tzOffsetMin: z.number().min(-840).max(840) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     // Local din ki shuruaat UTC me
@@ -191,7 +191,7 @@ export const getDayBook = createServerFn({ method: "GET" })
 
 export const saveCashEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), direction: z.enum(["in", "out"]), method: z.string().min(1).max(30), category: z.string().trim().min(1).max(60), party: z.string().max(120).optional(), accountId: z.string().uuid().optional(), amount: z.number().positive().max(1e10), note: z.string().max(500).optional(), clientRef: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), direction: z.enum(["in", "out"]), method: z.string().min(1).max(30), category: z.string().trim().min(1).max(60), party: z.string().max(120).optional(), accountId: z.string().uuid().optional(), amount: z.number().positive().max(1e10), note: z.string().max(500).optional(), clientRef: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_save_cash_entry", { _p: { date: data.date, direction: data.direction, method: data.method, category: data.category, party: data.party ?? "", account_id: data.accountId ?? "", amount: data.amount, note: data.note ?? "", client_ref: data.clientRef } });
     if (error) throw new Error(error.message.includes("permission") ? "You don't have permission to add day book entries" : friendlyDbError(error, "Could not save entry"));
@@ -200,7 +200,7 @@ export const saveCashEntry = createServerFn({ method: "POST" })
 
 export const cancelCashEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300) }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300) }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).rpc("pos_cancel_cash_entry", { _id: data.id, _reason: data.reason });
     if (error) throw new Error(error.message.includes("permission") ? "You don't have permission" : "Could not cancel entry");
@@ -210,7 +210,7 @@ export const cancelCashEntry = createServerFn({ method: "POST" })
 /** Line items per document number for a party statement (POS sales + purchases). */
 export const getPartyStatementItems = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional() }).parse(d))
+  .validator((d: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     type It = { name: string; unit: string; qty: number; rate: number; total: number };

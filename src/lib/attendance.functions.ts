@@ -46,7 +46,7 @@ const labourSchema = z.object({
 
 export const saveLabour = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => labourSchema.parse(d))
+  .validator((d: unknown) => labourSchema.parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const row = { name: data.name, phone: data.phone || null, bio_id: data.bioId || null, salary_type: data.salaryType, rate: data.rate, work_days: data.workDays, full_hours: data.fullHours, half_hours: data.halfHours, paid_leaves: data.paidLeaves, ot_rate: data.otRate, post_expense: data.postExpense, is_active: data.isActive };
@@ -58,7 +58,7 @@ export const saveLabour = createServerFn({ method: "POST" })
 
 export const getDayAttendance = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ date: z.string().regex(dateRe) }).parse(d))
+  .validator((d: unknown) => z.object({ date: z.string().regex(dateRe) }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: rows } = await (context.supabase as Sb).from("att_days").select("labour_id, status, in_time, out_time, ot_hours, source").eq("day", data.date);
     return { rows: ((rows ?? []) as any[]).map((r) => ({ labourId: r.labour_id as string, status: r.status as DayStatus, inTime: (r.in_time ?? "").slice(0, 5), outTime: (r.out_time ?? "").slice(0, 5), otHours: Number(r.ot_hours), source: r.source as string })) };
@@ -66,7 +66,7 @@ export const getDayAttendance = createServerFn({ method: "GET" })
 
 export const saveDayAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     date: z.string().regex(dateRe),
     rows: z.array(z.object({ labourId: z.string().uuid(), status: z.enum(["full", "half", "leave", "absent", "none"]), inTime: z.string().max(5).optional(), outTime: z.string().max(5).optional(), otHours: z.number().min(0).max(24).optional() })).max(1000),
   }).parse(d))
@@ -84,7 +84,7 @@ export const saveDayAttendance = createServerFn({ method: "POST" })
 
 export const importPunches = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ deviceId: z.string().uuid().nullable(), punches: z.array(z.object({ bioId: z.string().trim().min(1).max(40), day: z.string().regex(dateRe), tm: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/) })).min(1).max(20000) }).parse(d))
+  .validator((d: unknown) => z.object({ deviceId: z.string().uuid().nullable(), punches: z.array(z.object({ bioId: z.string().trim().min(1).max(40), day: z.string().regex(dateRe), tm: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/) })).min(1).max(20000) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     let inserted = 0;
@@ -108,7 +108,7 @@ export const listDevices = createServerFn({ method: "GET" })
 
 export const saveDevice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1).max(60), kind: z.enum(["wifi", "usb"]), serial: z.string().trim().max(60).optional().default("") }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1).max(60), kind: z.enum(["wifi", "usb"]), serial: z.string().trim().max(60).optional().default("") }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const row = { name: data.name, kind: data.kind, serial: data.serial ? data.serial.toUpperCase() : null };
@@ -119,7 +119,7 @@ export const saveDevice = createServerFn({ method: "POST" })
 
 export const deleteDevice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).from("att_devices").delete().eq("id", data.id);
     if (error) throw new Error("Could not remove machine");
@@ -138,7 +138,7 @@ export function perDayRate(l: Pick<Labour, "salaryType" | "rate" | "workDays">) 
 
 export const getSalarySheet = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ from: z.string().regex(dateRe), to: z.string().regex(dateRe) }).parse(d))
+  .validator((d: unknown) => z.object({ from: z.string().regex(dateRe), to: z.string().regex(dateRe) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [{ data: lab }, { data: days }, { data: pays }] = await Promise.all([
@@ -166,7 +166,7 @@ export const getSalarySheet = createServerFn({ method: "GET" })
 
 export const payLabour = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
+  .validator((d: unknown) => z.object({
     labourId: z.string().uuid(), kind: z.enum(["salary", "advance"]), amount: z.number().positive().max(1e9),
     date: z.string().regex(dateRe), method: z.string().max(30), from: z.string().regex(dateRe).optional(), to: z.string().regex(dateRe).optional(),
     note: z.string().max(300).optional(), clientRef: z.string().uuid(),

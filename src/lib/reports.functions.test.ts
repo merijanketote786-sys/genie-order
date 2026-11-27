@@ -8,7 +8,7 @@ import * as engine from "./report-engine";
 
 function load(){
  const code=ts.transpileModule(readFileSync(new URL("./reports.functions.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const exports:any={};const builder:any={middleware:()=>builder,inputValidator:()=>builder,handler:(fn:any)=>fn};
+ const exports:any={};const builder:any={middleware:()=>builder,validator:()=>builder,handler:(fn:any)=>fn};
  const req=(id:string)=>id === "@tanstack/react-start" ? {createServerFn:()=>builder}:id.includes("auth-middleware") ? {requireSupabaseAuth:{}}:id === "zod" ? {z}:id === "./report-catalog" ? catalog:id === "./report-engine" ? engine:{};
  new Function("require","exports",code)(req,exports);return exports;
 }
