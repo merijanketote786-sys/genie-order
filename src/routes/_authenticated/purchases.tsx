@@ -25,6 +25,7 @@ import { ScanButton } from "@/components/barcode-scanner";
 import { findByCode } from "@/lib/product-codes";
 import { askReason } from "@/lib/ask-reason";
 import { purchaseSaveError } from "@/lib/purchase-save-guard";
+import { filterPurchaseHistory } from "@/lib/purchase-history";
 
 export const Route = createFileRoute("/_authenticated/purchases")({
   head: () => ({
@@ -69,9 +70,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
   const [histParty, setHistParty] = useState("");
   const [histType, setHistType] = useState<"all" | "purchase" | "order" | "return">("all");
   const histRows = useMemo(() => {
-    const rows = hist?.purchases ?? [];
-    const q = histParty.trim().toLowerCase();
-    return rows.filter((p) => (histType === "all" || p.doc_type === histType) && (!q || (p.supplier_name ?? "").toLowerCase().includes(q) || p.doc_number.toLowerCase().includes(q)));
+    return filterPurchaseHistory(hist?.purchases ?? [], histType, histParty);
   }, [hist, histParty, histType]);
   const [docType, setDocType] = useState<"purchase" | "return" | "order">(startDocType ?? "purchase");
   const [refId, setRefId] = useState<string | undefined>();
