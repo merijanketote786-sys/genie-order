@@ -103,6 +103,19 @@ function CatPicker({ value, original, options, onPick, label }: { value: string;
 
 const DRAFT_KEY = "pos-bulk-update-draft-v2";
 
+const FILTERS = [
+  { k: "active", label: "Active items" },
+  { k: "inactive", label: "Inactive items" },
+  { k: "low", label: "Low stock (at or below min)" },
+  { k: "out", label: "Out of stock" },
+  { k: "no_purchase", label: "No purchase price" },
+  { k: "no_sale", label: "No sale price" },
+  { k: "no_online_sale", label: "Without online sale price" },
+  { k: "no_online_ws", label: "Without online wholesale price" },
+  { k: "has_min", label: "Min stock set" },
+  { k: "no_min", label: "No min stock set" },
+];
+
 export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSaved }: { products: InvProduct[]; inactiveProducts?: InvProduct[]; onClose: () => void; onSaved: () => void }) {
   // Active + inactive items in one pool so filters can show either
   const pool = useMemo(() => [...products, ...(inactiveProducts ?? [])], [products, inactiveProducts]);
@@ -122,7 +135,9 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     if (Object.keys(d).length) localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); else localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } }, 400); return () => window.clearTimeout(t); }, [edits, draftReady, orig]);
   const [qRaw, setQ] = useState("");
   const q = useDeferredValue(qRaw);
-  const [fKind, setFKind] = useState("active");
+  const [fKinds, setFKinds] = useState<Set<string>>(() => new Set(["active"]));
+  const has = (k: string) => fKinds.has(k);
+  const toggleKind = (k: string) => setFKinds((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const [fCat, setFCat] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [applyCol, setApplyCol] = useState("sale_price");
@@ -140,18 +155,20 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
     const t = q.trim().toLowerCase();
     return pool.filter((p) => {
       const active = p.isActive !== false;
-      if (fKind === "active" && !active) return false;
-      if (fKind === "inactive" && active) return false;
-      if (fKind === "low" && !isLow(p)) return false;
-      if (fKind === "out" && p.stock > 0) return false;
-      if (fKind === "no_purchase" && p.purchasePrice != null) return false;
-      if (fKind === "no_sale" && Number(p.salePrice ?? 0) > 0) return false;
-      if (fKind === "has_min" && p.minStock == null) return false;
-      if (fKind === "no_min" && p.minStock != null) return false;
+      if (has("active") && !active) return false;
+      if (has("inactive") && active) return false;
+      if (has("low") && !isLow(p)) return false;
+      if (has("out") && p.stock > 0) return false;
+      if (has("no_purchase") && p.purchasePrice != null) return false;
+      if (has("no_sale") && Number(p.salePrice ?? 0) > 0) return false;
+      if (has("has_min") && p.minStock == null) return false;
+      if (has("no_min") && p.minStock != null) return false;
+      if (has("no_online_sale") && Number(p.onlineSalePrice ?? 0) > 0) return false;
+      if (has("no_online_ws") && Number(p.onlineWholesalePrice ?? 0) > 0) return false;
       if (fCat && p.category !== fCat) return false;
       return !t || [p.name, p.sku, p.barcode, p.category, p.brand, edits[p.id]?.sku ?? ""].some((v) => v.toLowerCase().includes(t));
     });
-  }, [pool, q, fKind, fCat, edits]);
+  }, [pool, q, fKinds, fCat, edits]);
   const rowOf = (id: string): Row => { const r = { ...orig[id], ...edits[id] }; return { ...r, stock_value: edits[id]?.stock_value ?? val(r) }; };
   // Auto pricing from purchase price: sale = purchase + sale%, wholesale = purchase + wholesale%
   // All percentage switches start OFF: typed/manually set rates stay untouched until the
@@ -202,7 +219,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
   const dirtyIds = useMemo(() => Object.keys(edits).filter((id) => COLS.some((c) => c.k !== "stock_value" && (edits[id][c.k] ?? orig[id][c.k]) !== orig[id][c.k])), [edits, orig]);
   const dirtySet = useMemo(() => new Set(dirtyIds), [dirtyIds]);
   const [limit, setLimit] = useState(80);
-  useEffect(() => { setLimit(80); }, [q, fKind, fCat]);
+  useEffect(() => { setLimit(80); }, [q, fKinds, fCat]);
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => { const el = moreRef.current; if (!el) return; const ob = new IntersectionObserver((en) => { if (en.some((x) => x.isIntersecting)) setLimit((l) => l + 80); }, { rootMargin: "300px" }); ob.observe(el); return () => ob.disconnect(); }, [limit, list.length]);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -282,7 +299,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
   const scanFind = (code: string) => {
     const p = findByCode(pool.map((x) => ({ ...x, sku: rowOf(x.id).sku, barcode: rowOf(x.id).barcode })), code);
     if (!p) { setQ(code); return toast.error(`No item with code ${code}`); }
-    setFKind("all"); setFCat(""); setQ(p.sku || p.barcode || code); toast.success(p.name);
+    setFKinds(new Set()); setFCat(""); setQ(p.sku || p.barcode || code); toast.success(p.name);
     window.setTimeout(() => { const el = document.querySelector<HTMLInputElement>(`[data-bulk-grid] tr[data-id="${p.id}"] td:nth-child(3) input`); el?.focus(); el?.select(); el?.scrollIntoView({ block: "nearest" }); }, 250);
   };
 
@@ -452,17 +469,20 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         }} />}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Show:</span>
-        <select className={`${posInput} w-60`} value={fKind} onChange={(e) => setFKind(e.target.value)} aria-label="Filter items">
-          <option value="all">All items</option>
-          <option value="active">Active items</option>
-          <option value="inactive">Inactive items</option>
-          <option value="low">Low stock (at or below min)</option>
-          <option value="out">Out of stock</option>
-          <option value="no_purchase">No purchase price</option>
-          <option value="no_sale">No sale price</option>
-          <option value="has_min">Min stock set</option>
-          <option value="no_min">No min stock set</option>
-        </select>
+        <details className="relative">
+          <summary className={`${posInput} w-60 cursor-pointer list-none truncate`} aria-label="Filter items">
+            {fKinds.size === 0 ? "All items" : FILTERS.filter((f) => fKinds.has(f.k)).map((f) => f.label).join(", ")}
+          </summary>
+          <div className="absolute left-0 z-40 mt-1 w-64 rounded-md border bg-popover p-2 shadow-lg">
+            <button type="button" className="mb-1 w-full rounded px-2 py-1 text-left text-xs text-primary hover:bg-muted" onClick={() => setFKinds(new Set())}>All items (clear filters)</button>
+            {FILTERS.map((f) => (
+              <label key={f.k} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted">
+                <input type="checkbox" checked={fKinds.has(f.k)} onChange={() => toggleKind(f.k)} />
+                {f.label}
+              </label>
+            ))}
+          </div>
+        </details>
         <select className={`${posInput} w-44`} value={fCat} onChange={(e) => setFCat(e.target.value)} aria-label="Filter by category">
           <option value="">Every category</option>
           {cats.map((c) => <option key={c}>{c}</option>)}

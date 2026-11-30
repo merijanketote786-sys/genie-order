@@ -388,7 +388,9 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     setTerm(p.name);
     setHi(-1);
     setDropOpen(false);
-    const pr = priceFor(p, rate);
+    const base = priceFor(p, rate);
+    // Qty starts at 1, so a wholesale rate set from qty 1 must apply right away.
+    const pr = base != null && rate === "sale" ? autoRate({ qty: 1, price: base, basePrice: base, wholesalePrice: p.wholesale ?? null, wholesaleMinQty: p.wholesaleMinQty ?? null }) : base;
     setSf({ qty: "1", price: pr != null ? String(pr) : "", unit: p.unit || "", size: "", weight: "", amount: pr != null ? String(pr) : "" });
     setSfPriceManual(false);
     scanRef.current?.focus();
