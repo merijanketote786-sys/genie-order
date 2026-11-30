@@ -17,6 +17,7 @@ import { AlertTriangle, Download, Factory, Plus, Search, Table2 } from "lucide-r
 import { listRecipes, manufactureProduct } from "@/lib/manufacturing.functions";
 import { Link } from "@tanstack/react-router";
 import { BulkUpdateProducts } from "@/components/bulk-update-products";
+import { DemandOrder } from "@/components/demand-order";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -68,7 +69,8 @@ function InventoryPage() {
     return list.filter((p) => !vis || vis.has(p.id)).map((p) => ({ ...p, stock: st.byId[p.id] ?? 0 }));
   }, [data, activeStore.stock, activeStore.commonProducts]);
   const cats = useMemo(() => [...new Set(all.map((p) => p.category).filter(Boolean))].sort(), [all]);
-  const { cfg } = usePosAccess();
+  const { cfg, can } = usePosAccess();
+  const [section, setSection] = useState<"inventory" | "demand">("inventory");
   const isLow = (p: InvProduct) => isLowStock(p.stock, p.minStock, cfg.inventory.lowStockThreshold);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -130,6 +132,10 @@ function InventoryPage() {
     <AppShell title="Inventory" subtitle="Stock and products" active="/pos" wide>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
+        <div className="flex gap-2" role="tablist" aria-label="Inventory sections">
+          <Button role="tab" aria-selected={section === "inventory"} variant={section === "inventory" ? "default" : "outline"} onClick={() => setSection("inventory")}><Table2 /> Inventory</Button>
+          <Button role="tab" aria-selected={section === "demand"} variant={section === "demand" ? "default" : "outline"} onClick={() => setSection("demand")}><Plus /> Demand Order</Button>
+        </div>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {[["Products", String(all.length)], ["Stock value (purchase)", rs(value)], ["Low stock", String(all.filter(isLow).length)], ["Out of stock", String(all.filter((p) => p.stock <= 0).length)]].map(([l, v]) => (
             <div key={l} className="rounded-lg border border-border bg-card p-3"><p className="text-xs text-muted-foreground">{l}</p><p className="text-lg font-bold text-foreground">{v}</p></div>
@@ -139,9 +145,13 @@ function InventoryPage() {
         <div className="flex flex-wrap items-center justify-end gap-2">
           {activeStore.isAllStores ? <span className="text-xs text-muted-foreground">Combined stock · select a store to make stock changes</span> : null}
           <StoreSwitcher />
-          <Button variant={adding ? "secondary" : "outline"} disabled={activeStore.isAllStores} onClick={() => setAdding((b) => !b)}><Plus /> New item</Button>
-          <Button variant={bulk ? "secondary" : "default"} disabled={activeStore.isAllStores} onClick={() => setBulk((b) => !b)}><Table2 /> {bulk ? "Close bulk update" : "Bulk update items"}</Button>
+          {section === "inventory" ? <><Button variant={adding ? "secondary" : "outline"} disabled={activeStore.isAllStores} onClick={() => setAdding((b) => !b)}><Plus /> New item</Button>
+          <Button variant={bulk ? "secondary" : "default"} disabled={activeStore.isAllStores} onClick={() => setBulk((b) => !b)}><Table2 /> {bulk ? "Close bulk update" : "Bulk update items"}</Button></> : null}
         </div>
+        <div className={section === "demand" ? "" : "hidden"}>
+          <DemandOrder key={activeStore.isAllStores ? "all" : activeStore.store?.id ?? "loading"} products={all} threshold={cfg.inventory.lowStockThreshold} storeName={activeStore.isAllStores ? "All stores" : activeStore.store?.name ?? ""} ready={!!data && !!activeStore.stock} canOrder={can("manage_purchases") && !activeStore.isAllStores} refresh={refresh} />
+        </div>
+        <div className={section === "inventory" ? "space-y-3" : "hidden"}>
         {adding ? <NewPosProduct key={newCode} initialCode={newCode} onClose={() => { setAdding(false); setNewCode(""); }} onSaved={() => { setAdding(false); setNewCode(""); refresh(); }} /> : null}
         {bulk ? <BulkUpdateProducts products={all} inactiveProducts={(data?.inactive ?? []).map((p) => (activeStore.stock ? { ...p, stock: activeStore.stock.byId[p.id] ?? 0 } : p))} onClose={() => setBulk(false)} onSaved={refresh} /> : null}
         <div className={`grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] ${bulk ? "hidden" : ""}`}>
@@ -219,6 +229,7 @@ function InventoryPage() {
               </>
             )}
           </section>
+        </div>
         </div>
       </div>
     </AppShell>

@@ -46,7 +46,7 @@ type Staged = { productId?: string; name: string; isNew: boolean };
 const num = (s: string) => Number(s.replace(/[^\d.]/g, "")) || 0;
 const GRID = "mgrid grid grid-cols-[36px_minmax(200px,2.4fr)_minmax(80px,0.8fr)_minmax(110px,1fr)_minmax(100px,1fr)_minmax(80px,0.8fr)_minmax(70px,0.7fr)_minmax(110px,1fr)_52px] items-center gap-2";
 
-export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; startDocType?: "purchase" | "return" | "order" } = {}) {
+export function PurchasesPage({ embedded, startDocType, initialLines, initialNotes }: { embedded?: boolean; startDocType?: "purchase" | "return" | "order"; initialLines?: Line[]; initialNotes?: string } = {}) {
   const qc = useQueryClient();
   const pc = usePrintCenter();
   const activeStore = useActiveStore();
@@ -80,7 +80,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
   const [partyIndex, setPartyIndex] = useState(0);
   const [selectedParty, setSelectedParty] = useState<{ id: string; source: "customer" | "supplier"; name: string } | null>(null);
   const partyRef = useRef<HTMLUListElement>(null);
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(initialLines ?? []);
   const guardNode = useUnsavedGuard(lines.length > 0, () => save());
   const [term, setTerm] = useState("");
   const [staged, setStaged] = useState<Staged | null>(null);
@@ -95,7 +95,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
   const [billNo, setBillNo] = useState("");
   const [paid, setPaid] = useState("");
   const [method, setMethod] = useState("Cash");
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(initialNotes ?? "");
   const [saving, setSaving] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
   const [editId, setEditId] = useState<{ id: string; number: string } | undefined>();
@@ -269,7 +269,7 @@ export function PurchasesPage({ embedded, startDocType }: { embedded?: boolean; 
           payments: paidNum ? [{ method, amount: paidNum }] : [], paid: paidNum, balance: Math.max(0, r.total - paidNum), notes: notes || undefined,
         }, "purchase");
         reset();
-        ["purchases", "suppliers", "customer-balances", "products", "products-lite"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+        ["purchases", "suppliers", "customer-balances", "products", "products-lite", "inventory", "store-stock", "stock-ledger"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
         return;
       }
 
