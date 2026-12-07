@@ -31,3 +31,20 @@ test("auto codes skip codes already in use and respect prefix, start and digits"
   assert.deepEqual(nextCodes(["HB0005", "hb0007"], 3, { prefix: "HB", digits: 4, start: 6 }), ["HB0006", "HB0008", "HB0009"]);
   assert.deepEqual(nextCodes(["HB12", "77"], 1, { prefix: "HB" }), ["HB00000013"]);
 });
+
+test("new item auto barcode fills both fields and skips existing item codes and barcodes", () => {
+  const [code] = nextCodes(["00000100", "00000105"], 1);
+  assert.equal(code, "00000106");
+  if (!code) throw new Error("Expected a generated code");
+  assert.deepEqual(setWithCodes({ name: "Item", sku: "", barcode: "" }, "barcode", code), {
+    name: "Item", sku: "00000106", barcode: "00000106",
+  });
+});
+
+test("generated barcode can be replaced with a custom number in either field", () => {
+  const generated = { sku: "00000106", barcode: "00000106" };
+  assert.deepEqual(setWithCodes(generated, "barcode", "8964001234567"), {
+    sku: "8964001234567", barcode: "8964001234567",
+  });
+  assert.deepEqual(setWithCodes(generated, "sku", "12345"), { sku: "12345", barcode: "12345" });
+});
