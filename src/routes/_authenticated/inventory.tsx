@@ -1,6 +1,7 @@
 import { usePosAccess } from "@/components/pos-access";
 import { isLowStock } from "@/lib/low-stock";
 import { findByCode, setWithCodes } from "@/lib/product-codes";
+import { ProductBarcodeInput } from "@/components/product-barcode-input";
 import { ScanButton } from "@/components/barcode-scanner";
 import { AppShell } from "@/components/app-shell";
 import { csvSafe } from "@/lib/csv-safe";
@@ -191,7 +192,7 @@ function InventoryPage() {
               <>
                 <div><p className="font-bold text-foreground">{cur.name}</p><p className="text-xs text-muted-foreground">Stock {cur.stock} {cur.unit} · Sale price {rs(cur.salePrice)}</p></div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <F k="sku" label="Item code" /><label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><input className={posInput} value={edit?.barcode ?? ""} aria-label="Barcode" onChange={(e) => { const v = e.target.value; setEdit((x) => (x ? setWithCodes(x, "barcode", v) : x)); }} /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setEdit((x) => (x ? setWithCodes(x, "barcode", code) : x))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={edit?.category ?? ""} onChange={(v) => setEdit((x) => (x ? { ...x, category: v } : x))} /></label><F k="brand" label="Brand" />
+                  <F k="sku" label="Item code" /><label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><ProductBarcodeInput value={edit.barcode} onChange={(code) => setEdit((x) => x ? setWithCodes(x, "barcode", code) : x)} /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setEdit((x) => (x ? setWithCodes(x, "barcode", code) : x))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={edit?.category ?? ""} onChange={(v) => setEdit((x) => (x ? { ...x, category: v } : x))} /></label><F k="brand" label="Brand" />
                   <F k="salePrice" label="Sale price (POS rate)" dec /><F k="purchasePrice" label="Purchase price" dec /><F k="wholesalePrice" label="Wholesale price" dec /><F k="wholesaleMinQty" label="Min wholesale qty" dec /><F k="onlineSalePrice" label="Online sale price" dec /><F k="onlineWholesalePrice" label="Online wholesale price" dec /><F k="minSalePrice" label="Min sale price" dec />
                   <F k="minStock" label="Min stock (alert)" dec /><F k="taxPercent" label="Tax %" dec />
                 </div>

@@ -2,12 +2,12 @@ import { Button } from "@/components/ui/button";
 import { posInput } from "@/components/pos-subnav";
 import { UnitSelect } from "@/components/unit-select";
 import { CategoryInput } from "@/components/category-input";
-import { createPosProduct, listInventory } from "@/lib/inventory.functions";
+import { createPosProduct } from "@/lib/inventory.functions";
 import { UNIT_GROUPS } from "@/lib/units";
-import { nextCodes, setWithCodes } from "@/lib/product-codes";
+import { setWithCodes } from "@/lib/product-codes";
 import { ScanButton } from "@/components/barcode-scanner";
-import { Barcode, X } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { X } from "lucide-react";
+import { ProductBarcodeInput } from "@/components/product-barcode-input";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -19,19 +19,6 @@ export function NewPosProduct({ onClose, onSaved, initialCode = "" }: { onClose:
   const [group, setGroup] = useState(UNIT_GROUPS[0].group);
   const [unit, setUnit] = useState("piece");
   const [saving, setSaving] = useState(false);
-  const codes = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), enabled: false });
-  const generateCode = async () => {
-    const result = await codes.refetch();
-    if (result.error || !result.data) {
-      toast.error("Could not load existing item codes. Try again.");
-      return;
-    }
-    const existing = [...result.data.products, ...result.data.inactive].flatMap((p) => [p.sku, p.barcode]);
-    setF((current) => {
-      const [code] = nextCodes([...existing, current.sku, current.barcode], 1);
-      return code ? setWithCodes(current, "barcode", code) : current;
-    });
-  };
   const I = ({ k, label, dec }: { k: K; label: string; dec?: boolean }) => (
     <label className="text-xs text-muted-foreground">{label}<input className={posInput} value={f[k]} inputMode={dec ? "decimal" : undefined} onChange={(e) => { const v = e.target.value; setF((x) => setWithCodes(x, k, v)); }} /></label>
   );
@@ -53,7 +40,7 @@ export function NewPosProduct({ onClose, onSaved, initialCode = "" }: { onClose:
           </select>
         </label>
         <label className="text-xs text-muted-foreground">Unit<UnitSelect className={posInput} value={unit} onChange={setUnit} group={group} /></label>
-        {I({ k: "sku", label: "Item code" })}<div className="text-xs text-muted-foreground"><label htmlFor="new-item-barcode">Barcode</label><div className="flex gap-1"><div className="relative min-w-0 flex-1"><input id="new-item-barcode" className={`${posInput} pr-10`} value={f.barcode} onChange={(e) => { const v = e.target.value; setF((x) => setWithCodes(x, "barcode", v)); }} aria-label="Barcode" /><Button type="button" variant="ghost" size="icon-sm" className="absolute right-1 top-1 h-8 w-8 text-primary" aria-label="Generate barcode and item code" title="Generate barcode and item code" disabled={saving || codes.isFetching} onClick={() => void generateCode()}><Barcode className={codes.isFetching ? "animate-pulse" : ""} /></Button></div><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setF((x) => setWithCodes(x, "barcode", code))} /></div></div><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={f.category} onChange={(v) => setF((x) => ({ ...x, category: v }))} /></label>{I({ k: "brand", label: "Brand" })}
+        {I({ k: "sku", label: "Item code" })}<label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><ProductBarcodeInput value={f.barcode} disabled={saving} onChange={(code) => setF((x) => setWithCodes(x, "barcode", code))} /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setF((x) => setWithCodes(x, "barcode", code))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={f.category} onChange={(v) => setF((x) => ({ ...x, category: v }))} /></label>{I({ k: "brand", label: "Brand" })}
         {I({ k: "sale_price", label: "Sale price", dec: true })}{I({ k: "purchase_price", label: "Purchase price", dec: true })}{I({ k: "wholesale_price", label: "Wholesale price", dec: true })}{I({ k: "wholesale_min_qty", label: "Min wholesale qty", dec: true })}{I({ k: "online_sale_price", label: "Online sale price", dec: true })}{I({ k: "online_wholesale_price", label: "Online wholesale price", dec: true })}{I({ k: "stock", label: "Opening stock", dec: true })}
         {I({ k: "min_stock", label: "Min stock", dec: true })}{I({ k: "tax_percent", label: "Tax %", dec: true })}
       </div>
