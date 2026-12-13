@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -96,8 +97,8 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>{dir === "in" ? "Payment In" : "Payment Out"}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant={dir === "in" ? "default" : "outline"} onClick={() => onDirChange("in")}>Payment In</Button>
-            <Button type="button" variant={dir === "out" ? "default" : "outline"} onClick={() => onDirChange("out")}>Payment Out</Button>
+            <Button data-pf={pf("parties", "Payment In")} type="button" variant={dir === "in" ? "default" : "outline"} onClick={() => onDirChange("in")}>Payment In</Button>
+            <Button data-pf={pf("parties", "Payment Out")} type="button" variant={dir === "out" ? "default" : "outline"} onClick={() => onDirChange("out")}>Payment Out</Button>
           </div>
           {sel ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-primary bg-accent p-2">
@@ -136,7 +137,7 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange }: { o
             <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} placeholder="Amount · Enter saves" aria-label="Amount" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
             <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Method">{methods.map((m) => <option key={m}>{m}</option>)}</select>
           </div>
-          <label className="text-sm">Invoice number / reference (optional)
+          <label data-pf={pf("parties", "Optional payment invoice reference")} className="text-sm">Invoice number / reference (optional)
             <input aria-label="Invoice number / reference" maxLength={100} disabled={busy} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice number" />
           </label>
           <input maxLength={180} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />

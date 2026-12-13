@@ -1,3 +1,5 @@
+import { pf } from "@/lib/plan-gate";
+import { usePlanOn } from "@/components/plan-gate";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Barcode } from "lucide-react";
@@ -16,6 +18,8 @@ export function ProductBarcodeInput({ value, onChange, existingCodes, disabled =
   label?: string;
 }) {
   const qc = useQueryClient();
+  // Plan switch off: the code can only come from the generate button.
+  const typing = usePlanOn()("products", "Custom barcode / item code");
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const generate = async () => {
@@ -40,8 +44,8 @@ export function ProductBarcodeInput({ value, onChange, existingCodes, disabled =
   };
   return (
     <span className="relative block min-w-0 flex-1">
-      <input className={`${className} pr-10!`} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} disabled={disabled} />
-      <Button type="button" variant="ghost" size="icon-sm" className="absolute right-1 top-1/2 h-8 w-8 -translate-y-1/2 text-primary" aria-label={`Generate barcode and item code${label === "Barcode" ? "" : ` — ${label}`}`} title="Generate barcode and item code" disabled={disabled || busy} onClick={() => void generate()}><Barcode className={busy ? "animate-pulse" : ""} /></Button>
+      <input className={`${className} pr-10!`} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} disabled={disabled} readOnly={!typing} />
+      <Button data-pf={pf("products", "Automatic barcode / item code")} type="button" variant="ghost" size="icon-sm" className="absolute right-1 top-1/2 h-8 w-8 -translate-y-1/2 text-primary" aria-label={`Generate barcode and item code${label === "Barcode" ? "" : ` — ${label}`}`} title="Generate barcode and item code" disabled={disabled || busy} onClick={() => void generate()}><Barcode className={busy ? "animate-pulse" : ""} /></Button>
     </span>
   );
 }

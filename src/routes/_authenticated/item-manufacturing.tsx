@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { MfgGate } from "@/components/mfg-gate";
 import { usePosAccess } from "@/components/pos-access";
@@ -173,7 +174,7 @@ function ManufacturingPage() {
 
         {productId ? (
           <>
-            <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+            <section data-pf={pf("manufacturing", "Raw materials / quantities")} className="space-y-2 rounded-xl border border-border bg-card p-3">
               <p className="text-sm font-semibold text-foreground">Raw materials</p>
               {mats.map((m, i) => {
                 const p = byId.get(m.productId);
@@ -187,7 +188,7 @@ function ManufacturingPage() {
                   </div>
                 );
               })}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:grid sm:grid-cols-[1fr_7rem_7rem_7rem_auto] sm:items-center sm:gap-2 sm:px-1">
+              <div data-pf={pf("manufacturing", "Recipe quantity / amount totals")} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:grid sm:grid-cols-[1fr_7rem_7rem_7rem_auto] sm:items-center sm:gap-2 sm:px-1">
                 <span className="text-sm font-bold text-foreground">Total</span>
                 <span className="text-sm font-bold tabular-nums text-foreground">Qty {qty(matQtyTotal)}</span>
                 <span className="hidden sm:block" />
@@ -197,7 +198,7 @@ function ManufacturingPage() {
               <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => setMats((x) => [...x, { productId: "", qty: "", cost: "" }])}><Plus /> Add raw material</Button>
             </section>
 
-            <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+            <section data-pf={pf("manufacturing", "Manufacturing expenses")} className="space-y-2 rounded-xl border border-border bg-card p-3">
               <p className="text-sm font-semibold text-foreground">Manufacturing expenses</p>
               {exps.map((e, i) => (
                 <div key={i} className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-center">
@@ -206,7 +207,7 @@ function ManufacturingPage() {
                   <Button variant="ghost" size="icon" disabled={!canEdit} onClick={() => setExps((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : [{ name: "", amount: "" }]))} aria-label="Remove expense"><Trash2 /></Button>
                 </div>
               ))}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:grid sm:grid-cols-[1fr_10rem_auto] sm:items-center sm:gap-2 sm:px-1">
+              <div data-pf={pf("manufacturing", "Recipe quantity / amount totals")} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:grid sm:grid-cols-[1fr_10rem_auto] sm:items-center sm:gap-2 sm:px-1">
                 <span className="text-sm font-bold text-foreground">Total</span>
                 <span className="text-sm font-bold tabular-nums text-foreground sm:text-right sm:justify-self-end">Amount {rs(expCost)}</span>
                 <span className="hidden sm:block" />
@@ -220,17 +221,17 @@ function ManufacturingPage() {
                   <input className={posInput} inputMode="decimal" value={outputQty} disabled={!canEdit} onChange={(e) => setOutputQty(e.target.value)} />
                 </label>
                 {[["Raw material cost", rs(matCost)], ["Expenses", rs(expCost)], ["Total cost", rs(total)], ["Cost per unit", rs(unitCost)]].map(([l, v]) => (
-                  <div key={l} className="rounded-lg bg-muted/40 p-2"><p className="text-xs text-muted-foreground">{l}</p><p className="text-base font-bold text-foreground">{v}</p></div>
+                  <div key={l} data-pf={pf("manufacturing", "Finished-goods cost")} className="rounded-lg bg-muted/40 p-2"><p className="text-xs text-muted-foreground">{l}</p><p className="text-base font-bold text-foreground">{v}</p></div>
                 ))}
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button disabled={!canEdit || busy} onClick={save}><Save /> Save setup</Button>
+                <Button data-pf={pf("manufacturing", "Item manufacturing recipes")} disabled={!canEdit || busy} onClick={save}><Save /> Save setup</Button>
                 {saved ? <Button variant="ghost" disabled={!canEdit || busy} onClick={remove}><Trash2 /> Remove setup</Button> : null}
               </div>
               <p className="text-[11px] text-muted-foreground">Raw material cost defaults to each item's purchase price — edit the Cost field to override it for this setup.</p>
             </section>
 
-            <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+            <section data-pf={pf("manufacturing", "Production")} className="space-y-2 rounded-xl border border-border bg-card p-3">
               <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Factory className="size-4 text-primary" /> Manufacture now</p>
               <div className="flex flex-wrap items-center gap-2">
                 <input className={`${posInput} w-40`} inputMode="decimal" placeholder={`Qty (${product?.unit ?? "unit"})`} value={makeQty} onChange={(e) => setMakeQty(e.target.value)} aria-label="Quantity to manufacture" />

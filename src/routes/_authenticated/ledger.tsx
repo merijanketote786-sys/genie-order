@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
@@ -93,7 +94,7 @@ function LedgerPage() {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
         <div className="grid gap-3 lg:grid-cols-[1fr_1.4fr]">
-          <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+          <section data-pf={pf("credit", "Receivables")} className="space-y-2 rounded-xl border border-border bg-card p-3">
             <p className="text-sm font-bold text-foreground">Total receivable: <span className="text-destructive">{rs(receivable)}</span></p>
             <label className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 focus-within:border-primary">
               <Search className="size-4 text-primary" />
@@ -120,12 +121,12 @@ function LedgerPage() {
                   <div>
                     <p className="font-bold text-foreground">{cur.name}</p>
                     <p className="text-xs text-muted-foreground">{cur.phone} {cur.city} · Sales {rs(cur.sales)} · Paid {rs(cur.paid)}{cur.creditLimit != null ? ` · Limit ${rs(cur.creditLimit)}` : ""}</p>
-                    <p className={`text-lg font-bold ${cur.balance > 0 ? "text-destructive" : "text-foreground"}`}>Outstanding {rs(cur.balance)}</p>
+                    <p data-pf={pf("credit", "Outstanding balances")} className={`text-lg font-bold ${cur.balance > 0 ? "text-destructive" : "text-foreground"}`}>Outstanding {rs(cur.balance)}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setAcct({ opening: String(cur.opening), limit: cur.creditLimit == null ? "" : String(cur.creditLimit) })}>Opening / Limit</Button>
-                    <Button size="sm" variant="outline" onClick={printStatement}><Printer /> Statement</Button>
-                    {cfg.notify.paymentReminders ? <Button size="sm" variant="outline" disabled={!cur.phone} onClick={whatsapp}><MessageCircle /> Reminder</Button> : null}
+                    <Button data-pf={pf("parties", "Party opening balance")} size="sm" variant="outline" onClick={() => setAcct({ opening: String(cur.opening), limit: cur.creditLimit == null ? "" : String(cur.creditLimit) })}>Opening / Limit</Button>
+                    <Button data-pf={pf("parties", "Party statement")} size="sm" variant="outline" onClick={printStatement}><Printer /> Statement</Button>
+                    {cfg.notify.paymentReminders ? <Button data-pf={pf("parties", "WhatsApp reminders")} size="sm" variant="outline" disabled={!cur.phone} onClick={whatsapp}><MessageCircle /> Reminder</Button> : null}
                   </div>
                 </div>
                 {acct ? (
@@ -139,7 +140,7 @@ function LedgerPage() {
                   <input className={posInput} value={pay.amount} inputMode="decimal" onChange={(e) => setPay({ ...pay, amount: e.target.value })} placeholder="Amount received" aria-label="Receive amount" />
                   <select className={posInput} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} aria-label="Method">{cfg.payMethods.filter((m) => m !== "Credit").map((m) => <option key={m}>{m}</option>)}</select>
                   <input className={posInput} value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Note" />
-                  <Button onClick={receive}><Wallet /> Receive Payment</Button>
+                  <Button data-pf={pf("parties", "Payment In")} onClick={receive}><Wallet /> Receive Payment</Button>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[34rem] text-sm">

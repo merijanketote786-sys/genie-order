@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { doOutput } from "@/lib/print/do";
@@ -81,7 +83,8 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   const [includeDelivery, setIncludeDelivery] = useState(true);
   const hasItems = !!(doc.lines?.length || doc.table?.rows.length);
   const bcPage = barcodePageOf(doc);
-  const showBarcode = (bcPage ? cfg.printing.barcode[bcPage] : undefined) ?? (format === "a5" ? cfg.printing.a5.columns.barcode : cfg.printing.columns.barcode);
+  const barcodeOn = usePlanOn()("documents", "Product barcode on print / PDF");
+  const showBarcode = barcodeOn && ((bcPage ? cfg.printing.barcode[bcPage] : undefined) ?? (format === "a5" ? cfg.printing.a5.columns.barcode : cfg.printing.columns.barcode));
   const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), staleTime: 60_000, enabled: hasItems && showBarcode });
   const codeByName = useMemo(() => {
     const m = new Map<string, string>();
@@ -138,7 +141,7 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
       <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <p className="mr-auto font-bold text-foreground">Preview — {doc.title} {doc.number}</p>
-          <select className="h-9 rounded-md border border-border bg-background px-2 text-sm" value={format} onChange={(e) => setFormat(e.target.value as PaperFormat)} aria-label="Paper">
+          <select data-pf={pf("documents", "A4 / A5 / thermal printing")} className="h-9 rounded-md border border-border bg-background px-2 text-sm" value={format} onChange={(e) => setFormat(e.target.value as PaperFormat)} aria-label="Paper">
             {(Object.keys(FORMAT_LABEL) as PaperFormat[]).map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
           </select>
           <select className="h-9 rounded-md border border-border bg-background px-2 text-sm" value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)} aria-label="Design">
@@ -172,9 +175,9 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
             {bridge && printer?.deviceName ? `Desktop app: will go directly to "${printer.deviceName}"` : printer ? `Saved printer: ${printer.name} — select this same printer in the print window (the browser remembers it)` : "Select a printer in the print window · Margins: None · Scale: 100%"}
           </p>
           {actions?.map((a) => <Button key={a.label} variant={a.danger ? "destructive" : "outline"} onClick={() => { onClose(); a.onClick(); }}>{a.icon} {a.label}</Button>)}
-          <Button variant="outline" onClick={() => setWa(true)}><MessageCircle /> WhatsApp</Button>
-          <Button variant="outline" onClick={() => setMail(true)}><Mail /> Email PDF</Button>
-          <Button variant="outline" disabled={busy} onClick={async () => { setBusy(true); await onPdf(output, { format, template }); setBusy(false); }}><Download /> Save PDF</Button>
+          <Button data-pf={pf("documents", "WhatsApp bill sharing")} variant="outline" onClick={() => setWa(true)}><MessageCircle /> WhatsApp</Button>
+          <Button data-pf={pf("documents", "PDF download")} variant="outline" onClick={() => setMail(true)}><Mail /> Email PDF</Button>
+          <Button data-pf={pf("documents", "PDF download")} variant="outline" disabled={busy} onClick={async () => { setBusy(true); await onPdf(output, { format, template }); setBusy(false); }}><Download /> Save PDF</Button>
           <Button ref={printRef} disabled={busy} onClick={() => void doPrint()} title="Press Enter to print"><Printer /> Print (Enter)</Button>
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>

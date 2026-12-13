@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
@@ -68,8 +69,8 @@ function DayBookPage() {
           <input className={`${posInput} w-40`} type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Date" />
           <Button variant="outline" size="icon" onClick={() => setDate(shift(date, 1))} aria-label="Next day"><ChevronRight /></Button>
           <Button variant="ghost" onClick={() => setDate(localDate())}>Today</Button>
-          <Button onClick={() => setOpen(true)}><Plus /> Add entry</Button>
-          <Button variant="outline" onClick={() => setCountOpen(true)}><Wallet /> Cash in hand</Button>
+          <Button data-pf={pf("daybook", "Daily money in / out")} onClick={() => setOpen(true)}><Plus /> Add entry</Button>
+          <Button data-pf={pf("daybook", "Cash count")} variant="outline" onClick={() => setCountOpen(true)}><Wallet /> Cash in hand</Button>
           <Button variant="outline" disabled={!data} onClick={() => data && pc.preview({
             kind: "report", title: "Cash Day Book", number: date, date: new Date(),
             meta: [["Opening cash", rs(data.opening)], ["Cash in", rs(data.cashIn)], ["Cash out", rs(data.cashOut)], ["Sales", rs(data.summary.sales)], ["Credit sales", rs(data.summary.creditSales)], ["Purchases", rs(data.summary.purchases)], ["Expenses", rs(data.summary.expenses)], ...Object.entries(data.byMethod).map(([k, v]) => [`${k} (net)`, rs(v)] as [string, string])],
@@ -85,7 +86,7 @@ function DayBookPage() {
               <Stat label="Cash out" value={data.cashOut} />
               <Stat label="Expected closing cash" value={data.closing} strong danger={data.closing < 0} />
             </div>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+            <div data-pf={pf("daybook", "Daily transaction summary")} className="grid grid-cols-2 gap-2 lg:grid-cols-6">
               <Stat label="Total sales" value={data.summary.sales} />
               <Stat label="Credit sales (udhaar)" value={data.summary.creditSales} />
               <Stat label="Sales returns" value={data.summary.salesReturns} />

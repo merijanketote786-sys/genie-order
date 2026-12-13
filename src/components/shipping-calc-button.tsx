@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Calculator, X } from "lucide-react";
@@ -7,7 +8,7 @@ export function ShippingCalcButton({ onUse }: { onUse: (amount: number) => void 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title="Courier rate calculator" aria-label="Courier rate calculator" className="inline-flex size-6 items-center justify-center rounded-md text-primary hover:bg-muted">
+      <button data-pf={pf("courier", "Courier rate calculator")} type="button" onClick={() => setOpen(true)} title="Courier rate calculator" aria-label="Courier rate calculator" className="inline-flex size-6 items-center justify-center rounded-md text-primary hover:bg-muted">
         <Calculator className="size-4" />
       </button>
       {open ? createPortal(

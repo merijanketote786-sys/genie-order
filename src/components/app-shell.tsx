@@ -1,3 +1,5 @@
+import { PlanFeatureStyle } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { OfflineStatus } from "@/components/offline-status";
 import logoUrl from "@/assets/logo.webp";
 import { FontSizeControl } from "@/components/font-size-control";
@@ -121,6 +123,7 @@ function AppShellInner({
         navHidden ? "xl:grid-cols-[minmax(0,1fr)]" : "xl:grid-cols-[244px_minmax(0,1fr)]",
       )}
     >
+      <PlanFeatureStyle />
       {!navHidden ? (
       <aside className="hidden min-h-0 flex-col border-r border-border bg-sidebar xl:flex">
         <div className="flex h-20 shrink-0 items-center gap-3 border-b border-sidebar-border px-5">
@@ -189,7 +192,7 @@ function AppShellInner({
               >
                 <RefreshCw className="h-4 w-4" />
               </Button>
-              <ThemeToggle />
+              <span data-pf={pf("app", "Light / dark theme")} className="contents"><ThemeToggle /></span>
               <SignOutButton />
               {showClear && onClear ? (
                 <Button

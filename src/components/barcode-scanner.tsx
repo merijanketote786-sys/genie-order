@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -151,7 +152,7 @@ export function ScanButton({ onCode, label = "Scan barcode", className, size = "
   const handle = useCallback((code: string) => { setOpen(false); if (code) cb.current(code); }, []);
   return (
     <>
-      <Button type="button" variant="outline" size={size} className={className} aria-label={label} title={label} onClick={() => setOpen(true)}>
+      <Button data-pf={pf("billing", "Barcode scanning")} type="button" variant="outline" size={size} className={className} aria-label={label} title={label} onClick={() => setOpen(true)}>
         <ScanBarcode />{size === "sm" ? <span>Scan</span> : null}
       </Button>
       {open ? <BarcodeScannerDialog open={open} onOpenChange={setOpen} onCode={handle} /> : null}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Search } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { ALL_FEATURE_SECTIONS, FEATURE_DETAIL_COUNT, filterFeatureSections, detailKey, detailEnabled, sectionEnabled } from "@/lib/plan-feature-details";
+import { ALWAYS_ON_KEYS } from "@/lib/plan-feature-catalog";
 
 export function PlanFeatureList({ off, pending, onToggle, onToggleSection }: {
   off: string[];
@@ -36,11 +37,12 @@ export function PlanFeatureList({ off, pending, onToggle, onToggleSection }: {
             <ul className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
               {s.features.map((f) => {
                 const on = detailEnabled(off, s, f);
+                const locked = ALWAYS_ON_KEYS.includes(detailKey(s.key, f));
                 return (
                   <li key={f} className="flex min-h-11 min-w-0 items-center gap-2 border-b border-border/50 py-2 text-sm">
                     <span className={`min-w-0 flex-1 break-words ${on ? "text-foreground" : "text-muted-foreground"}`}>{f}</span>
-                    <span className="w-6 shrink-0 text-xs text-muted-foreground">{on ? "On" : "Off"}</span>
-                    <Switch aria-label={f} checked={on} disabled={pending} onCheckedChange={(value) => onToggle(detailKey(s.key, f), value)} />
+                    <span className="shrink-0 text-xs text-muted-foreground">{locked ? "Always on" : on ? "On" : "Off"}</span>
+                    <Switch aria-label={f} checked={on} disabled={pending || locked} onCheckedChange={(value) => onToggle(detailKey(s.key, f), value)} />
                   </li>
                 );
               })}

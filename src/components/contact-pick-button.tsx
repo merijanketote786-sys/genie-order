@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useEffect, useState } from "react";
 import { Contact } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ export function ContactPickButton({ onPick, className = "" }: { onPick: (c: { na
   if (!api) return null;
   return (
     <button
+      data-pf={pf("parties", "Phone contact picker (supported devices)")}
       type="button"
       title="Select from contacts"
       aria-label="Select from contacts"

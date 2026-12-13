@@ -1,3 +1,4 @@
+import { usePlanOn } from "@/components/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
@@ -33,8 +34,8 @@ function dates(preset:string):[string,string] {
 }
 
 function ReportsPage(){
-  const {can}=usePosAccess(); const [selected,setSelected]=useState<ReportId|null>(null); const [search,setSearch]=useState("");
-  const groups=REPORT_GROUPS.map(g=>({...g,reports:g.reports.filter(([id,label])=>can(reportPermission(id) as PosPerm) && (id !== "pnl" || can("view_pnl")) && (!["bank","balance-sheet"].includes(id) || can("view_accounting")) && label.toLowerCase().includes(search.toLowerCase()))})).filter(g=>g.reports.length);
+  const {can}=usePosAccess(); const planOn=usePlanOn(); const [selected,setSelected]=useState<ReportId|null>(null); const [search,setSearch]=useState("");
+  const groups=REPORT_GROUPS.map(g=>({...g,reports:g.reports.filter(([id,label])=>can(reportPermission(id) as PosPerm) && (id !== "pnl" || can("view_pnl")) && (!["bank","balance-sheet"].includes(id) || can("view_accounting")) && planOn("reports", label) && label.toLowerCase().includes(search.toLowerCase()))})).filter(g=>g.reports.length);
   return <AppShell title="Reports" subtitle="POS business reports" active="/pos" wide>
     <div className="min-h-0 flex-1 overflow-y-auto pb-8 pt-3">
       {!can("view_reports") ? <p className="p-6 text-muted-foreground">You do not have permission to view reports.</p> : selected ? <ReportView key={selected} id={selected} onBack={()=>setSelected(null)}/> : <>

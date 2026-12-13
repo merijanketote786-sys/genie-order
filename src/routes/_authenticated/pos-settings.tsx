@@ -8,6 +8,7 @@ import { usePosAccess } from "@/components/pos-access";
 import { useMfgStatus } from "@/components/mfg-gate";
 import { useMySubscription } from "@/components/subscription";
 import { navAllowed } from "@/lib/plan-features";
+import { SETTINGS_GATES, pf, planAnyOn } from "@/lib/plan-gate";
 import { usePrintCenter } from "@/components/print-center";
 import { PosSubnav } from "@/components/pos-subnav";
 import { FIELDS, SECTIONS, type Field, type SectionId } from "@/components/settings/schema";
@@ -40,8 +41,8 @@ export const Route = createFileRoute("/_authenticated/pos-settings")({
 const CUSTOM: Partial<Record<SectionId, { keywords: string; render: (p: { draft: PosConfig; upd: (p: string, v: unknown) => void; disabled: boolean; dirty: boolean; saving: boolean; onSave: () => void }) => ReactNode }[]>> = {
   numbering: [{ keywords: "next number serial start manual counter", render: (p) => <NumberingEditor draft={p.draft} disabled={p.disabled} dirty={p.dirty} /> }],
   business: [{ keywords: "logo image", render: (p) => <LogoField {...p} /> }],
-  pos: [{ keywords: "scale weight barcode prefix kg grams pounds embedded check", render: (p) => <WeightBarcodeEditor {...p} /> }],
-  customers: [{ keywords: "import parties csv excel upload customers suppliers", render: () => <PartyImport /> }],
+  pos: [{ keywords: "scale weight barcode prefix kg grams pounds embedded check", render: (p) => <div data-pf={pf("billing", "Scale barcodes")}><WeightBarcodeEditor {...p} /></div> }],
+  customers: [{ keywords: "import parties csv excel upload customers suppliers", render: () => <div data-pf={pf("parties", "Party import")}><PartyImport /></div> }],
   payments: [{ keywords: "payment method cash card bank jazzcash easypaisa credit custom default", render: (p) => <PaymentsEditor {...p} /> }],
   taxes: [{ keywords: "tax rates multiple gst percentage name", render: (p) => <TaxRatesEditor {...p} /> }],
   invoices: [{ keywords: "invoice fields show hide logo signature sku barcode columns width discount tax", render: (p) => <InvoiceFieldsEditor {...p} /> }],
@@ -62,7 +63,10 @@ function SettingsHub() {
   const qc = useQueryClient();
   const { access, can } = usePosAccess();
   const { data: mfg } = useMfgStatus();
-  const planMfg = navAllowed(useMySubscription().data?.features_off, "/item-manufacturing");
+  const featuresOff = useMySubscription().data?.features_off;
+  const planMfg = navAllowed(featuresOff, "/item-manufacturing");
+  // Settings sections whose plan switches are all off are not shown or searchable.
+  const planSections = useMemo(() => SECTIONS.filter((s) => { const g = SETTINGS_GATES[s.id]; return !g || planAnyOn(featuresOff, g); }), [featuresOff]);
   const pc = usePrintCenter();
   const admin = can("settings");
   const [draft, setDraft] = useState<PosConfig>({});
@@ -83,13 +87,13 @@ function SettingsHub() {
     if (!query) return null;
     const hits = new Set<SectionId>();
     for (const f of FIELDS) if (matches(f)) hits.add(f.s);
-    for (const s of SECTIONS) {
+    for (const s of planSections) {
       if (norm(`${s.label} ${s.keywords}`).includes(query)) hits.add(s.id);
       for (const c of CUSTOM[s.id] ?? []) if (norm(c.keywords).includes(query)) hits.add(s.id);
     }
-    return SECTIONS.filter((s) => hits.has(s.id)).map((s) => s.id);
+    return planSections.filter((s) => hits.has(s.id)).map((s) => s.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, planSections]);
 
   const doSave = async () => {
     setSaving(true);
@@ -165,7 +169,7 @@ function SettingsHub() {
     );
   };
 
-  const visible = sectionHits ?? [section];
+  const visible = sectionHits ?? (planSections.some((s) => s.id === section) ? [section] : planSections[0] ? [planSections[0].id] : []);
 
   return (
     <AppShell title="POS Settings" subtitle="Business, POS, printing, staff" active="/pos" wide>
@@ -186,7 +190,7 @@ function SettingsHub() {
             {GROUPS.map((g) => (
               <div key={g} className="flex shrink-0 gap-1 lg:flex-col">
                 <p className="hidden px-3 pb-0.5 pt-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground lg:block">{g}</p>
-                {SECTIONS.filter((s) => (s.group ?? "System") === g).map((s) => (
+                {planSections.filter((s) => (s.group ?? "System") === g).map((s) => (
                   <button key={s.id} type="button" title={s.hint} onClick={() => { setSection(s.id); setQ(""); }} className={`whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm ${!sectionHits && section === s.id ? "bg-primary text-primary-foreground" : sectionHits?.includes(s.id) ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-muted"}`}>{s.label}</button>
                 ))}
               </div>

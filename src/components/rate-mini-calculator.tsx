@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 /**
  * Compact courier rate calculator — used inline on the Order/Invoice pages.
  * The full calculator is on /calculator; only the essential fields are here.
@@ -129,7 +131,9 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
     return r ? { total: r.total, label: `${courier.name} · ${r.baseLabel}` } : null;
   }, [builtin, courier, weight, weightError, zone]);
 
-  const br = result ? courierTaxBreakdown(result.total, cod) : null;
+  // Plan switch off: the calculator shows the courier rate only, without GST or COD tax.
+  const taxOn = usePlanOn()("courier", "Delivery GST / COD withholding calculator");
+  const br = result ? (taxOn ? courierTaxBreakdown(result.total, cod) : { charges: result.total, gst: 0, wht: 0, total: result.total }) : null;
   const rounded = br ? Math.round(br.total) : 0;
 
   return (
@@ -168,6 +172,7 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
               className={fieldClass}
             />
             <input
+              data-pf={pf("courier", "Delivery GST / COD withholding calculator")} 
               type="number"
               inputMode="decimal"
               min="0"
@@ -220,8 +225,8 @@ export function RateMiniCalculatorBody({ onUse, useLabel }: Props & { useLabel: 
           {br ? (
             <div className="mt-3 space-y-0.5 rounded-lg bg-muted/50 px-3 py-2 text-xs tabular-nums text-muted-foreground">
               <p className="flex justify-between"><span>Delivery charges</span><span>{formatPKR(br.charges)}</span></p>
-              <p className="flex justify-between"><span>GST 16%</span><span>{formatPKR(br.gst)}</span></p>
-              {cod > 0 ? <p className="flex justify-between"><span>Withholding tax 4% of COD {formatPKR(cod)}</span><span>{formatPKR(br.wht)}</span></p> : null}
+              <p data-pf={pf("courier", "Delivery GST / COD withholding calculator")} className="flex justify-between"><span>GST 16%</span><span>{formatPKR(br.gst)}</span></p>
+              {cod > 0 && taxOn ? <p className="flex justify-between"><span>Withholding tax 4% of COD {formatPKR(cod)}</span><span>{formatPKR(br.wht)}</span></p> : null}
               <p className="flex justify-between font-semibold text-foreground"><span>Total delivery charges</span><span>{formatPKR(br.total)}</span></p>
             </div>
           ) : null}

@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -20,6 +22,8 @@ type StoreOpt = { id: string; name: string; kind: string };
 
 /** Items list with stock + search; clicking an item opens its date-wise history. */
 export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const pfOn = usePlanOn();
+  const historyOn = pfOn("products", "Product history");
   const initialStore = useSelectedStoreId();
   const [term, setTerm] = useState("");
   const [item, setItem] = useState<InvProduct | null>(null);
@@ -99,7 +103,7 @@ export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           </p>
         </DialogContent>
       </Dialog>
-      <ItemHistoryDialog item={item} onClose={() => setItem(null)} storeSel={storeSel} setStoreSel={setStoreSel} stores={stores} stockOf={stockOf} />
+      <ItemHistoryDialog item={historyOn ? item : null} onClose={() => setItem(null)} storeSel={storeSel} setStoreSel={setStoreSel} stores={stores} stockOf={stockOf} />
     </>
   );
 }
@@ -207,7 +211,7 @@ function ItemHistoryDialog({ item, onClose, storeSel, setStoreSel, stores, stock
         <DialogHeader><DialogTitle>{item?.name} — history</DialogTitle></DialogHeader>
         <div className="flex flex-wrap items-center gap-2">
           <StoreSelect id="hist-store" value={storeSel} onChange={setStoreSel} stores={stores} />
-          <button type="button" onClick={() => setAdjOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground">
+          <button data-pf={pf("products", "Stock adjustment")} type="button" onClick={() => setAdjOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground">
             <SlidersHorizontal className="size-4" /> Adjust stock
           </button>
         </div>

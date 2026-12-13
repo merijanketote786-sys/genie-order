@@ -45,3 +45,5 @@
 - [x] Label profiles: one-click switch between saved label designs (Standard, Name + quantity, Barcode only, custom copies), each with its own sticker size; bulk add items to print many labels at once.
 
 - [x] Extend barcode generation to every item-edit barcode field (Inventory, shared Billing edit, Bulk update), keeping custom codes and mirrored item codes; 10 helper tests and signed-in Inventory/Bulk/mobile Billing checks passed without saving product changes.
+
+- [x] Plan features: every individual switch now hides/disables its feature inside the POS (billing, invoices, items, parties, settings, reports and all optional areas); 23 basics are locked as "Always on". Checked on screen with 15 switches off; Super Admin list not viewed as owner.

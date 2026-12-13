@@ -1,4 +1,5 @@
 import { navAllowed } from "@/lib/plan-features";
+import { pf } from "@/lib/plan-gate";
 import { FirmSwitcher } from "@/components/firm-switcher";
 import { useMySubscription } from "@/components/subscription";
 import { useEffect, useRef, useState } from "react";
@@ -261,8 +262,8 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="POS navigation">
-        <FirmSwitcher />
-        <div className="relative mb-3">
+        <div data-pf={pf("access", "Firm switching")}><FirmSwitcher /></div>
+        <div className="relative mb-3" data-pf={pf("app", "Menu feature search")}>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search features..." aria-label="Search POS features"
             onKeyDown={(e) => { if (e.key === "Enter" && (keys[0] || featHits[0])) { e.preventDefault(); openKey(keys[0] ?? featHits[0].to); } else if (e.key === "Escape") setQ(""); }}
@@ -298,7 +299,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
         {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
         {attOpen ? <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} /> : null}
       </nav>
-      <div className="shrink-0 border-t border-sidebar-border px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div data-pf={pf("app", "Support WhatsApp")} className="shrink-0 border-t border-sidebar-border px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <SupportWhatsAppButton label="WhatsApp support" className="h-11 w-full justify-start gap-3 border-sidebar-border bg-background text-sm font-semibold" />
       </div>
     </div>

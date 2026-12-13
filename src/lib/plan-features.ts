@@ -1,4 +1,4 @@
-import { DETAIL_KEYS } from "./plan-feature-catalog";
+import { ALWAYS_ON_KEYS, DETAIL_KEYS, detailKey } from "./plan-feature-catalog";
 
 /**
  * Group gates hide optional POS areas; stable detail keys store independent feature
@@ -37,7 +37,7 @@ export const BUSINESS_PRESETS: { type: string; label: string; off: string[] }[] 
 
 /** Cleans a stored value into a list of known OFF keys. */
 export function normalizeOff(value: unknown): string[] {
-  return Array.isArray(value) ? [...ALL, ...DETAIL_KEYS].filter((k) => value.includes(k)) : [];
+  return Array.isArray(value) ? [...ALL, ...DETAIL_KEYS].filter((k) => value.includes(k) && !ALWAYS_ON_KEYS.includes(k)) : [];
 }
 
 export function featureOn(off: unknown, key: string): boolean {
@@ -48,10 +48,22 @@ export function featureOn(off: unknown, key: string): boolean {
   return children.some((k) => !list.includes(k));
 }
 
+/** Side-menu entries and pages that belong to a single switch. */
+export const NAV_GATES: Record<string, [string, string][]> = {
+  "/pos-guide": [["app", "POS Guide"]],
+  "/courier-calculator": [["courier", "Courier rate calculator"], ["courier", "Delivery GST / COD withholding calculator"]],
+  "/shipments": [["courier", "Shipment booking"], ["courier", "Manual shipment orders"], ["courier", "Shipment tracking"], ["courier", "Shipment activity history"], ["courier", "PostEx dashboard"], ["courier", "PostEx airway bills"], ["courier", "PostEx pickup / cancellation"], ["courier", "ConfirmFlow order push"], ["courier", "Customer order confirmation"], ["courier", "Courier accounts"], ["courier", "Default shipping method"], ["courier", "Custom courier API configuration"]],
+  "attendance-mark": [["attendance", "Attendance marking"]],
+  "/item-manufacturing": [["manufacturing", "Item manufacturing recipes"], ["manufacturing", "Raw materials / quantities"], ["manufacturing", "Manufacturing expenses"], ["manufacturing", "Recipe quantity / amount totals"]],
+  manufacture: [["manufacturing", "Production"], ["manufacturing", "Finished-goods cost"]],
+};
+
 /** True when a menu key or page path is not part of a switched-off feature. */
 export function navAllowed(off: unknown, key: string): boolean {
   const list = normalizeOff(off);
   if (!list.length) return true;
   const path = key.startsWith("/") ? key.replace(/\/+$/, "") || "/" : key;
+  const gates = NAV_GATES[path];
+  if (gates && !gates.some(([s, l]) => !list.includes(s) && !list.includes(detailKey(s, l)))) return false;
   return !PLAN_FEATURES.some((f) => (list.includes(f.key) || DETAIL_KEYS.filter((k) => k.startsWith(`detail:${f.key}:`)).every((k) => list.includes(k))) && f.nav.includes(path));
 }

@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -187,6 +188,7 @@ export function DevicesManager({ disabled }: { disabled: boolean }) {
   const copy = (s: string) => { void navigator.clipboard.writeText(s); toast.success("Copied"); };
   return (
     <div className="space-y-3">
+      <div data-pf={pf("attendance", "Biometric device setup")} className="space-y-3">
       <h3 className="text-sm font-bold text-foreground">Biometric machines</h3>
       <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
         <p><b className="text-foreground">Wi-Fi / LAN machine (ZKTeco & other ADMS / Cloud push machines):</b> in the machine menu open Comm → Cloud Server Setting, add the machine here with its serial number (SN), then set Server address to <b className="text-foreground">{origin || "your app address"}/t/&lt;machine token&gt;</b> (use the Copy link button below), Port <b className="text-foreground">443</b> (HTTPS on). The secret token is required — machines without it are rejected. Punches arrive live.</p>
@@ -213,7 +215,8 @@ export function DevicesManager({ disabled }: { disabled: boolean }) {
           </div>
         ))}
       </div>
-      <FileImport devices={data?.devices ?? []} />
+      </div>
+      <div data-pf={pf("attendance", "Attendance file import")}><FileImport devices={data?.devices ?? []} /></div>
     </div>
   );
 }

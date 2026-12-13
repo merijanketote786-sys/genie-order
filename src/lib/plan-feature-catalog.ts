@@ -37,4 +37,15 @@ export const DETAIL_KEYS = [
   ...CORE_FEATURE_SECTIONS.flatMap((s) => s.features.map((f) => detailKey(s.key, f))),
   ...Object.entries(DETAILS).flatMap(([key, labels]) => labels.map((f) => detailKey(key, f))),
 ];
+/** Parts of the POS that every plan keeps: without them the app cannot bill, list or open. */
+const ALWAYS_ON: Record<string, string[]> = {
+  billing: ["New sale / invoice", "Product search", "Received / remaining amount", "Cash / credit payments"],
+  documents: ["Invoices list", "Print preview"],
+  products: ["Add / edit item", "Per-store stock", "Item numbering"],
+  parties: ["Customers / suppliers", "Party search"],
+  settings: ["Business details / logo"],
+  access: ["Store selection"],
+  app: ["POS dashboard", "Grouped side menu", "Offline transaction queue", "Offline stock / query cache", "Installable app", "Mobile / tablet layouts", "Portrait / landscape layouts"],
+};
+export const ALWAYS_ON_KEYS = Object.entries(ALWAYS_ON).flatMap(([key, labels]) => labels.map((f) => detailKey(key, f)));
 export { DETAILS };

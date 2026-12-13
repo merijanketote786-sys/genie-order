@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
@@ -85,12 +86,12 @@ function ExpensesPage() {
       {pc.node}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
-        <section className="grid gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3 lg:grid-cols-7">
-          <select className={posInput} value={f.storeId} onChange={(e) => setF({ ...f, storeId: e.target.value })} aria-label="Store">
+        <section data-pf={pf("expenses", "Expense entry")} className="grid gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3 lg:grid-cols-7">
+          <select data-pf={pf("expenses", "Store-wise expenses")} className={posInput} value={f.storeId} onChange={(e) => setF({ ...f, storeId: e.target.value })} aria-label="Store">
             <option value="">Select store</option>
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name}{s.kind === "godown" ? " (Godown)" : ""}</option>)}
           </select>
-          <select className={posInput} value={categories.includes(f.category) ? f.category : CUSTOM} onChange={(e) => setF({ ...f, category: e.target.value })} aria-label="Category">
+          <select data-pf={pf("expenses", "Expense categories")} className={posInput} value={categories.includes(f.category) ? f.category : CUSTOM} onChange={(e) => setF({ ...f, category: e.target.value })} aria-label="Category">
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
             <option value={CUSTOM}>+ Custom expense…</option>
           </select>
@@ -102,9 +103,9 @@ function ExpensesPage() {
           <Button className="h-10" onClick={add}><Plus /> Expense add</Button>
         </section>
 
-        <section className="space-y-3 rounded-xl border border-border bg-card p-3">
+        <section data-pf={pf("expenses", "Expense history")} className="space-y-3 rounded-xl border border-border bg-card p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <select className={`${posInput} w-44!`} value={filterStore} onChange={(e) => setFilterStore(e.target.value)} aria-label="Filter by store">
+            <select data-pf={pf("expenses", "Store-wise expenses")} className={`${posInput} w-44!`} value={filterStore} onChange={(e) => setFilterStore(e.target.value)} aria-label="Filter by store">
               <option value="">All stores</option>
               {allStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
@@ -134,7 +135,7 @@ function ExpensesPage() {
                         </span>
                       ) : (<>
                       <Button size="sm" variant="ghost" onClick={() => pc.preview({ kind: "expense", id: r.id, title: "Expense Voucher", number: `EXP-${r.id.slice(0, 6).toUpperCase()}`, date: r.date, meta: [["Store", storeName(r.storeId)], ["Category", r.category], ["Method", r.method], ["Status", r.status]], notes: r.description || undefined, totals: [{ label: "Amount", value: r.amount, bold: true }] })}>Print</Button>
-                      {r.status !== "cancelled" && stores.length > 1 ? <Button size="sm" variant="ghost" onClick={() => setMoving({ id: r.id, storeId: stores.find((s) => s.id !== r.storeId)?.id ?? "" })}><ArrowRightLeft className="size-4" /> Transfer</Button> : null}
+                      {r.status !== "cancelled" && stores.length > 1 ? <Button data-pf={pf("expenses", "Store-wise expenses")} size="sm" variant="ghost" onClick={() => setMoving({ id: r.id, storeId: stores.find((s) => s.id !== r.storeId)?.id ?? "" })}><ArrowRightLeft className="size-4" /> Transfer</Button> : null}
                       {r.status !== "cancelled" ? <Button size="sm" variant="ghost" onClick={async () => { if (!confirm("Cancel this expense?")) return; await cancelExpense({ data: { id: r.id } }); qc.invalidateQueries({ queryKey: ["expenses"] }); }}>Cancel</Button> : null}
                       </>)}
                     </td>

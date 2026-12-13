@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
 // Combined parties browser: sales and purchase records shown together by phone.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,7 +70,10 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   const [editBusy, setEditBusy] = useState(false);
 
   // Payment
-  const [dir, setDir] = useState<"in" | "out">("in");
+  const pfOn = usePlanOn();
+  const [dirRaw, setDir] = useState<"in" | "out">("in");
+  // Plan switch off: the payment box only offers the direction that is still on.
+  const dir = dirRaw === "in" ? (pfOn("parties", "Payment In") || !pfOn("parties", "Payment Out") ? "in" : "out") : (pfOn("parties", "Payment Out") || !pfOn("parties", "Payment In") ? "out" : "in");
   const [pay, setPay] = useState({ amount: "", method: "Cash", note: "" });
   const [invoiceRef, setInvoiceRef] = useState("");
   const [payBusy, setPayBusy] = useState(false);
@@ -200,6 +205,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   };
 
   const payNow = async () => {
+    if (!pfOn("parties", dir === "in" ? "Payment In" : "Payment Out")) return;
     const a = Number(pay.amount);
     if (!sel || !(a > 0) || payBusy) { if (!sel) toast.error("Select a party"); else if (!(a > 0)) toast.error("Enter a valid amount"); return; }
     setPayBusy(true);
@@ -293,6 +299,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   };
 
   const transactionActions = (r: Row) => {
+    if (!pfOn("parties", "Party transaction details")) return null;
     if (r.entity !== "sale" && !(r.entity === "payment" && r.standalone)) return null;
     return (
       <DropdownMenu>
@@ -389,7 +396,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
               <p>Parties ({list.length})</p>
               <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs"><span className="text-success">To receive {rs(toReceive)}</span><span className="text-destructive">To pay {rs(toPay)}</span></div>
             </div>
-            <Button size="sm" className="shrink-0" onClick={() => setAddOpen((o) => !o)}><UserPlus className="size-4" /> New</Button>
+            <Button data-pf={pf("parties", "Add / edit party")} size="sm" className="shrink-0" onClick={() => setAddOpen((o) => !o)}><UserPlus className="size-4" /> New</Button>
           </div>
           {addOpen ? (
             <div className="space-y-2 rounded-lg border border-primary p-2">
@@ -414,7 +421,7 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
                   </span>
                   <span className={`shrink-0 text-sm font-semibold ${p.balance > 0 ? "text-success" : "text-destructive"}`}>{rs(Math.abs(p.balance))}</span>
                 </Button>
-                <Button type="button" size="icon-sm" variant="ghost" disabled={editBusy} onClick={() => openEditDetails(p)} aria-label={`Edit details for ${p.name}`} title="Edit details"><Pencil className="size-4" /></Button>
+                <Button data-pf={pf("parties", "Add / edit party")} type="button" size="icon-sm" variant="ghost" disabled={editBusy} onClick={() => openEditDetails(p)} aria-label={`Edit details for ${p.name}`} title="Edit details"><Pencil className="size-4" /></Button>
               </li>
             ))}
           </ul>
@@ -431,9 +438,9 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
                 </div>
                 <span className={`text-sm font-bold ${sel.balance > 0 ? "text-success" : "text-destructive"}`}>{sel.balance > 0 ? "To receive" : "To pay"} {rs(Math.abs(sel.balance))}</span>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" disabled={editBusy} onClick={() => openEditDetails(sel)}><Pencil className="size-4" /> Edit details</Button>
-                  <Button size="sm" variant="outline" onClick={openAdjust}><Scale className="size-4" /> Adjust balance</Button>
-                  <Button size="sm" variant="outline" onClick={() => setStOpen((o) => !o)}><FileText className="size-4" /> Statement</Button>
+                  <Button data-pf={pf("parties", "Add / edit party")} size="sm" variant="outline" disabled={editBusy} onClick={() => openEditDetails(sel)}><Pencil className="size-4" /> Edit details</Button>
+                  <Button data-pf={pf("parties", "Party opening balance")} size="sm" variant="outline" onClick={openAdjust}><Scale className="size-4" /> Adjust balance</Button>
+                  <Button data-pf={pf("parties", "Party statement")} size="sm" variant="outline" onClick={() => setStOpen((o) => !o)}><FileText className="size-4" /> Statement</Button>
                   {can("view_reports") ? <Button size="sm" variant="outline" onClick={() => setProductParty(sel)}><BarChart3 /> Product activity</Button> : null}
                 </div>
               </div>
@@ -489,18 +496,18 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
               ) : null}
 
               <div className="grid gap-2 rounded-lg border border-border p-2">
-                <label className="text-sm">Invoice number / reference (optional)
+                <label data-pf={pf("parties", "Optional payment invoice reference")} className="text-sm">Invoice number / reference (optional)
                   <input aria-label="Invoice number / reference" disabled={payBusy} maxLength={100} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice number" />
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button type="button" size="sm" variant={dir === "in" ? "default" : "outline"} onClick={() => setDir("in")}><Wallet className="size-4" /> Payment In</Button>
-                  <Button type="button" size="sm" variant={dir === "out" ? "default" : "outline"} onClick={() => setDir("out")}><Wallet className="size-4" /> Payment Out</Button>
+                  <Button data-pf={pf("parties", "Payment In")} type="button" size="sm" variant={dir === "in" ? "default" : "outline"} onClick={() => setDir("in")}><Wallet className="size-4" /> Payment In</Button>
+                  <Button data-pf={pf("parties", "Payment Out")} type="button" size="sm" variant={dir === "out" ? "default" : "outline"} onClick={() => setDir("out")}><Wallet className="size-4" /> Payment Out</Button>
                 </div>
                   <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]">
                   <input className={inputCls} inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d.]/g, "") })} placeholder={dir === "in" ? "Amount received" : "Amount paid"} aria-label="Amount" />
                   <select className={inputCls} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} aria-label="Method">{methods.map((m) => <option key={m}>{m}</option>)}</select>
                   <input maxLength={180} className={inputCls} value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Note" />
-                  <Button disabled={payBusy} onClick={payNow}>{payBusy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
+                  <Button data-pf={dir === "in" ? pf("parties", "Payment In") : pf("parties", "Payment Out")} disabled={payBusy} onClick={payNow}>{payBusy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
                 </div>
               </div>
 

@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSideWork } from "@/components/side-work";
 import { useState } from "react";
@@ -169,9 +170,10 @@ function PosInvoicesPage() {
     else setEditSale(s);
   };
 
-  const item = (s: SaleRow, icon: React.ReactNode, label: string, onClick: () => void, danger = false) => (
+  const item = (s: SaleRow, icon: React.ReactNode, label: string, onClick: () => void, danger = false, gate?: string) => (
     <button
       key={label}
+      data-pf={gate}
       type="button"
       disabled={busy}
       onClick={() => { setMenuFor(null); onClick(); }}
@@ -189,6 +191,7 @@ function PosInvoicesPage() {
           {([false, true] as const).map((v) => (
             <button
               key={String(v)}
+              data-pf={v ? pf("documents", "Estimates list") : undefined}
               type="button"
               onClick={() => setEstimates(v)}
               className={`rounded-md px-4 py-1.5 text-sm font-semibold ${estimates === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
@@ -238,6 +241,7 @@ function PosInvoicesPage() {
                 </div>
                 {s.doc_type === "sale" ? (
                   <Button
+                    data-pf={pf("documents", "Invoice payment collection")}
                     size="sm"
                     disabled={busy || Number(s.balance) <= 0}
                     aria-label={`Payment In for ${s.doc_number}`}
@@ -247,7 +251,7 @@ function PosInvoicesPage() {
                     <Wallet /> Payment In
                   </Button>
                 ) : null}
-                <WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: cf.label, icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook }) }] : undefined} />
+                <span data-pf={pf("documents", "WhatsApp bill sharing")} className="contents"><WaTemplateButton compact label={`WhatsApp message for ${s.doc_number}`} getReceipt={() => saleToReceipt(s, business, cfg.business.currencySymbol || "Rs")} actions={cfOk ? [{ label: cf.label, icon: <Send />, disabled: cf.busy === s.id, onClick: () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook }) }] : undefined} /></span>
                 <div className="relative">
                   <button
                     title="Actions"
@@ -263,15 +267,15 @@ function PosInvoicesPage() {
                       <div className="absolute right-0 z-50 mt-1 w-56 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-xl">
                         {item(s, <ReceiptText className="size-4" />, "Preview", () => pc.preview(doc, true, cfOk ? cf.previewActions(s.id, s.doc_number, pushBook) : undefined))}
                         {item(s, <Printer className="size-4" />, "Reprint", () => pc.print(doc, { reprint: true }))}
-                        {item(s, <Download className="size-4" />, "PDF", () => pc.pdf(doc))}
-                        {item(s, <Share2 className="size-4" />, "Share", () => setShare(s))}
-                        {s.doc_type === "sale" && Number(s.balance) > 0 ? item(s, <Wallet className="size-4" />, "Receive Payment", () => setReceive(s)) : null}
-                        {item(s, <Pencil className="size-4" />, "Edit", () => openInBilling(s, false))}
-                        {isEstimate ? item(s, <FileInput className="size-4" />, "Convert to Invoice", () => openInBilling(s, true)) : null}
-                        {s.doc_type === "sale" ? item(s, <Truck className="size-4" />, "Create Shipment", () => setBook(saleBook(s))) : null}
-                        {cfOk ? item(s, <Send className="size-4" />, cf.label, () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook })) : null}
-                        {item(s, <Truck className="size-4" />, "Convert to D-O", () => pc.preview(challanDoc(s), false))}
-                        {!isEstimate ? item(s, <Ban className="size-4" />, "Cancel", () => void doCancel(s), true) : null}
+                        {item(s, <Download className="size-4" />, "PDF", () => pc.pdf(doc), false, pf("documents", "PDF download"))}
+                        {item(s, <Share2 className="size-4" />, "Share", () => setShare(s), false, pf("documents", "WhatsApp bill sharing"))}
+                        {s.doc_type === "sale" && Number(s.balance) > 0 ? item(s, <Wallet className="size-4" />, "Receive Payment", () => setReceive(s), false, pf("documents", "Invoice payment collection")) : null}
+                        {item(s, <Pencil className="size-4" />, "Edit", () => openInBilling(s, false), false, pf("documents", "Edit / cancel invoice"))}
+                        {isEstimate ? item(s, <FileInput className="size-4" />, "Convert to Invoice", () => openInBilling(s, true), false, pf("billing", "Estimate conversion")) : null}
+                        {s.doc_type === "sale" ? item(s, <Truck className="size-4" />, "Create Shipment", () => setBook(saleBook(s)), false, pf("courier", "Shipment booking")) : null}
+                        {cfOk ? item(s, <Send className="size-4" />, cf.label, () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook }), false, pf("courier", "ConfirmFlow order push")) : null}
+                        {item(s, <Truck className="size-4" />, "Convert to D-O", () => pc.preview(challanDoc(s), false), false, pf("documents", "D-O"))}
+                        {!isEstimate ? item(s, <Ban className="size-4" />, "Cancel", () => void doCancel(s), true, pf("documents", "Edit / cancel invoice")) : null}
                         {isEstimate ? item(s, <Trash2 className="size-4" />, "Delete", () => void doDelete(s), true) : null}
                       </div>
                     </>

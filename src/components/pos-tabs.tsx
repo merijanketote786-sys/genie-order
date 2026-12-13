@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -60,7 +62,10 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
     return c;
   };
 
-  const addTab = () => {
+  // Plan switch off: billing works with one bill at a time.
+  const tabsOn = usePlanOn()("billing", "Multiple bill tabs");
+  const addTab = (force = false) => {
+    if (!tabsOn && force !== true) return;
     focusTab.current = true;
     const id = ++seq.current;
     setTabs((t) => [...t, { id, label: Math.max(0, ...t.map((x) => x.label)) + 1 }]);
@@ -110,7 +115,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
       setPop(to);
       return true;
     },
-    openBill: () => { setPop(null); refreshBills(); addTabRef.current(); },
+    openBill: () => { setPop(null); refreshBills(); addTabRef.current(true); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
   const closeWork = () => { setPop(null); setDlg(null); refreshBills(); };
@@ -189,7 +194,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
             );
           })}
         </div>
-          <Button type="button" size="icon-sm" variant="outline" onClick={addTab} aria-label="New bill" title="New bill" className="mb-1 ml-1 size-10 shrink-0 rounded-md sm:size-8">
+          <Button data-pf={pf("billing", "Multiple bill tabs")} type="button" size="icon-sm" variant="outline" onClick={() => addTab()} aria-label="New bill" title="New bill" className="mb-1 ml-1 size-10 shrink-0 rounded-md sm:size-8">
             <Plus className="size-4" />
           </Button>
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>

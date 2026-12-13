@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { AppShell } from "@/components/app-shell";
@@ -26,6 +28,13 @@ import { findByCode } from "@/lib/product-codes";
 import { askReason } from "@/lib/ask-reason";
 import { purchaseSaveError } from "@/lib/purchase-save-guard";
 import { filterPurchaseHistory } from "@/lib/purchase-history";
+
+/** History menu actions and the plan switch each one belongs to. */
+const MENU_GATES: Record<string, string> = {
+  Preview: pf("purchases", "Purchase print / PDF"), Reprint: pf("purchases", "Purchase print / PDF"), PDF: pf("purchases", "Purchase print / PDF"), Share: pf("purchases", "Purchase print / PDF"),
+  Edit: pf("purchases", "Edit / cancel purchase"), Cancel: pf("purchases", "Edit / cancel purchase"),
+  Return: pf("purchases", "Purchase returns"), "Convert to purchase": pf("purchases", "Convert order to purchase"),
+};
 
 export const Route = createFileRoute("/_authenticated/purchases")({
   head: () => ({
@@ -128,6 +137,15 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   const subtotal = lines.reduce((s, l) => s + lineTotal(l), 0);
   const total = Math.max(0, subtotal - num(discount) + num(freight));
   const isOrder = docType === "order";
+  // Plan switches: a document type that is off cannot stay selected.
+  const pfOn = usePlanOn();
+  const typeOn = { purchase: pfOn("purchases", "New purchase"), order: pfOn("purchases", "Purchase orders"), return: pfOn("purchases", "Purchase returns") };
+  useEffect(() => {
+    if (typeOn[docType]) return;
+    const next = (["purchase", "order", "return"] as const).find((t) => typeOn[t]);
+    if (next) setDocType(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docType, typeOn.purchase, typeOn.order, typeOn.return]);
   const isCredit = method === "Credit";
   const paidNum = isOrder ? 0 : isCredit ? 0 : paid.trim() ? Math.min(num(paid), total) : total;
   const totalQty = lines.reduce((s, l) => s + num(l.qty), 0);
@@ -371,16 +389,16 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
             <div className="flex items-center gap-3">
               <p className="text-lg font-bold text-foreground">{isOrder ? "Purchase Order" : docType === "purchase" ? (refOrderId ? "Order → Purchase" : "Purchase") : "Purchase Return"}</p>
               <div className="inline-flex rounded-full border-2 border-primary p-0.5" role="tablist" aria-label="Document type">
-                 <button type="button" role="tab" aria-selected={docType === "purchase"} onClick={() => { if (docType !== "purchase") reset(); }} className={`rounded-full px-4 py-1.5 text-sm font-bold ${docType === "purchase" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Purchase</button>
-                <button type="button" role="tab" aria-selected={docType === "order"} onClick={() => { if (docType !== "order") { reset(); setDocType("order"); } }} className={`rounded-full px-4 py-1.5 text-sm font-bold ${docType === "order" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Order</button>
-                <button type="button" role="tab" aria-selected={docType === "return"} onClick={() => { setDocType("return"); setRefId(undefined); setRefOrderId(undefined); }} className={`rounded-full px-4 py-1.5 text-sm font-bold ${docType === "return" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Return</button>
+                 <button data-pf={pf("purchases", "New purchase")} type="button" role="tab" aria-selected={docType === "purchase"} onClick={() => { if (docType !== "purchase") reset(); }} className={`rounded-full px-4 py-1.5 text-sm font-bold ${docType === "purchase" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Purchase</button>
+                <button data-pf={pf("purchases", "Purchase orders")} type="button" role="tab" aria-selected={docType === "order"} onClick={() => { if (docType !== "order") { reset(); setDocType("order"); } }} className={`rounded-full px-4 py-1.5 text-sm font-bold ${docType === "order" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Order</button>
+                <button data-pf={pf("purchases", "Purchase returns")} type="button" role="tab" aria-selected={docType === "return"} onClick={() => { setDocType("return"); setRefId(undefined); setRefOrderId(undefined); }} className={`rounded-full px-4 py-1.5 text-sm font-bold ${docType === "return" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Return</button>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-3"><StoreSwitcher /><div className="text-right text-sm text-muted-foreground">Bill date <b className="text-foreground">{today}</b></div></div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-            <div className="relative min-w-0 flex-1 sm:min-w-[260px]">
+            <div data-pf={pf("purchases", "Supplier search")} className="relative min-w-0 flex-1 sm:min-w-[260px]">
                <input className={posInput} value={partySearch} aria-label="Party" placeholder="Search party by name or phone (optional for cash)" autoComplete="off" onFocus={() => setPartyOpen(true)} onBlur={() => setTimeout(() => setPartyOpen(false), 150)} onChange={(e) => { setPartySearch(e.target.value); setSelectedParty(null); setPartyIndex(0); setPartyOpen(true); }} onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setPartyIndex((i) => Math.max(0, Math.min(i + 1, partyOptions.length - 1))); } else if (e.key === "ArrowUp") { e.preventDefault(); setPartyIndex((i) => Math.max(i - 1, 0)); } else if (e.key === "Enter" && partyOptions[partyIndex]) { e.preventDefault(); pickParty(partyOptions[partyIndex]); } else if (e.key === "Escape") setPartyOpen(false); }} />
               {partyOpen && partyOptions.length > 0 ? <ul ref={partyRef} role="listbox" className="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg">{partyOptions.map((p, i) => <li key={`${p.source}-${p.id}`} role="option" aria-selected={partyIndex === i}><button type="button" className={`w-full rounded px-2 py-2 text-left text-sm ${partyIndex === i ? "bg-accent" : "hover:bg-accent"}`} onMouseDown={(e) => { e.preventDefault(); pickParty(p); }}>{p.name}{p.phone ? <span className="ml-2 text-xs text-muted-foreground">{p.phone}</span> : null}</button></li>)}</ul> : null}
             </div>
@@ -493,7 +511,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
           </div>
         </section>
 
-        <section className="rounded-xl border border-border bg-card p-3">
+        <section data-pf={pf("purchases", "Purchase history")} className="rounded-xl border border-border bg-card p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-bold text-foreground">Purchase history</p>
             <DateRangeFilter value={range} onChange={setRange} />
@@ -531,7 +549,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
                               ...(p.doc_type === "order" && p.status === "open" ? [[<ArrowRightLeft key="h" className="size-4" />, "Convert to purchase", () => run(() => startConvert(p))]] : []),
                               ...(p.doc_type === "order" && p.status !== "open" ? [] : [[<Ban key="g" className="size-4" />, "Cancel", () => doCancel(p), true]]),
                             ] as [React.ReactNode, string, () => void, boolean?][]).map(([icon, label, fn, danger]) => (
-                              <button key={label} type="button" onClick={() => { setMenuFor(null); fn(); }} className={`flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent ${danger ? "text-destructive" : "text-foreground"}`}>{icon} {label}</button>
+                              <button key={label} data-pf={MENU_GATES[label]} type="button" onClick={() => { setMenuFor(null); fn(); }} className={`flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent ${danger ? "text-destructive" : "text-foreground"}`}>{icon} {label}</button>
                             ))}
                           </div>
                         </>

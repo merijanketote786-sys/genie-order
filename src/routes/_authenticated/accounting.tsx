@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { csvSafe } from "@/lib/csv-safe";
 import { MoneyAccountsPanel } from "@/components/money-accounts";
@@ -51,6 +52,12 @@ const TABS: { id: string; label: string; perm: PosPerm }[] = [
   { id: "set", label: "Accounting Settings", perm: "view_accounting" },
 ];
 
+/** Accounting tabs that follow a plan switch. */
+const TAB_GATES: Record<string, string> = {
+  bank: pf("accounting", "Bank statement"), coa: pf("accounting", "Chart of accounts"), jr: pf("accounting", "Accounting journals"),
+  gl: pf("accounting", "Accounting journals"), tb: pf("accounting", "Trial balance"), pl: pf("accounting", "Profit & loss"), bs: pf("accounting", "Balance sheet"),
+};
+
 function csv(name: string, head: string[], rows: (string | number)[][]) {
   const esc = (v: string | number) => `"${csvSafe(v).replace(/"/g, '""')}"`;
   const blob = new Blob(["\ufeff" + [head, ...rows].map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" });
@@ -96,7 +103,7 @@ function AccountingPage() {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <nav className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1">
           {tabs.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} className={`shrink-0 rounded-md px-3 py-2 text-sm font-medium ${tab === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}>{t.label}</button>
+            <button key={t.id} data-pf={TAB_GATES[t.id]} onClick={() => setTab(t.id)} className={`shrink-0 rounded-md px-3 py-2 text-sm font-medium ${tab === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}>{t.label}</button>
           ))}
         </nav>
         {tab === "dash" && <Dashboard />}

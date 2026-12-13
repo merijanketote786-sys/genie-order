@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { findByCode, nextCodes, setWithCodes } from "@/lib/product-codes";
 import { ProductBarcodeInput } from "@/components/product-barcode-input";
 import { ScanButton } from "@/components/barcode-scanner";
@@ -425,7 +426,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto font-bold text-foreground">Bulk update items <span className="text-xs font-normal text-muted-foreground">{dirtyIds.length} changed</span>
           <span className="ml-2 hidden text-[11px] font-normal text-muted-foreground lg:inline">Keys: / search · Enter next row · Shift+Enter up · arrows move · Ctrl+S save</span></p>
-        <Button variant="destructive" onClick={() => del([...picked])} disabled={!picked.size || saving}><Trash2 /> Delete ({picked.size})</Button>
+        <Button data-pf={pf("products", "Smart item delete / inactivate")} variant="destructive" onClick={() => del([...picked])} disabled={!picked.size || saving}><Trash2 /> Delete ({picked.size})</Button>
         <Button variant="outline" onClick={() => setEdits({})} disabled={!dirtyIds.length || saving}>Reset</Button>
         <Button onClick={save} disabled={saving || !dirtyIds.length}>{saving ? "Saving..." : `Save (${dirtyIds.length})`}</Button>
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X /></Button>
@@ -436,7 +437,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         {COLS.find((c) => c.k === applyCol)?.num ? <select className={`${posInput} w-32`} value={applyMode} onChange={(e) => setApplyMode(e.target.value as "set")} aria-label="Method"><option value="set">This value</option><option value="pct" disabled={!mk.pctOn}>% increase/decrease</option><option value="add">+/− amount</option>{applyCol === "sale_price" || applyCol === "wholesale_price" ? <option value="cost" disabled={!mk.pctOn}>% over purchase price</option> : null}</select> : null}
         {applyCol === "unit" ? <UnitSelect className={`${posInput} w-40`} value={applyVal} onChange={setApplyVal} /> : <input type={COLS.find((c) => c.k === applyCol)?.date ? "date" : "text"} className={`${posInput} w-36`} value={applyVal} onChange={(e) => setApplyVal(e.target.value)} placeholder="Value" />}
         <Button variant="outline" onClick={applyAll}>Apply</Button>
-        <label className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent"><Upload className="size-4" /> Upload Excel / CSV
+        <label data-pf={pf("products", "CSV item / rate imports")} className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent"><Upload className="size-4" /> Upload Excel / CSV
           <input type="file" accept=".csv,text/csv,.xlsx,.xls" className="hidden" onChange={async (e) => {
             const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
             let all: string[][];
@@ -470,7 +471,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         }} />}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Show:</span>
-        <details className="relative">
+        <details data-pf={pf("products", "Multiple item filters")} className="relative">
           <summary className={`${posInput} w-60 cursor-pointer list-none truncate`} aria-label="Filter items">
             {fKinds.size === 0 ? "All items" : FILTERS.filter((f) => fKinds.has(f.k)).map((f) => f.label).join(", ")}
           </summary>
@@ -490,7 +491,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
         </select>
         <span className="text-xs text-muted-foreground">{list.length} of {pool.length} items shown</span>
       </div>
-      <div className={`flex flex-wrap items-center gap-3 rounded-lg border border-border p-2 text-xs text-muted-foreground ${mk.pctOn ? "" : "opacity-60"}`}>
+      <div data-pf={pf("products", "Bulk percentage pricing")} className={`flex flex-wrap items-center gap-3 rounded-lg border border-border p-2 text-xs text-muted-foreground ${mk.pctOn ? "" : "opacity-60"}`}>
         <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-2 py-1 font-medium text-foreground" title="Master switch: when off, no rate is calculated by percentage"><Switch checked={mk.pctOn} onCheckedChange={(v) => updMk({ pctOn: v })} aria-label="Apply rate by percentage" />Rate by %</label>
         <span className="font-medium text-foreground">Auto price from purchase price:</span>
         <label className="inline-flex items-center gap-1 whitespace-nowrap"><input type="checkbox" disabled={!mk.pctOn} checked={mk.saleOn} onChange={(e) => { updMk({ saleOn: e.target.checked }); setRowMk((m) => Object.fromEntries(Object.entries(m).map(([id, x]) => [id, { ...x, sale: undefined }]))); }} aria-label="Auto sale price for all" />Sale +<input className={`${posInput} h-8 w-16 px-1 text-right`} disabled={!mk.pctOn} value={mk.salePct} inputMode="decimal" onChange={(e) => updMk({ salePct: e.target.value })} aria-label="Sale price percent" />%</label>
@@ -535,7 +536,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
                       title={c.k === "stock_value" ? "Changing stock value will auto-calculate the purchase price" : undefined} onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} />}
                   </td>
                 ))}
-                <td className="px-1 py-1 text-center"><Button variant="ghost" size="icon" onClick={() => del([p.id])} aria-label={`Delete ${p.name}`}><Trash2 className="text-destructive" /></Button></td>
+                <td className="px-1 py-1 text-center"><Button data-pf={pf("products", "Smart item delete / inactivate")} variant="ghost" size="icon" onClick={() => del([p.id])} aria-label={`Delete ${p.name}`}><Trash2 className="text-destructive" /></Button></td>
               </tr>
             ); })}
           </tbody>

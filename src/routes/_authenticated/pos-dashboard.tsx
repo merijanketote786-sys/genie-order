@@ -5,6 +5,7 @@ import { PosSubnav, rs } from "@/components/pos-subnav";
 import { usePosAccess } from "@/components/pos-access";
 import { useMySubscription } from "@/components/subscription";
 import { navAllowed } from "@/lib/plan-features";
+import { pf, planFeatureOn } from "@/lib/plan-gate";
 import { getPosDashboard, type PosDashRow } from "@/lib/pos-dashboard.functions";
 import { Button } from "@/components/ui/button";
 import {
@@ -96,30 +97,31 @@ function PosDashboardPage() {
   const attOn = can("manage_expenses") && (config as unknown as { attendance?: { enabled?: boolean } }).attendance?.enabled !== false;
   const featuresOff = useMySubscription().data?.features_off;
   const planOn = (key: string) => navAllowed(featuresOff, key);
-  type Item = { label: string; icon: typeof Wallet; run: () => void; show?: boolean; nav?: string };
-  const G = (title: string, items: Item[]) => ({ title, items: items.filter((i) => i.show !== false && (!i.nav || planOn(i.nav))) });
+  const pfOn = (section: string, label: string) => planFeatureOn(featuresOff, section, label);
+  type Item = { label: string; icon: typeof Wallet; run: () => void; show?: boolean; nav?: string; gate?: boolean };
+  const G = (title: string, items: Item[]) => ({ title, items: items.filter((i) => i.show !== false && i.gate !== false && (!i.nav || planOn(i.nav))) });
   const groups = [
     G("Sales", [
       { label: "New Sale", icon: ShoppingCart, run: page("/pos", "New Sale"), nav: "/pos", show: can("view_pos") },
       { label: "Sale Return", icon: Undo2, run: page("/returns", "Sale Return"), nav: "/returns", show: can("create_sale") },
       { label: "Invoices", icon: FileText, run: page("/pos-invoices", "Invoices"), nav: "/pos-invoices", show: can("view_pos") },
-      { label: "Payment In", icon: ArrowDownLeft, run: () => { setPayDir("in"); setPayOpen(true); } },
+      { label: "Payment In", icon: ArrowDownLeft, run: () => { setPayDir("in"); setPayOpen(true); }, gate: pfOn("parties", "Payment In") },
     ]),
     G("Purchases", [
       { label: "Purchase", icon: Truck, run: page("/purchases", "Purchase"), nav: "/purchases", show: can("manage_purchases") },
-      { label: "Payment Out", icon: ArrowUpRight, run: () => { setPayDir("out"); setPayOpen(true); } },
+      { label: "Payment Out", icon: ArrowUpRight, run: () => { setPayDir("out"); setPayOpen(true); }, gate: pfOn("parties", "Payment Out") },
       { label: "Expense", icon: Receipt, run: page("/expenses", "Expenses"), nav: "/expenses", show: can("manage_expenses") },
     ]),
     G("Cash & Bank", [
-      { label: "Cash in hand", icon: Wallet, run: () => setPop({ title: "Cash in hand — till count", kind: "cash" }), show: can("view_reports") || can("manage_expenses") },
+      { label: "Cash in hand", icon: Wallet, run: () => setPop({ title: "Cash in hand — till count", kind: "cash" }), gate: pfOn("daybook", "Cash count"), show: can("view_reports") || can("manage_expenses") },
       { label: "Bank & cash accounts", icon: Landmark, run: () => setPop({ title: "Bank & cash accounts", kind: "bank" }), show: can("view_accounting") },
       { label: "Day Book", icon: Notebook, run: page("/daybook", "Day Book"), nav: "/daybook", show: can("view_reports") },
       { label: "Accounting", icon: Landmark, run: page("/accounting", "Accounting"), nav: "/accounting", show: can("view_accounting") },
     ]),
     G("Stock", [
       { label: "Items", icon: Package, run: () => setItemsOpen(true) },
-      { label: "Units", icon: Ruler, run: () => setPop({ title: "Units & conversions", kind: "units" }) },
-      { label: "Categories", icon: Tags, run: () => setPop({ title: "Item categories", kind: "categories" }) },
+      { label: "Units", icon: Ruler, run: () => setPop({ title: "Units & conversions", kind: "units" }), gate: pfOn("products", "Units / sub-units / conversions") },
+      { label: "Categories", icon: Tags, run: () => setPop({ title: "Item categories", kind: "categories" }), gate: pfOn("products", "Item categories") },
       { label: "Inventory", icon: Boxes, run: page("/inventory", "Inventory"), nav: "/inventory", show: can("edit_stock") },
       { label: "Stock transfer", icon: ArrowRightLeft, run: () => setTransferOpen(true), nav: "stock-transfer", show: can("edit_stock") },
       { label: "Manufacture", icon: Factory, run: () => setMfgOpen(true), nav: "manufacture", show: !!mfg?.canManufacture },
@@ -158,7 +160,7 @@ function PosDashboardPage() {
             <Button className="flex-1 justify-between" variant={menuOpen ? "default" : "outline"} onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}>
               <span className="flex items-center gap-2"><LayoutGrid className="size-4" /> Quick actions</span><ChevronDown className={`size-4 transition-transform ${menuOpen ? "rotate-180" : ""}`} />
             </Button>
-            <Button variant="outline" size="icon" onClick={() => { const n = view === "grid" ? "list" : "grid"; setView(n); setMenuOpen(true); try { localStorage.setItem("pos-quick-view", n); } catch { /* ignore */ } }} aria-label={view === "grid" ? "Show as list" : "Show as grid"} title={view === "grid" ? "List view" : "Grid view"}>{view === "grid" ? <List /> : <LayoutGrid />}</Button>
+            <Button data-pf={pf("app", "Quick actions list / grid")} variant="outline" size="icon" onClick={() => { const n = view === "grid" ? "list" : "grid"; setView(n); setMenuOpen(true); try { localStorage.setItem("pos-quick-view", n); } catch { /* ignore */ } }} aria-label={view === "grid" ? "Show as list" : "Show as grid"} title={view === "grid" ? "List view" : "Grid view"}>{view === "grid" ? <List /> : <LayoutGrid />}</Button>
             <Button variant="ghost" size="sm" onClick={() => q.refetch()} disabled={q.isFetching}><RefreshCw className={`size-4 ${q.isFetching ? "animate-spin" : ""}`} /> Refresh</Button>
           </div>
           {menuOpen && view === "grid" ? (
@@ -223,8 +225,9 @@ function PosDashboardPage() {
               <Stat label="Net profit (30d)" value={rs(d.month.profit)} tone={d.month.profit >= 0 ? "good" : "bad"} icon={<TrendingUp className="size-4" />} />
               <Stat label="Purchases (30d)" value={rs(d.month.purchases)} icon={<Truck className="size-4" />} />
               <Stat label="Expenses (30d)" value={rs(d.month.expenses)} icon={<Receipt className="size-4" />} />
-              <Stat label="To receive" value={rs(d.receivable)} hint={`${d.unpaidBills} unpaid bills`} icon={<Users className="size-4" />} />
-              <Stat label="To pay parties" value={rs(d.payable)} icon={<HandCoins className="size-4" />} />
+              <div data-pf={pf("credit", "Receivables")} className="contents"><Stat label="To receive" value={rs(d.receivable)} hint={`${d.unpaidBills} unpaid bills`} icon={<Users className="size-4" />} />
+</div>
+              <div data-pf={pf("credit", "Payables")} className="contents"><Stat label="To pay parties" value={rs(d.payable)} icon={<HandCoins className="size-4" />} /></div>
             </div>
 
             <div className="grid gap-4 xl:grid-cols-3">

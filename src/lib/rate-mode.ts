@@ -15,8 +15,8 @@ export function activePromo(p: DbProduct, online: boolean, day = todayIso()): nu
  * then online rates (when the Online toggle is on and set), then regular rates.
  * A discount sale active today replaces the retail rate (and the last rate if lower).
  */
-export function applyRateMode(p: DbProduct, opt: { online: boolean; lastRate?: number | undefined; day?: string }): DbProduct {
-  const promo = activePromo(p, opt.online, opt.day);
+export function applyRateMode(p: DbProduct, opt: { online: boolean; lastRate?: number | undefined; day?: string; promo?: boolean }): DbProduct {
+  const promo = opt.promo === false ? null : activePromo(p, opt.online, opt.day);
   if (opt.lastRate != null && opt.lastRate > 0) return { ...p, sale: promo != null && promo < opt.lastRate ? promo : opt.lastRate, wholesale: null };
   const sale = opt.online && p.onlineSale != null && p.onlineSale > 0 ? p.onlineSale : p.sale;
   const wholesale = opt.online && p.onlineWholesale != null && p.onlineWholesale > 0 ? p.onlineWholesale : p.wholesale ?? null;

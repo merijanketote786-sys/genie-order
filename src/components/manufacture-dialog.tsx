@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Factory, Search } from "lucide-react";
@@ -98,7 +99,7 @@ export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpe
                 onKeyDown={(e) => { if (e.key === "Enter") run(); }} placeholder={`Qty (${sel.unit}) · Enter to manufacture`}
                 className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm" />
             </label>
-            <Button className="w-full" onClick={run} disabled={busy || activeStore.isAllStores}><Factory className="size-4" /> {busy ? "Manufacturing…" : "Manufacture"}</Button>
+            <Button data-pf={pf("manufacturing", "Production")} className="w-full" onClick={run} disabled={busy || activeStore.isAllStores}><Factory className="size-4" /> {busy ? "Manufacturing…" : "Manufacture"}</Button>
             {activeStore.isAllStores ? <p className="text-xs text-destructive">Select a specific store before manufacturing.</p> : null}
           </div>
         )}

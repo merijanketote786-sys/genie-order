@@ -1,3 +1,4 @@
+import { ALWAYS_ON_KEYS } from "./plan-feature-catalog";
 import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
 import { PLAN_FEATURES } from "./plan-features";
@@ -33,6 +34,7 @@ describe("complete POS feature inventory", () => {
     for (const section of ALL_FEATURE_SECTIONS) for (const label of section.features) {
       const key = detailKey(section.key, label);
       const off = toggleDetail([], key, false);
+      if (ALWAYS_ON_KEYS.includes(key)) { assert.deepEqual(off, []); assert.equal(detailEnabled(off, section, label), true); continue; }
       assert.deepEqual(normalizeOff(off), [key]);
       assert.equal(detailEnabled(off, section, label), false);
       for (const sibling of section.features.filter((f) => f !== label)) assert.equal(detailEnabled(off, section, sibling), true);
@@ -54,7 +56,7 @@ describe("complete POS feature inventory", () => {
   });
   test("switching a complete category off and on clears stale child overrides", () => {
     const off = toggleSection([], "billing", false);
-    assert.equal(off.length, 22);
+    assert.equal(off.length, 18); // 22 billing features, 4 always on
     assert.deepEqual(toggleSection(off, "billing", true), []);
     const courier = toggleSection([], "courier", false);
     assert.equal(navAllowed(courier, "/shipments"), false);

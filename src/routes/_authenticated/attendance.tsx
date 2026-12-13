@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { AttendanceDialog, LabourManager, localDate } from "@/components/attendance";
 import { posInput, rs } from "@/components/pos-subnav";
@@ -66,13 +67,13 @@ function AttendancePage() {
       {pc.node}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <div className="flex flex-wrap items-center gap-2">
-          {allowed ? <Button onClick={() => setMarkOpen(true)}><CalendarCheck /> Mark attendance</Button> : null}
+          {allowed ? <Button data-pf={pf("attendance", "Attendance marking")} onClick={() => setMarkOpen(true)}><CalendarCheck /> Mark attendance</Button> : null}
           <Button variant="outline" size="sm" onClick={() => { setFrom(weekStart(today)); setTo(today); }}>This week</Button>
           <Button variant="outline" size="sm" onClick={() => { setFrom(today.slice(0, 8) + "01"); setTo(today); }}>This month</Button>
           <input type="date" className={`${posInput} w-40`} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
           <span className="text-sm">to</span>
           <input type="date" className={`${posInput} w-40`} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
-          <Button variant="outline" size="sm" onClick={printSheet}><Printer /> Salary sheet · Print / PDF</Button>
+          <Button data-pf={pf("attendance", "Salary sheet")} variant="outline" size="sm" onClick={printSheet}><Printer /> Salary sheet · Print / PDF</Button>
           {can("settings") ? <Button asChild variant="ghost" size="sm" className="ml-auto"><Link to="/pos-settings"><Settings2 /> Machines & settings</Link></Button> : null}
         </div>
         {(config as unknown as { attendance?: { postExpenses?: boolean } }).attendance?.postExpenses === false ? <p className="rounded-lg border border-border bg-muted/40 p-2 text-xs text-muted-foreground">Expenses link is OFF — salary payments are recorded here only.</p> : null}
@@ -111,7 +112,7 @@ function AttendancePage() {
           </section>
         ) : null}
 
-        <section className="rounded-xl border border-border bg-card p-3"><LabourManager /></section>
+        <section data-pf={pf("attendance", "Staff / labour register")} className="rounded-xl border border-border bg-card p-3"><LabourManager /></section>
       </div>
       <AttendanceDialog open={markOpen} onOpenChange={setMarkOpen} />
       {pay ? <PayDialog {...pay} from={from} to={to} methods={cfg.payMethods.filter((m) => m !== "Credit")} onClose={() => setPay(null)} /> : null}

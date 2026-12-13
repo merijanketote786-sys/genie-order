@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { ClipboardList, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export function DemandOrder({ products, threshold, storeName, ready, canOrder, r
       </div>}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
         <p className="text-sm"><b>{chosen.length}</b> selected · Amount <b>{rs(total)}</b></p>
-        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setSelected({})} disabled={!chosen.length}>Clear selection</Button><Button onClick={create} disabled={!ready || !canOrder || !chosen.length}><ClipboardList /> Create purchase order</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setSelected({})} disabled={!chosen.length}>Clear selection</Button><Button data-pf={pf("products", "Demand purchase-order selection")} onClick={create} disabled={!ready || !canOrder || !chosen.length}><ClipboardList /> Create purchase order</Button></div>
       </div>
       {!canOrder ? <p className="text-xs text-muted-foreground">Purchase access and one selected store are required to create an order.</p> : null}
       {draft ? <GuardedPopup open title="Demand Order — Purchase Order" onClose={() => { setDraft(null); refresh(); }}><EmbeddedShell.Provider value={true}><Suspense fallback={<p className="p-4">Opening purchase order…</p>}><PurchaseOrder embedded startDocType="order" initialLines={draft} initialNotes={`Demand order — ${storeName}`} /></Suspense></EmbeddedShell.Provider></GuardedPopup> : null}

@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -124,7 +125,7 @@ export function CourierSettings({ onClose, provider }: { onClose: () => void; pr
               </div>
             ))}
             <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-3">
-              {Object.keys(COURIER_NAMES).filter((c) => !provider || (provider === "postex" ? c === "postex" : c !== "postex")).map((c) => <Button key={c} variant="outline" size="sm" onClick={() => startNew(c)}>+ {COURIER_NAMES[c]}</Button>)}
+              {Object.keys(COURIER_NAMES).filter((c) => !provider || (provider === "postex" ? c === "postex" : c !== "postex")).map((c) => <Button key={c} data-pf={c === "custom" ? pf("courier", "Custom courier API configuration") : undefined} variant="outline" size="sm" onClick={() => startNew(c)}>+ {COURIER_NAMES[c]}</Button>)}
             </div>
             {q.data?.isAdmin && (q.data?.accounts.length ?? 0) > 0 ? (
               <div className="rounded-lg border border-border p-3 text-xs">

@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { usePosAccess } from "@/components/pos-access";
 import { isLowStock } from "@/lib/low-stock";
 import { findByCode, setWithCodes } from "@/lib/product-codes";
@@ -135,7 +136,7 @@ function InventoryPage() {
         <PosSubnav />
         <div className="flex gap-2" role="tablist" aria-label="Inventory sections">
           <Button role="tab" aria-selected={section === "inventory"} variant={section === "inventory" ? "default" : "outline"} onClick={() => setSection("inventory")}><Table2 /> Inventory</Button>
-          <Button role="tab" aria-selected={section === "demand"} variant={section === "demand" ? "default" : "outline"} onClick={() => setSection("demand")}><Plus /> Demand Order</Button>
+          <Button data-pf={pf("products", "Demand order")} role="tab" aria-selected={section === "demand"} variant={section === "demand" ? "default" : "outline"} onClick={() => setSection("demand")}><Plus /> Demand Order</Button>
         </div>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {[["Products", String(all.length)], ["Stock value (purchase)", rs(value)], ["Low stock", String(all.filter(isLow).length)], ["Out of stock", String(all.filter((p) => p.stock <= 0).length)]].map(([l, v]) => (
@@ -147,7 +148,7 @@ function InventoryPage() {
           {activeStore.isAllStores ? <span className="text-xs text-muted-foreground">Combined stock · select a store to make stock changes</span> : null}
           <StoreSwitcher />
           {section === "inventory" ? <><Button variant={adding ? "secondary" : "outline"} disabled={activeStore.isAllStores} onClick={() => setAdding((b) => !b)}><Plus /> New item</Button>
-          <Button variant={bulk ? "secondary" : "default"} disabled={activeStore.isAllStores} onClick={() => setBulk((b) => !b)}><Table2 /> {bulk ? "Close bulk update" : "Bulk update items"}</Button></> : null}
+          <Button data-pf={pf("products", "Bulk item update")} variant={bulk ? "secondary" : "default"} disabled={activeStore.isAllStores} onClick={() => setBulk((b) => !b)}><Table2 /> {bulk ? "Close bulk update" : "Bulk update items"}</Button></> : null}
         </div>
         <div className={section === "demand" ? "" : "hidden"}>
           <DemandOrder key={activeStore.isAllStores ? "all" : activeStore.store?.id ?? "loading"} products={all} threshold={cfg.inventory.lowStockThreshold} storeName={activeStore.isAllStores ? "All stores" : activeStore.store?.name ?? ""} ready={!!data && !!activeStore.stock} canOrder={can("manage_purchases") && !activeStore.isAllStores} refresh={refresh} />
@@ -162,8 +163,8 @@ function InventoryPage() {
                 <Search className="size-4 text-primary" /><input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { const p = findByCode(all, q); if (p) { e.preventDefault(); setSel(p.id); setEdit(toEdit(p)); } } }} placeholder="Name, item code, barcode, category" aria-label="Search products" />
               </label>
               <ScanButton label="Scan item barcode" size="icon-sm" onCode={scanFind} />
-              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-36!`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter"><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
-              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-40!`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category"><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
+              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-36!`} value={filter} onChange={(e) => setFilter(e.target.value as "all")} aria-label="Filter" data-pf={pf("products", "Low-stock / out-of-stock lists")}><option value="all">All</option><option value="low">Low stock</option><option value="out">Out of stock</option></select>
+              <select className={`${posInput} w-[calc(50%-0.25rem)]! sm:w-40!`} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category" data-pf={pf("products", "Item categories")}><option value="">Every category</option>{cats.map((c) => <option key={c}>{c}</option>)}</select>
               <Button variant="outline" onClick={exportCsv}><Download /> CSV</Button>
             </div>
             <div className="max-h-[32rem] overflow-auto">
@@ -197,7 +198,7 @@ function InventoryPage() {
                   <F k="minStock" label="Min stock (alert)" dec /><F k="taxPercent" label="Tax %" dec />
                 </div>
                 <Button onClick={saveEdit}>Details save</Button>
-                {mfgAdmin ? <MfgGate mode="use"><div id="mfg-box" className="space-y-2 rounded-lg border border-primary/40 p-2">
+                {mfgAdmin ? <MfgGate mode="use"><div data-pf={pf("manufacturing", "Production")} id="mfg-box" className="space-y-2 rounded-lg border border-primary/40 p-2">
                   <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Factory className="size-4 text-primary" /> Manufacture</p>
                   {hasRecipe.has(cur.id) ? (
                     <div className="flex flex-wrap items-center gap-2">
@@ -209,14 +210,14 @@ function InventoryPage() {
                     <p className="text-xs text-muted-foreground">No manufacturing setup for this item yet.{mfgSetup ? <> <Link to="/item-manufacturing" search={{ product: cur.id }} className="text-primary underline">Set up in Item Manufacturing</Link></> : " Ask the admin to set it up."}</p>
                   )}
                 </div></MfgGate> : null}
-                <div className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[auto_1fr_1fr_auto]">
+                <div data-pf={pf("products", "Stock adjustment")} className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[auto_1fr_1fr_auto]">
                   <select className={posInput} value={adj.kind} onChange={(e) => setAdj({ ...adj, kind: e.target.value })} aria-label="Adjustment type"><option value="adjust_in">Stock in (+)</option><option value="adjust_out">Stock out (−)</option><option value="damage">Damage (−)</option><option value="opening">Opening (+)</option></select>
                   <input className={posInput} value={adj.qty} inputMode="decimal" onChange={(e) => setAdj({ ...adj, qty: e.target.value })} placeholder={`Qty (${cur.unit})`} aria-label="Adjust qty" />
                   <input className={posInput} value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} placeholder="Reason" />
                   <Button onClick={doAdjust}>Update</Button>
                 </div>
-                <p className="text-sm font-bold text-foreground">Stock ledger</p>
-                <div className="max-h-72 overflow-auto">
+                <p data-pf={pf("products", "Product history")} className="text-sm font-bold text-foreground">Stock ledger</p>
+                <div data-pf={pf("products", "Product history")} className="max-h-72 overflow-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="text-left text-xs text-muted-foreground"><th>Date</th><th>Type</th><th>Note</th><th className="text-right">Qty</th><th className="text-right">Balance</th></tr></thead>
                     <tbody>

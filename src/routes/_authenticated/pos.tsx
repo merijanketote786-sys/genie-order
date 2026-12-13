@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { openWhatsApp } from "@/lib/whatsapp-open";
@@ -85,7 +87,7 @@ function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClo
               <p className="truncate font-semibold text-foreground">{d.doc_number} · {d.customer_name || "Walk-in"}</p>
               <p className="text-muted-foreground">Rs {money(d.grand_total)} · {new Date(d.created_at).toLocaleString("en-PK")}</p>
             </div>
-            <Button size="sm" onClick={() => onOpen(d, true)}>{kind === "held" ? "Open" : "Create invoice"}</Button>
+            <Button size="sm" onClick={() => onOpen(d, true)} data-pf={kind === "held" ? undefined : pf("billing", "Estimate conversion")}>{kind === "held" ? "Open" : "Create invoice"}</Button>
             <Button size="icon-sm" variant="ghost" onClick={() => close(d.id)} aria-label="Close"><Trash2 /></Button>
           </li>
         ))}
@@ -152,6 +154,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   const { can, config: posCfg, cfg } = usePosAccess();
   const pc = usePrintCenter();
   const cf = useConfirmFlowPush();
+  // Plan switches: a feature the business plan turned off is hidden and its rule is skipped.
+  const pfOn = usePlanOn();
   const [lastDoc, setLastDoc] = useState<PrintDoc | null>(null);
   const [pinNode, askPin] = usePinPrompt();
   const [unlocked, setUnlocked] = useState(false);
@@ -260,18 +264,23 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     } catch { toast.error("Could not save credit tax settings on this device"); }
   };
   const [customerRef, setCustomerRef] = useState("");
-  const lastRateRef = customerRef.trim();
+  const lastRateRef = pfOn("billing", "Customer rate reference") ? customerRef.trim() : "";
+  const lastRatesOn = pfOn("billing", "Customer previous rates");
   const lastRatePhone = customerPhone.replace(/\D/g, "");
   const { data: lastRatesData } = useQuery({
     queryKey: ["pos-last-rates", lastRateRef ? `ref:${lastRateRef.toLowerCase()}` : lastRatePhone],
     queryFn: () => getCustomerLastRates({ data: lastRateRef ? { phone: "", ref: lastRateRef } : { phone: lastRatePhone } }),
-    enabled: !!lastRateRef || (lastRatePhone.length >= 10 && lastRatePhone.length <= 15),
+    enabled: lastRatesOn && (!!lastRateRef || (lastRatePhone.length >= 10 && lastRatePhone.length <= 15)),
     staleTime: 60_000,
   });
-  const lastRates = lastRateRef || lastRatePhone.length >= 10 ? lastRatesData?.rates : undefined;
+  const lastRates = lastRatesOn && (lastRateRef || lastRatePhone.length >= 10) ? lastRatesData?.rates : undefined;
+  const onlineOn = onlineRates && pfOn("billing", "Online sale / wholesale rates");
+  const promoOn = pfOn("billing", "Dated promotional sale prices");
+  const minSaleOn = pfOn("billing", "Minimum sale price");
+  const wholesaleOn = pfOn("billing", "Retail / wholesale rates") && pfOn("billing", "Minimum wholesale quantity");
   const products = useMemo(
-    () => baseProducts.map((p) => applyRateMode(p, { online: onlineRates, lastRate: lastRates?.[p.name.trim().toLowerCase()] })),
-    [baseProducts, onlineRates, lastRates],
+    () => baseProducts.map((p) => applyRateMode(p, { online: onlineOn, promo: promoOn, lastRate: lastRates?.[p.name.trim().toLowerCase()] })),
+    [baseProducts, onlineOn, promoOn, lastRates],
   );
 
   const addParty = async () => {
@@ -357,7 +366,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
     const useRate = priceFor(p, r) != null ? r : rate;
     if (ov?.price != null) {
       price = ov.price;
-      if (p.minSalePrice != null && p.minSalePrice > 0 && price < p.minSalePrice) {
+      if (minSaleOn && p.minSalePrice != null && p.minSalePrice > 0 && price < p.minSalePrice) {
         toast.error(`${p.name}: min sale price Rs ${money(p.minSalePrice)} hai — is se kam rate nahi lag sakti`, { duration: 2500 });
         price = p.minSalePrice;
       }
@@ -367,8 +376,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       return;
     }
     const qty = ov?.qty != null && ov.qty > 0 ? ov.qty : 1;
-    const wholesalePrice = useRate === "sale" ? p.wholesale ?? null : null;
-    const wholesaleMinQty = useRate === "sale" ? p.wholesaleMinQty ?? null : null;
+    const wholesalePrice = wholesaleOn && useRate === "sale" ? p.wholesale ?? null : null;
+    const wholesaleMinQty = wholesaleOn && useRate === "sale" ? p.wholesaleMinQty ?? null : null;
     const unitOverride = ov?.unit && ov.unit !== p.unit ? ov.unit : undefined;
     setCart((prev) => {
       const key = `${p.name}|${useRate}`;
@@ -541,7 +550,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
   const handleCode = (raw: string) => {
     try {
-      const measured = parseWeightBarcode(raw, cfg.pos.weightBarcode);
+      const measured = parseWeightBarcode(raw, pfOn("billing", "Scale barcodes") ? cfg.pos.weightBarcode : { ...cfg.pos.weightBarcode, enabled: false });
       if (measured) {
         const matches = products.filter((p) => p.sku === measured.productCode || p.barcode === measured.productCode);
         const p = matches[0];
@@ -620,7 +629,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
       prev.map((l) => {
         if (l.key !== key) return l;
         // Min sale price se neeche rate jaane na dein
-        if (v.price != null && l.minSalePrice != null && l.minSalePrice > 0 && v.price < l.minSalePrice) {
+        if (minSaleOn && v.price != null && l.minSalePrice != null && l.minSalePrice > 0 && v.price < l.minSalePrice) {
           toast.error(`${l.name}: min sale price Rs ${money(l.minSalePrice)} hai — is se kam rate nahi lag sakti`, { duration: 2500 });
           v = { ...v, price: l.minSalePrice };
         }
@@ -630,7 +639,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
   const pre = totals(cart, 0, 0);
   const discAmt = billDiscountAmount(discType === "pct" ? (pre.subtotal + pre.taxTotal) * Math.min(100, n(billDiscount)) / 100 : n(billDiscount), pre.subtotal + pre.taxTotal);
-  const baseCustomFields = cfg.printing.customFields
+  const customChargesOn = pfOn("billing", "Custom invoice charges");
+  const baseCustomFields = (customChargesOn ? cfg.printing.customFields : [])
     .map((field, index) => ({
       ...field,
       value: customFieldValues[index] ?? field.value ?? "",
@@ -646,8 +656,9 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   const paidNum = payParts.filter((p) => p.method !== "Credit").reduce((s, p) => s + p.amount, 0);
   const preCredit = totals(cart, discAmt, n(delivery), customChargesTotal(baseCustomFields)).total;
   const creditPct = Math.min(100, Math.max(0, n(creditTaxPct)));
-  const creditName = creditTaxName.trim() || DEFAULT_CREDIT_TAX.name;
-  const { remaining: creditBase, tax: creditTax } = creditTaxBreakdown(preCredit, paidNum, { enabled: creditTaxEnabled, percent: creditPct });
+  const creditName = (pfOn("billing", "Custom credit charge name") ? creditTaxName.trim() : "") || DEFAULT_CREDIT_TAX.name;
+  const creditOn = pfOn("billing", "Credit charge on remaining amount");
+  const { remaining: creditBase, tax: creditTax } = creditTaxBreakdown(preCredit, paidNum, { enabled: creditTaxEnabled && creditOn, percent: creditPct });
   const billCustomFields = creditTax > 0 ? [...baseCustomFields, { label: `${creditName} (${creditPct}%)`, value: String(creditTax), addToTotal: true, show: true, enabled: true }] : baseCustomFields;
   const customCharges = customChargesTotal(billCustomFields);
   const { subtotal, taxTotal, itemDiscount, total } = totals(cart, discAmt, n(delivery), customCharges);
@@ -731,6 +742,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   const [askConvert, convertConfirmEl] = useConvertConfirm();
   const checkout = async (rawKind: "sale" | "held" | "quotation", print: boolean) => {
     const kind = estimate && rawKind === "sale" ? "quotation" : rawKind;
+    if (kind === "held" && !pfOn("billing", "Hold / restore bill")) return;
+    if (kind === "quotation" && !editing && !pfOn("billing", "Estimate / quotation")) return;
     if (!cart.length || saving || submitLock.current) return;
     if (activeStore.isAllStores) return toast.error("Select a specific store before saving this bill");
     if (kind === "sale" && pays.every((p) => !p.amount.trim())) {
@@ -894,8 +907,8 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
   shortcutsRef.current = cfg.pos.shortcuts;
   const custRef = useRef<HTMLDivElement>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  const keysRef = useRef({ checkout, reset, setEstimate, setPartyOpen, setDocsOpen, setGuideOpen, setCart });
-  keysRef.current = { checkout, reset, setEstimate, setPartyOpen, setDocsOpen, setGuideOpen, setCart };
+  const keysRef = useRef({ checkout, reset, setEstimate, setPartyOpen, setDocsOpen, setGuideOpen, setCart, pfOn });
+  keysRef.current = { checkout, reset, setEstimate, setPartyOpen, setDocsOpen, setGuideOpen, setCart, pfOn };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!activeRef.current) return;
@@ -921,9 +934,9 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
         else if (key === "s" || key === "i") act(() => scanRef.current?.focus());
         else if (key === "m") act(focusPay);
         else if (key === "p") act(() => k.setPartyOpen((o) => !o));
-        else if (key === "e") act(() => k.setEstimate((v) => !v));
-        else if (key === "h") act(() => k.setDocsOpen("held"));
-        else if (key === "q") act(() => k.setDocsOpen("quotation"));
+        else if (key === "e") act(() => { if (k.pfOn("billing", "Estimate / quotation")) k.setEstimate((v) => !v); });
+        else if (key === "h") act(() => { if (k.pfOn("billing", "Hold / restore bill")) k.setDocsOpen("held"); });
+        else if (key === "q") act(() => { if (k.pfOn("billing", "Estimate / quotation")) k.setDocsOpen("quotation"); });
         else if (key === "n") act(() => k.reset());
         else if (key === "k") act(() => k.setGuideOpen((o) => !o));
       }
@@ -991,7 +1004,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               />
               <span className="border-l border-border pl-3">{new Date().toLocaleDateString("en-PK")}</span>
               <Button type="button" size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setGuideOpen(true)} title="Keyboard shortcuts (F1)"><Keyboard /> Shortcuts (F1)</Button>
-              <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
+              <label data-pf={pf("billing", "Online sale / wholesale rates")} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
                 <Switch checked={onlineRates} onCheckedChange={setOnlineRates} aria-label="Online rates" />
                 Online rates
               </label>
@@ -1003,7 +1016,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <div className="min-w-[140px] flex-[1.3_1_0%]"><PosCustomerSearch field="name" className={inputCls} value={customerName} onChange={(v) => { setCustomerName(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Customer name" /></div>
               <div className="min-w-[110px] flex-[1_1_0%]"><PosCustomerSearch field="phone" className={inputCls} value={customerPhone} onChange={(v) => { setCustomerPhone(v); clearPickedDetails(); }} onPick={pickCustomer} placeholder="Phone" /></div>
               <ContactPickButton onPick={(c) => { setCustomerName(c.name); setCustomerPhone(c.phone); clearPickedDetails(); }} />
-              <div className="min-w-[90px] flex-[1_1_0%]"><input aria-label="Customer reference number" title="Customer reference no. — uses this customer's previous rates on any phone" className={inputCls} value={customerRef} onChange={(e) => setCustomerRef(e.target.value.slice(0, 40))} placeholder="Ref no." /></div>
+              <div data-pf={pf("billing", "Customer rate reference")} className="min-w-[90px] flex-[1_1_0%]"><input aria-label="Customer reference number" title="Customer reference no. — uses this customer's previous rates on any phone" className={inputCls} value={customerRef} onChange={(e) => setCustomerRef(e.target.value.slice(0, 40))} placeholder="Ref no." /></div>
               {balance?.found && Math.abs(balance.balance) > 0.009 ? (
                 <span title="Customer outstanding balance before this bill" className={`inline-flex shrink-0 items-center self-center rounded-full border px-3 py-1 text-xs font-semibold ${balance.balance > 0 ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary"}`}>
                   {balance.balance > 0 ? "Dues" : "Advance"}: Rs {money(Math.abs(balance.balance))}
@@ -1046,10 +1059,10 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             ) : null}
             <div className="mt-6 flex w-fit max-w-full gap-1 rounded-lg border-2 border-primary bg-muted p-1.5 shadow-sm" role="group" aria-label="Document type">
               <Button type="button" size="sm" variant={estimate ? "ghost" : "default"} aria-pressed={!estimate} onClick={() => setEstimate(false)} className="min-w-24 shadow-sm">Invoice</Button>
-              <Button type="button" size="sm" variant={estimate ? "default" : "ghost"} aria-pressed={estimate} onClick={() => setEstimate(true)} className="min-w-24 shadow-sm">Estimate</Button>
-              <Button type="button" size="sm" variant="ghost" disabled={!cart.length} onClick={() => pc.preview(toChallan(receiptToDoc(receipt(displayedNumber || editing?.number || "Draft"), { date: new Date() })), false)} className="min-w-24 shadow-sm">D-O</Button>
+              <Button type="button" size="sm" variant={estimate ? "default" : "ghost"} aria-pressed={estimate} onClick={() => setEstimate(true)} className="min-w-24 shadow-sm" data-pf={pf("billing", "Estimate / quotation")}>Estimate</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={!cart.length} onClick={() => pc.preview(toChallan(receiptToDoc(receipt(displayedNumber || editing?.number || "Draft"), { date: new Date() })), false)} className="min-w-24 shadow-sm" data-pf={pf("documents", "D-O")}>D-O</Button>
             </div>
-            <p className="mt-1 hidden text-[11px] text-muted-foreground sm:block"><K>Alt+E</K> switch Invoice / Estimate</p>
+            <p data-pf={pf("billing", "Estimate / quotation")} className="mt-1 hidden text-[11px] text-muted-foreground sm:block"><K>Alt+E</K> switch Invoice / Estimate</p>
             <BarcodeScannerDialog
               open={camOpen}
               onOpenChange={setCamOpen}
@@ -1153,7 +1166,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                  <div className="billing-entry mgrid grid grid-cols-[36px_minmax(190px,2.4fr)_minmax(92px,0.9fr)_minmax(92px,0.9fr)_minmax(96px,1fr)_minmax(104px,1fr)_minmax(104px,1fr)_minmax(104px,1fr)_42px] items-center py-2.5 max-md:py-3">
                    <span className="px-1 text-center"><span className="mx-auto grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><Zap className="size-4" /></span></span>
                   <div className="flex min-w-0 items-center gap-1 border-r border-border px-1.5">
-                    <Button type="button" size="icon-sm" variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => setCamOpen(true)} aria-label="Scan barcode with camera" title="Scan barcode with camera" className="size-9 shrink-0 rounded-sm border-primary/40 text-primary"><ScanBarcode className="size-4" /></Button>
+                    <Button data-pf={pf("billing", "Barcode scanning")} type="button" size="icon-sm" variant="outline" onMouseDown={(e) => e.preventDefault()} onClick={() => setCamOpen(true)} aria-label="Scan barcode with camera" title="Scan barcode with camera" className="size-9 shrink-0 rounded-sm border-primary/40 text-primary"><ScanBarcode className="size-4" /></Button>
               <input
                 ref={scanRef}
                 autoFocus
@@ -1176,7 +1189,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                     e.preventDefault();
                     const t = term.trim().toLowerCase();
                     const scale = cfg.pos.weightBarcode;
-                    const scan = (scale.enabled && !!scale.prefix && t.startsWith(scale.prefix)) || products.some((p) => p.barcode?.toLowerCase() === t || p.sku?.toLowerCase() === t) || !!links[t.toUpperCase()];
+                    const scan = (scale.enabled && pfOn("billing", "Scale barcodes") && !!scale.prefix && t.startsWith(scale.prefix)) || products.some((p) => p.barcode?.toLowerCase() === t || p.sku?.toLowerCase() === t) || !!links[t.toUpperCase()];
                     if (!staged && scan && handleCode(term)) {
                       setDropOpen(false); setHi(-1);
                     } else if (staged && t === staged.name.toLowerCase()) {
@@ -1374,7 +1387,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             <div className="space-y-4">
 
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-muted-foreground">
+              <label data-pf={pf("billing", "Item / bill discounts")} className="text-xs text-muted-foreground">
                 <span className="flex items-center justify-between">Bill discount
                   <span className="flex gap-0.5">
                     {(["amt", "pct"] as const).map((k) => (
@@ -1387,11 +1400,11 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               <div className="text-xs text-muted-foreground"><span className="flex items-center justify-between">Delivery<ShippingCalcButton onUse={(a) => setDelivery(String(a))} /></span><input aria-label="Delivery" className={inputCls} value={delivery} onChange={(e) => setDelivery(e.target.value)} inputMode="decimal" placeholder="0" /></div>
             </div>
 
-            <div className="space-y-3 border-t border-border pt-3">
+            <div data-pf={pf("billing", "Credit charge on remaining amount")} className="space-y-3 border-t border-border pt-3">
               <label className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">
                 <span className="min-w-0 break-words">{creditName}</span> <Switch checked={creditTaxEnabled} onCheckedChange={setCreditTaxEnabled} aria-label="Enable credit tax" />
               </label>
-              <label className="block text-xs text-muted-foreground">Tax / charge name
+              <label data-pf={pf("billing", "Custom credit charge name")} className="block text-xs text-muted-foreground">Tax / charge name
                 <input aria-label="Tax or charge name" className={inputCls} value={creditTaxName} onChange={(e) => setCreditTaxName(e.target.value)} placeholder="Credit tax" />
               </label>
               <div className="flex items-end gap-2">
@@ -1416,7 +1429,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
               {paidNum < total ? <Row a="Outstanding (credit)" b={`Rs ${money(total - paidNum)}`} /> : null}
             </div>
 
-            {cfg.printing.customFields.some((field) => field.show !== false) ? (
+            {customChargesOn && cfg.printing.customFields.some((field) => field.show !== false) ? (
               <div className="space-y-2 border-t border-border pt-4">
                 <p className="text-xs font-bold text-foreground">Custom invoice fields</p>
                 {cfg.printing.customFields.map((field, index) => field.show === false ? null : (
@@ -1463,15 +1476,15 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
             <Button size="lg" className="h-12 w-full text-base" disabled={!cart.length || saving} onClick={() => checkout("sale", true)}><Printer /> {estimate ? "Save + Print Estimate (F9)" : "Save + Print (F9)"} — Rs {money(total)}</Button>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
               <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("sale", false)}><Save /> Save</Button>
-              <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("held", false)}><Pause /> Hold (F10)</Button>
-              <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)}><FileText /> Quotation</Button>
+              <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("held", false)} data-pf={pf("billing", "Hold / restore bill")}><Pause /> Hold (F10)</Button>
+              <Button variant="outline" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)} data-pf={pf("billing", "Estimate / quotation")}><FileText /> Quotation</Button>
             </div>
             {cf.available && (cf.isConfirmFlow || !estimate) ? <Button variant="secondary" className="w-full" disabled={!cart.length || saving || !!cf.busy} onClick={() => pushDraft("")}><Send /> {cf.label}</Button> : null}
-            <WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available && (cf.isConfirmFlow || !estimate) ? [{ label: cf.label, icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} />
+            <div data-pf={pf("documents", "WhatsApp bill sharing")}><WaTemplateButton disabled={!cart.length} getReceipt={() => receipt(displayedNumber || editing?.number || "Draft")} actions={cf.available && (cf.isConfirmFlow || !estimate) ? [{ label: cf.label, icon: <Send />, disabled: saving || !!cf.busy, onClick: pushDraft }] : undefined} /></div>
             <p className="text-[11px] text-muted-foreground"><K>Ctrl+S</K> / <K>F9</K> save + print · <K>Ctrl+Enter</K> save without print · <K>Ctrl+Shift+H</K> hold · <K>Alt+N</K> new bill</p>
             <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-3">
-              <Button variant="ghost" size="sm" onClick={() => setDocsOpen("held")}><FolderOpen /> Held bills</Button>
-              <Button variant="ghost" size="sm" onClick={() => setDocsOpen("quotation")}><FolderOpen /> Quotations</Button>
+              <Button data-pf={pf("billing", "Hold / restore bill")} variant="ghost" size="sm" onClick={() => setDocsOpen("held")}><FolderOpen /> Held bills</Button>
+              <Button data-pf={pf("billing", "Estimate / quotation")} variant="ghost" size="sm" onClick={() => setDocsOpen("quotation")}><FolderOpen /> Quotations</Button>
               <Button variant="ghost" size="sm" onClick={() => reset()}><RotateCcw /> New (F2)</Button>
             </div>
             <p className="text-[11px] text-muted-foreground"><K>Alt+H</K> held bills · <K>Alt+Q</K> quotations · <K>F1</K> full shortcut guide</p>
@@ -1481,9 +1494,9 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                 <span className="font-semibold">Last: {last.invoiceNumber}</span>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.print(lastDoc, { reprint: true })}><Printer /> Reprint</Button>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true, lastDoc.kind === "pos" || lastDoc.kind === "quotation" ? cf.previewActions(lastDoc.id, last.invoiceNumber, lastDoc.kind === "pos" && last ? receiptBook(last, lastDoc.id ?? null) : undefined) : undefined)}><ReceiptText /> Preview</Button>
-                <Button size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
+                <Button data-pf={pf("documents", "PDF download")} size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => share(last)}><Share2 /> Share</Button>
-                <Button size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
+                <Button data-pf={pf("documents", "WhatsApp bill sharing")} size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
                 {cf.available && (lastDoc?.kind === "pos" || (cf.isConfirmFlow && lastDoc?.kind === "quotation")) && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber, book: lastDoc.kind === "pos" ? receiptBook(last, lastDoc.id!) : undefined })}><Send /> {cf.label}</Button> : null}
               </div>
             ) : null}
@@ -1544,8 +1557,8 @@ function CartRow({ index, line, focus, onFocused, onDone, onPatch, onRemove, loc
       </div>
       {(showNote || taxRates.length > 0 || line.discount > 0) ? <div className="flex flex-wrap items-end gap-3 px-10 pb-2">
         {showNote ? <input className={`${small} min-w-44 flex-1`} value={line.note ?? ""} placeholder="Item note (will print on receipt)" onChange={(e) => onPatch(line.key, { note: e.target.value })} aria-label="Item note" /> : null}
-        <label className="text-[11px] text-muted-foreground">Discount<input className={`${small} block w-20`} value={line.discount ? String(line.discount) : ""} placeholder="0" readOnly={lockDisc} onFocus={() => { if (lockDisc) onUnlock?.(); }} inputMode="decimal" onChange={(e) => onPatch(line.key, { discount: n(e.target.value) })} aria-label="Discount" /></label>
-        {taxRates.length ? <label className="text-[11px] text-muted-foreground">Tax<select className={`${small} block w-24`} value={line.taxPercent ?? 0} onChange={(e) => onPatch(line.key, { taxPercent: Number(e.target.value) })} aria-label="Tax">{[...taxRates, ...(taxRates.some((t) => t.pct === (line.taxPercent ?? 0)) ? [] : [{ name: `${line.taxPercent}%`, pct: line.taxPercent ?? 0 }])].map((t) => <option key={t.name + t.pct} value={t.pct}>{t.name}</option>)}</select></label> : null}
+        <label data-pf={pf("billing", "Item / bill discounts")} className="text-[11px] text-muted-foreground">Discount<input className={`${small} block w-20`} value={line.discount ? String(line.discount) : ""} placeholder="0" readOnly={lockDisc} onFocus={() => { if (lockDisc) onUnlock?.(); }} inputMode="decimal" onChange={(e) => onPatch(line.key, { discount: n(e.target.value) })} aria-label="Discount" /></label>
+        {taxRates.length ? <label data-pf={pf("billing", "Inclusive / exclusive item tax")} className="text-[11px] text-muted-foreground">Tax<select className={`${small} block w-24`} value={line.taxPercent ?? 0} onChange={(e) => onPatch(line.key, { taxPercent: Number(e.target.value) })} aria-label="Tax">{[...taxRates, ...(taxRates.some((t) => t.pct === (line.taxPercent ?? 0)) ? [] : [{ name: `${line.taxPercent}%`, pct: line.taxPercent ?? 0 }])].map((t) => <option key={t.name + t.pct} value={t.pct}>{t.name}</option>)}</select></label> : null}
       </div> : <div className="px-10 pb-2"><Button size="sm" variant="ghost" className="h-6 px-0 text-xs text-muted-foreground" onClick={() => setShowNote(true)}>Discount / details</Button></div>}
     </div>
   );

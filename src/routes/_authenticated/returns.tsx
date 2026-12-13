@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { AppShell } from "@/components/app-shell";
@@ -71,7 +73,10 @@ function ReturnsPage() {
   const [freeLines, setFreeLines] = useState<Array<{ productId: string; name: string; unit: string; qty: number; rate: number }>>([]);
   const itemRef = useRef<HTMLInputElement>(null);
   const guardNode = useUnsavedGuard(freeLines.length > 0 || Object.values(qty).some((v) => Number(v) > 0), () => submit());
-  const [mode, setMode] = useState<"refund" | "credit">("refund");
+  const pfOn = usePlanOn();
+  const [modeRaw, setMode] = useState<"refund" | "credit">("refund");
+  // Plan switch off: returns can only be credited to the customer account.
+  const mode = pfOn("returns", "Refunds") ? modeRaw : "credit";
   const [method, setMethod] = useState("Cash");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -141,6 +146,7 @@ function ReturnsPage() {
   const submit = async () => {
     if (lockRef.current || (saleId ? !lines.length : !freeLines.length)) return;
     if (total <= 0 || total > 1e9) return toast.error("Enter a valid positive refund total");
+    if (!saleId && !pfOn("returns", "Bill-free sale return")) return toast.error("Select the original bill first");
     if (!saleId && mode === "credit" && !customerId) return toast.error("Select a saved customer for account credit");
     lockRef.current = true;
     setSaving(true);
@@ -152,7 +158,7 @@ function ReturnsPage() {
       if (isQueued(out)) toast.info(`Offline — ${out.number} saved on this device, will sync when internet returns`);
       opRef.current = newRef();
       toast.success(`Return saved: ${r.number} — ${rs(r.total)}`);
-      pc.afterSave({
+      if (pfOn("returns", "Return print / PDF")) pc.afterSave({
         kind: "return", title: "Sales Return", number: r.number, date: new Date(),
         meta: [["Original bill", sale?.sale?.number ?? "Not linked"], ["Mode", mode === "refund" ? `Refund (${method})` : "Customer credit"]],
         party: (sale?.sale?.customerName || customerName) ? { label: "Customer", name: sale?.sale?.customerName || customerName, phone: sale?.sale?.customerPhone || customerPhone || undefined } : undefined,
@@ -194,8 +200,8 @@ function ReturnsPage() {
           </div>
 
           <div className="relative space-y-2 px-4 py-3">
-            {!saleId ? <div className="grid gap-2 sm:grid-cols-2"><PosCustomerSearch field="name" value={customerName} onChange={(v) => { setCustomerName(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer name (optional)" className={cell} /><PosCustomerSearch field="phone" value={customerPhone} onChange={(v) => { setCustomerPhone(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer phone (optional)" className={cell} /><ContactPickButton onPick={(c) => { setCustomerId(null); setCustomerName(c.name); setCustomerPhone(c.phone); }} /></div> : null}
-            <label className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:border-primary">
+            {!saleId ? <div data-pf={pf("returns", "Bill-free sale return")} className="grid gap-2 sm:grid-cols-2"><PosCustomerSearch field="name" value={customerName} onChange={(v) => { setCustomerName(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer name (optional)" className={cell} /><PosCustomerSearch field="phone" value={customerPhone} onChange={(v) => { setCustomerPhone(v); setCustomerId(null); }} onPick={(c) => { setCustomerId(c.id); setCustomerName(c.name || ""); setCustomerPhone(c.phone); }} placeholder="Customer phone (optional)" className={cell} /><ContactPickButton onPick={(c) => { setCustomerId(null); setCustomerName(c.name); setCustomerPhone(c.phone); }} /></div> : null}
+            <label data-pf={pf("returns", "Linked invoice return")} className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:border-primary">
               <Search className="size-4 text-primary" />
               <input className="min-w-0 flex-1 bg-transparent text-sm outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Optional: search original bill by number, customer or phone" aria-label="Search bill" />
             </label>
@@ -263,7 +269,7 @@ function ReturnsPage() {
             <div className="grid gap-4 p-4 md:grid-cols-2">
               <div className="space-y-2">
                 <select className={posInput} value={mode} onChange={(e) => setMode(e.target.value as "refund" | "credit")} aria-label="Return mode">
-                  <option value="refund">Money back (refund)</option>
+                  <option value="refund" data-pf={pf("returns", "Refunds")}>Money back (refund)</option>
                   <option value="credit" disabled={saleId ? !sale?.sale.hasCustomer : !customerId}>Credit to customer account</option>
                 </select>
                 {mode === "refund" ? <select className={posInput} value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Refund method">{PAY_OPTS.map((m) => <option key={m}>{m}</option>)}</select> : null}

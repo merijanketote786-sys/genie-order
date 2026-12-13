@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,14 +102,15 @@ const cancelOrder = async (qc: ReturnType<typeof useQueryClient>, id: string, re
 
 /** Stock transfer works only through transfer orders: the receiving store requests, the sending store enters the reference to send. */
 export function StockTransferOrders() {
-  const [tab, setTab] = useState<"request" | "send" | "orders">("send");
+  const [tabRaw, setTab] = useState<"request" | "send" | "orders">("send");
+  const tab = tabRaw === "send" && !usePlanOn()("stock_transfer", "Fulfil transfer order") ? "request" : tabRaw;
   const [editing, setEditing] = useState<TransferRequest | null>(null);
   const { data: lists } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
   const waiting = (lists?.incoming ?? []).filter((o) => o.status === "open").length;
   return (
     <div className="min-w-0 space-y-3">
       <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Stock transfer">
-        <Button size="sm" role="tab" aria-selected={tab === "send"} variant={tab === "send" ? "default" : "outline"} onClick={() => setTab("send")}>
+        <Button data-pf={pf("stock_transfer", "Fulfil transfer order")} size="sm" role="tab" aria-selected={tab === "send"} variant={tab === "send" ? "default" : "outline"} onClick={() => setTab("send")}>
           <Send /> Send{waiting ? <span className="rounded-full bg-secondary px-1.5 text-[10px] text-secondary-foreground">{waiting}</span> : null}
         </Button>
         <Button size="sm" role="tab" aria-selected={tab === "request"} variant={tab === "request" ? "default" : "outline"} onClick={() => { setEditing(null); setTab("request"); }}><Inbox /> Request</Button>
@@ -144,7 +147,10 @@ function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: Tr
     if (editing) return;
     if (!to && myStores.length) setTo(myStores.find((s) => s.id === activeStore?.id)?.id ?? myStores[0].id);
   }, [myStores, activeStore, to]);
-  const fromOptions = (targets ?? []).map((f) => ({ ...f, stores: f.stores.filter((s) => s.id !== to) })).filter((f) => f.stores.length);
+  // Plan switches: own-firm stores and sister firms can be offered separately.
+  const pfOn = usePlanOn();
+  const storeOn = pfOn("stock_transfer", "Store transfer orders"), firmOn = pfOn("stock_transfer", "Sister-firm transfer orders");
+  const fromOptions = (targets ?? []).filter((f) => (f.current ? storeOn : firmOn)).map((f) => ({ ...f, stores: f.stores.filter((s) => s.id !== to) })).filter((f) => f.stores.length);
   useEffect(() => {
     if (editing) return;
     if (fromOptions.length && !fromOptions.some((f) => f.stores.some((s) => s.id === from))) setFrom(fromOptions[0].stores[0].id);
@@ -175,7 +181,7 @@ function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: Tr
   const StockPair = ({ id, unit }: { id: string; unit: string }) => {
     const f = qtyAt(from, id), t = qtyAt(to, id);
     return (
-      <span className="block text-[11px] text-muted-foreground">
+      <span data-pf={pf("stock_transfer", "From / To stock lookup")} className="block text-[11px] text-muted-foreground">
         {shortName(from) || "From"}: <b className={f != null && f <= 0 ? "text-destructive" : "text-foreground"}>{f == null ? "…" : fmtQty(f)}</b>
         {" · "}{shortName(to) || "To"}: <b className="text-foreground">{t == null ? "…" : fmtQty(t)}</b> {unit}
       </span>
@@ -235,7 +241,7 @@ function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: Tr
       <p className="font-display text-3xl font-bold tracking-wider text-foreground" aria-label="Reference number">{done.ref}</p>
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="outline" onClick={() => copy(done.ref)}><Copy /> Copy</Button>
-        <Button variant="secondary" onClick={() => whatsapp(done.text)}><MessageCircle /> WhatsApp</Button>
+        <Button data-pf={pf("stock_transfer", "Transfer print / PDF / WhatsApp")} variant="secondary" onClick={() => whatsapp(done.text)}><MessageCircle /> WhatsApp</Button>
         <Button onClick={() => { setDone(null); onCreated(); }}>Done</Button>
       </div>
       {pv.node}
@@ -405,7 +411,7 @@ function SendTab() {
               {order.note ? <p className="mt-1 text-xs text-foreground">Note: {order.note}</p> : null}
             </div>
             <div className="flex shrink-0 gap-1">
-              <Button size="sm" variant="outline" onClick={() => showOrder(order)}><Eye /> Preview</Button>
+              <Button data-pf={pf("stock_transfer", "Transfer print / PDF / WhatsApp")} size="sm" variant="outline" onClick={() => showOrder(order)}><Eye /> Preview</Button>
               <Button size="icon-sm" variant="ghost" aria-label="Close order" onClick={close}><X /></Button>
             </div>
           </div>
@@ -436,8 +442,8 @@ function SendTab() {
             <>
               <input className={inp} placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="Transfer note" />
               <div className="grid grid-cols-[auto_1fr] gap-2">
-                <Button variant="outline" onClick={() => void reject()} disabled={busy}>Reject</Button>
-                <Button onClick={send} disabled={busy}><ArrowRightLeft /> Transfer stock</Button>
+                <Button data-pf={pf("stock_transfer", "Cancel / reject transfer order")} variant="outline" onClick={() => void reject()} disabled={busy}>Reject</Button>
+                <Button data-pf={pf("stock_transfer", "Fulfil transfer order")} onClick={send} disabled={busy}><ArrowRightLeft /> Transfer stock</Button>
               </div>
             </>
           ) : <p className="text-xs text-muted-foreground">This order is already closed{order.closeNote ? ` — ${order.closeNote}` : ""}.</p>}
@@ -520,13 +526,13 @@ function OrdersTab({ onEdit }: { onEdit: (o: TransferRequest) => void }) {
             </ul>
             {o.closeNote ? <p className="text-xs text-muted-foreground">Note: {o.closeNote}</p> : null}
             <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" variant="outline" onClick={preview}><Eye /> Preview</Button>
+              <Button data-pf={pf("stock_transfer", "Transfer print / PDF / WhatsApp")} size="sm" variant="outline" onClick={preview}><Eye /> Preview</Button>
               {o.status === "open" ? (
                 <>
-                  <Button size="sm" variant="outline" onClick={() => onEdit(o)}><Pencil /> Edit</Button>
+                  <Button data-pf={pf("stock_transfer", "Edit open transfer order")} size="sm" variant="outline" onClick={() => onEdit(o)}><Pencil /> Edit</Button>
                   <Button size="sm" variant="outline" onClick={() => copy(o.refNo)}><Copy /> Copy ref</Button>
-                  <Button size="sm" variant="secondary" onClick={() => whatsapp(text)}><MessageCircle /> WhatsApp</Button>
-                  <Button size="sm" variant="ghost" disabled={busy === o.id} onClick={() => cancel(o.id, o.refNo)}><X /> Cancel</Button>
+                  <Button data-pf={pf("stock_transfer", "Transfer print / PDF / WhatsApp")} size="sm" variant="secondary" onClick={() => whatsapp(text)}><MessageCircle /> WhatsApp</Button>
+                  <Button data-pf={pf("stock_transfer", "Cancel / reject transfer order")} size="sm" variant="ghost" disabled={busy === o.id} onClick={() => cancel(o.id, o.refNo)}><X /> Cancel</Button>
                 </>
               ) : null}
             </div>

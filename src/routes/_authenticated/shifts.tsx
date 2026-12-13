@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,9 +56,9 @@ function ShiftsPage() {
     <section className="space-y-6 py-6">
       <div className="flex items-center gap-3"><Timer className="size-7 text-primary" /><h2 className="font-display text-2xl font-bold">Shift & Cash Drawer</h2></div>
       {q.isLoading ? <p className="text-muted-foreground">Loading…</p> : !s ? (
-        <form className="max-w-sm space-y-3 rounded-lg border border-border p-4" onSubmit={(e) => { e.preventDefault(); open.mutate(); }}>
+        <form data-pf={pf("shifts", "Open cash drawer shift")} className="max-w-sm space-y-3 rounded-lg border border-border p-4" onSubmit={(e) => { e.preventDefault(); open.mutate(); }}>
           <p className="font-semibold">No shift open</p>
-          <label className="block text-sm">Opening cash (float)<Input inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} placeholder="0" autoFocus /></label>
+          <label data-pf={pf("shifts", "Opening cash")} className="block text-sm">Opening cash (float)<Input inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} placeholder="0" autoFocus /></label>
           <Button type="submit" disabled={open.isPending} className="w-full">Open shift</Button>
         </form>
       ) : <>
@@ -74,15 +75,15 @@ function ShiftsPage() {
           <div className="flex gap-2"><Button variant="outline" disabled={!(Number(amt) > 0) || move.isPending} onClick={() => move.mutate("in")}>Cash in</Button><Button variant="outline" disabled={!(Number(amt) > 0) || move.isPending} onClick={() => move.mutate("out")}>Cash out</Button></div>
           {(s.moves as any[]).length > 0 && <ul className="mt-2 divide-y divide-border text-sm">{(s.moves as any[]).map((m) => <li key={m.id} className="flex justify-between py-1"><span>{m.direction === "in" ? "In" : "Out"} · {m.note ?? "—"}</span><span>{money(m.amount)}</span></li>)}</ul>}
         </div>
-        <form className="max-w-sm space-y-3 rounded-lg border border-border p-4" onSubmit={(e) => { e.preventDefault(); close.mutate(); }}>
+        <form data-pf={pf("shifts", "Close shift")} className="max-w-sm space-y-3 rounded-lg border border-border p-4" onSubmit={(e) => { e.preventDefault(); close.mutate(); }}>
           <p className="font-semibold">Close shift</p>
           <label className="block text-sm">Counted cash<Input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="0" /></label>
-          {counted !== "" && <p className="text-sm">Difference: <b>{money((Number(counted) || 0) - sum!.expected)}</b></p>}
+          {counted !== "" && <p data-pf={pf("shifts", "Closing cash reconciliation")} className="text-sm">Difference: <b>{money((Number(counted) || 0) - sum!.expected)}</b></p>}
           <Input placeholder="Note (optional)" value={closeNote} onChange={(e) => setCloseNote(e.target.value)} maxLength={300} />
           <Button type="submit" disabled={counted === "" || close.isPending} className="w-full"><Printer className="size-4" />Close & print Z-Report</Button>
         </form>
       </>}
-      {(q.data?.history?.length ?? 0) > 0 && <div className="overflow-x-auto rounded-lg border border-border"><table className="w-full text-sm"><thead><tr className="text-left text-muted-foreground"><th className="p-2">Closed</th><th className="p-2 text-right">Float</th><th className="p-2 text-right">Expected</th><th className="p-2 text-right">Counted</th><th className="p-2 text-right">Diff</th></tr></thead><tbody>
+      {(q.data?.history?.length ?? 0) > 0 && <div data-pf={pf("shifts", "Shift report")} className="overflow-x-auto rounded-lg border border-border"><table className="w-full text-sm"><thead><tr className="text-left text-muted-foreground"><th className="p-2">Closed</th><th className="p-2 text-right">Float</th><th className="p-2 text-right">Expected</th><th className="p-2 text-right">Counted</th><th className="p-2 text-right">Diff</th></tr></thead><tbody>
         {q.data!.history.map((h: any) => <tr key={h.id} className="border-t border-border"><td className="p-2">{dt(h.closed_at)}</td><td className="p-2 text-right">{money(h.opening_float)}</td><td className="p-2 text-right">{money(h.expected_cash)}</td><td className="p-2 text-right">{money(h.counted_cash)}</td><td className="p-2 text-right font-semibold">{money(Number(h.counted_cash) - Number(h.expected_cash))}</td></tr>)}
       </tbody></table></div>}
     </section>

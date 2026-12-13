@@ -1,3 +1,5 @@
+import { usePlanOn } from "@/components/plan-gate";
+import { pf } from "@/lib/plan-gate";
 import { Button } from "@/components/ui/button";
 import { usePosAccess } from "@/components/pos-access";
 import { buildPdfBlob, pdfFileName } from "@/lib/print/dispatch";
@@ -149,7 +151,9 @@ export function WhatsAppPdfSection({ doc, phone: initial, onSent }: { doc: Print
     setCanAttach(isMobileDevice() && typeof nav.share === "function" && !!nav.canShare?.({ files: [probe] }));
   }, []);
 
-  const text = withPdfLink(waMessage(doc, cfg.business.name), pdf.link);
+  // Plan switch off: the bill goes as text only, without the shared PDF link.
+  const linkOn = usePlanOn()("documents", "Shared PDF links");
+  const text = withPdfLink(waMessage(doc, cfg.business.name), linkOn ? pdf.link : null);
 
   const openChat = () => {
     if (badNumber) return toast.error("Enter a valid WhatsApp number, or clear it to choose the chat in WhatsApp");
@@ -193,18 +197,18 @@ export function WhatsAppPdfSection({ doc, phone: initial, onSent }: { doc: Print
         {pdf.linkDone ? (num ? "Open WhatsApp chat" : "Open WhatsApp & choose chat") : "Preparing PDF…"}
       </Button>
       {canAttach ? (
-        <Button variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={attach}>
+        <Button data-pf={pf("documents", "PDF download")} variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={attach}>
           {pdf.file ? <Paperclip /> : <Loader2 className="animate-spin" />} Attach PDF file
         </Button>
       ) : (
-        <Button variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={downloadPdf}>
+        <Button data-pf={pf("documents", "PDF download")} variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={downloadPdf}>
           {pdf.file ? <Download /> : <Loader2 className="animate-spin" />} Download PDF file
         </Button>
       )}
       <p className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted-foreground">
         {!pdf.linkDone
           ? "Getting the PDF ready…"
-          : pdf.link
+          : pdf.link && linkOn
             ? <>The message includes a <b>PDF link</b> — the customer taps it to open the bill. Nothing is downloaded on this device.</>
             : "PDF link is not available right now (offline, or demo). The bill details are sent as text."}
         {canAttach ? <> <b>Attach PDF file</b> sends the file itself — pick WhatsApp, then the chat.</> : <> <b>Download PDF file</b> saves the PDF on this PC — drag it into the WhatsApp chat to send the file itself.</>}

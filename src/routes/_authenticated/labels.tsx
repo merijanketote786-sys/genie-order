@@ -1,3 +1,4 @@
+import { pf } from "@/lib/plan-gate";
 /**
  * Labels — har user ka apna label designer + printer profiles.
  * Custom text, font size/position manual adjust, koi bhi barcode format,
@@ -464,6 +465,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
               </select>
             </label>
             <button
+              data-pf={pf("labels", "Custom label design")}
               type="button"
               onClick={() => setShowDesign((v) => !v)}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:bg-muted"
@@ -502,7 +504,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
           ) : null}
         </section>
 
-        <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="label-profiles-title">
+        <section data-pf={pf("labels", "Saved label profiles")} className="rounded-2xl border border-border bg-card p-4" aria-labelledby="label-profiles-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="label-profiles-title" className="inline-flex items-center gap-2 font-display text-sm font-bold text-foreground">
               <Layers className="size-4 text-primary" /> Label profiles
@@ -1022,6 +1024,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
               <h3 className="font-display text-sm font-bold text-foreground">Manual label</h3>
               {pos ? (
                 <button
+                  data-pf={pf("labels", "Bulk item labels")}
                   type="button"
                   onClick={() => setBulkOpen(true)}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:opacity-90"
@@ -1102,6 +1105,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                 </button>
               ) : null}
               <button
+                data-pf={pf("labels", "USB label printing")}
                 type="button"
                 disabled={!printLabels.length || usbBusy}
                 onClick={() => void usbPrint(false)}
@@ -1112,6 +1116,7 @@ export function LabelsPage({ pos = false }: { pos?: boolean } = {}) {
                 {usbBusy ? <Loader2 className="size-4 animate-spin" /> : <Usb className="size-4" />} USB print
               </button>
               <button
+                data-pf={pf("labels", "Barcode label printing")}
                 type="button"
                 disabled={!printLabels.length}
                 onClick={() => printLabelSheet(printer, printLabels.length)}
