@@ -496,18 +496,16 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
               ) : null}
 
               <div className="grid gap-2 rounded-lg border border-border p-2">
-                <label data-pf={pf("parties", "Optional payment invoice reference")} className="text-sm">Invoice number / reference (optional)
-                  <input aria-label="Invoice number / reference" disabled={payBusy} maxLength={100} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice number" />
-                </label>
                 <div className="grid grid-cols-2 gap-2">
                   <Button data-pf={pf("parties", "Payment In")} type="button" size="sm" variant={dir === "in" ? "default" : "outline"} onClick={() => setDir("in")}><Wallet className="size-4" /> Payment In</Button>
                   <Button data-pf={pf("parties", "Payment Out")} type="button" size="sm" variant={dir === "out" ? "default" : "outline"} onClick={() => setDir("out")}><Wallet className="size-4" /> Payment Out</Button>
                 </div>
-                  <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]">
+                  <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                   <input className={inputCls} inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value.replace(/[^\d.]/g, "") })} placeholder={dir === "in" ? "Amount received" : "Amount paid"} aria-label="Amount" />
                   <select className={inputCls} value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} aria-label="Method">{methods.map((m) => <option key={m}>{m}</option>)}</select>
-                  <input maxLength={180} className={inputCls} value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Note" />
-                  <Button data-pf={dir === "in" ? pf("parties", "Payment In") : pf("parties", "Payment Out")} disabled={payBusy} onClick={payNow}>{payBusy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
+                  <input data-pf={pf("parties", "Optional payment invoice reference")} aria-label="Invoice number (optional)" disabled={payBusy} maxLength={100} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice no. (optional)" />
+                  <input maxLength={180} className={inputCls} value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="Note (optional)" aria-label="Note (optional)" />
+                  <Button className="sm:col-span-2" data-pf={dir === "in" ? pf("parties", "Payment In") : pf("parties", "Payment Out")} disabled={payBusy} onClick={payNow}>{payBusy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
                 </div>
               </div>
 

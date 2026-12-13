@@ -231,7 +231,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
         </GuardedPopup>
         {dlg === "items" ? <ItemsDialog open onOpenChange={(o) => { if (!o) closeWork(); }} /> : null}
         {dlg === "transfer" ? <StockTransferDialog open onOpenChange={(o) => { if (!o) closeWork(); }} /> : null}
-        {dlg === "pay" ? <PaymentInOutDialog open onOpenChange={(o) => { if (!o) closeWork(); }} dir={payDir} onDirChange={setPayDir} /> : null}
+        {dlg === "pay" ? <PaymentInOutDialog open onOpenChange={(o) => { if (!o) closeWork(); }} dir={payDir} onDirChange={setPayDir} closeOnSave={false} /> : null}
       </div>
     </AppShell>
     </SideWorkCtx.Provider>
