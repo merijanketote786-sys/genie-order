@@ -51,4 +51,3 @@
 - Print/PDF product barcode is a per-page setting (printing.barcode, barcodePageOf).
 - Low stock: only isLowStock (src/lib/low-stock.ts) so all screens agree.
 - Manual serial numbers: pos_doc_counters via pos_doc_number in save functions (auto fallback); admin sets via pos_set_doc_counter.
-- Plan features: optional POS areas are switched off per business in workspace_subscriptions.features_off (list of OFF keys, resolved via firm_root, written only by platform-owner sub_set_features); the pure src/lib/plan-features.ts catalog drives menu, dashboard and the ModuleAccessGate redirect, so new features default on and one list hides every entry point. It is menu/page hiding, not a database write block.
