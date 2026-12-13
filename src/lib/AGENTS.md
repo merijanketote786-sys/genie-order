@@ -1,5 +1,7 @@
 # src/lib rules
 
+- Low stock: only isLowStock (src/lib/low-stock.ts) so all screens agree.
+
 - Demand Order uses demand-order.ts and the selected store's live stock to separate shortages; selected quantities open the existing guarded purchase-order form, and conversion invalidates inventory/store stock so fulfilled demand disappears without deleting items or historical orders.
 
 - Billing credit tax uses credit-tax.ts on the pre-charge total minus received payments; save its settings (including user-defined name) and payments in the document payload and reuse the shared custom-charge print path to avoid compounding or losing charges on edit.
