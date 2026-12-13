@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Every listed POS feature has a saved independent On/Off switch; group presets and search-safe group changes preserved. 15 tests passed including 213-key database save/read-back and owner rejection; signed-in desktop/mobile controls verified with simulated writes, leaving live plans unchanged. Individual switches store configuration; full inline feature enforcement is not implemented.
+
 - [x] Expand Super Admin feature list: 213 core and optional-group details with search, existing group controls preserved; 10 tests passed and signed-in desktop/mobile list/search verified without changing live subscriptions.
 
 - [x] Inventory Demand Order: selected-store Out / Low / All shortage lists, explicit quantities, guarded existing purchase-order form, conversion stock refresh; 16 tests passed and signed-in desktop/mobile selection-to-form verified without posting live purchases.

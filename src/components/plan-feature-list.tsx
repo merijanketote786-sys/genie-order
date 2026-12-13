@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Check, Search } from "lucide-react";
-import { FEATURE_DETAIL_COUNT, filterFeatureSections, sectionEnabled } from "@/lib/plan-feature-details";
+import { Search } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { ALL_FEATURE_SECTIONS, FEATURE_DETAIL_COUNT, filterFeatureSections, detailKey, detailEnabled, sectionEnabled } from "@/lib/plan-feature-details";
 
-export function PlanFeatureList({ off, pending, onToggle }: {
+export function PlanFeatureList({ off, pending, onToggle, onToggleSection }: {
   off: string[];
   pending: boolean;
   onToggle: (key: string, enabled: boolean) => void;
+  onToggleSection: (key: string, enabled: boolean) => void;
 }) {
   const [query, setQuery] = useState("");
   const sections = filterFeatureSections(query);
@@ -19,26 +21,29 @@ export function PlanFeatureList({ off, pending, onToggle }: {
         <span className="text-xs text-muted-foreground">{query ? `${sections.reduce((n, s) => n + s.features.length, 0)} / ` : ""}{FEATURE_DETAIL_COUNT} features</span>
       </div>
       {sections.map((s) => {
-        const enabled = sectionEnabled(off, s);
+        const fullSection = ALL_FEATURE_SECTIONS.find((section) => section.key === s.key) ?? s;
+        const enabled = sectionEnabled(off, fullSection);
+        const count = fullSection.features.filter((f) => detailEnabled(off, fullSection, f)).length;
         return (
           <section key={s.key} className="border-t border-border pt-3" aria-label={s.label}>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              {s.optional ? (
-                <label className="flex min-h-11 min-w-0 items-center gap-2 font-semibold text-foreground">
-                  <input type="checkbox" checked={enabled} disabled={pending} onChange={(e) => onToggle(s.key, e.target.checked)} />
-                  <span>{s.label}</span>
-                </label>
-              ) : <h3 className="font-semibold text-foreground">{s.label}</h3>}
-              <span className="shrink-0 text-xs text-muted-foreground">{s.optional ? enabled ? "Group on" : "Group off" : "Always available"}</span>
+            <div className="mb-2 flex min-h-11 items-center justify-between gap-2">
+              <h3 className="min-w-0 font-semibold text-foreground">{s.label}</h3>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="text-xs text-muted-foreground">{count}/{fullSection.features.length} on</span>
+                <Switch aria-label={`All ${s.label} features`} checked={enabled} disabled={pending} onCheckedChange={(value) => onToggleSection(s.key, value)} />
+              </div>
             </div>
             <ul className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-              {s.features.map((f) => (
-                <li key={f} className="flex min-w-0 items-start gap-2 border-b border-border/50 py-2 text-sm">
-                  <Check aria-hidden="true" className={`mt-0.5 size-3.5 shrink-0 ${enabled ? "text-primary" : "text-muted-foreground/40"}`} />
-                  <span className={`min-w-0 flex-1 break-words ${enabled ? "text-foreground" : "text-muted-foreground"}`}>{f}</span>
-                  {!enabled ? <span className="text-xs text-muted-foreground">Off</span> : null}
-                </li>
-              ))}
+              {s.features.map((f) => {
+                const on = detailEnabled(off, s, f);
+                return (
+                  <li key={f} className="flex min-h-11 min-w-0 items-center gap-2 border-b border-border/50 py-2 text-sm">
+                    <span className={`min-w-0 flex-1 break-words ${on ? "text-foreground" : "text-muted-foreground"}`}>{f}</span>
+                    <span className="w-6 shrink-0 text-xs text-muted-foreground">{on ? "On" : "Off"}</span>
+                    <Switch aria-label={f} checked={on} disabled={pending} onCheckedChange={(value) => onToggle(detailKey(s.key, f), value)} />
+                  </li>
+                );
+              })}
             </ul>
           </section>
         );

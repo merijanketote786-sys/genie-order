@@ -5,9 +5,9 @@ import { Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { applyModuleMarkers } from "@/lib/module-access";
-import { BUSINESS_PRESETS, PLAN_FEATURES, normalizeOff } from "@/lib/plan-features";
+import { BUSINESS_PRESETS, PLAN_FEATURES, featureOn, normalizeOff } from "@/lib/plan-features";
 import { PlanFeatureList } from "@/components/plan-feature-list";
-import { FEATURE_DETAIL_COUNT } from "@/lib/plan-feature-details";
+import { ALL_FEATURE_SECTIONS, FEATURE_DETAIL_COUNT, detailEnabled, toggleDetail, toggleSection } from "@/lib/plan-feature-details";
 
 const sb = supabase as any;
 type MySub = { active: boolean; expires_at: string | null; owner: boolean; pos?: boolean; workspace?: boolean; features_off?: string[]; business_type?: string | null };
@@ -95,7 +95,10 @@ export function SubscriptionManager() {
       const { error } = await sb.rpc("sub_set_features", { _ws: v.ws, _type: v.type, _off: v.off });
       if (error) throw new Error("Could not update features");
     },
-    onSuccess: () => { toast.success("Features updated"); qc.invalidateQueries({ queryKey: ["sub-list"] }); qc.invalidateQueries({ queryKey: ["my-subscription"] }); },
+    onSuccess: (_data, v) => {
+      qc.setQueryData<SubRow[]>(["sub-list"], (rows) => rows?.map((row) => row.workspace_id === v.ws ? { ...row, features_off: v.off, business_type: v.type } : row));
+      toast.success("Features updated"); qc.invalidateQueries({ queryKey: ["sub-list"] }); qc.invalidateQueries({ queryKey: ["my-subscription"] });
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const [openFeat, setOpenFeat] = useState<string | null>(null);
@@ -144,11 +147,11 @@ export function SubscriptionManager() {
                     {r.business_type === "custom" ? <option value="custom" disabled>Custom</option> : null}
                     {BUSINESS_PRESETS.map((p) => <option key={p.type} value={p.type}>{p.label}</option>)}
                   </select>
-                  <span className="text-muted-foreground">{FEATURE_DETAIL_COUNT} features · {PLAN_FEATURES.length - off.length}/{PLAN_FEATURES.length} optional groups on</span>
+                  <span className="text-muted-foreground">{ALL_FEATURE_SECTIONS.reduce((n, s) => n + s.features.filter((f) => detailEnabled(off, s, f)).length, 0)}/{FEATURE_DETAIL_COUNT} features on · {PLAN_FEATURES.filter((f) => featureOn(off, f.key)).length}/{PLAN_FEATURES.length} optional groups on</span>
                   <Button size="sm" variant="outline" aria-expanded={openFeat === r.workspace_id} onClick={() => setOpenFeat((o) => (o === r.workspace_id ? null : r.workspace_id))}>{openFeat === r.workspace_id ? "Hide features" : "Choose features"}</Button>
                 </div>
                 {openFeat === r.workspace_id ? (
-                  <PlanFeatureList off={off} pending={feats.isPending} onToggle={(key, enabled) => feats.mutate({ ws: r.workspace_id, type: "custom", off: enabled ? off.filter((k) => k !== key) : [...off, key] })} />
+                  <PlanFeatureList off={off} pending={feats.isPending || list.isFetching} onToggle={(key, enabled) => feats.mutate({ ws: r.workspace_id, type: "custom", off: toggleDetail(off, key, enabled) })} onToggleSection={(key, enabled) => feats.mutate({ ws: r.workspace_id, type: "custom", off: toggleSection(off, key, enabled) })} />
                 ) : null}
               </div>
             </div>

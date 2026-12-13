@@ -1,8 +1,8 @@
+import { DETAIL_KEYS } from "./plan-feature-catalog";
+
 /**
- * Plan features: optional POS areas the platform owner can switch off per business,
- * so a simple shop sees a short, clean menu. Core screens (billing, invoices, items,
- * inventory, parties, settings) are always on. Stored as the list of OFF keys, so any
- * feature added later is on by default for every business.
+ * Group gates hide optional POS areas; stable detail keys store independent feature
+ * choices. Core routes stay reachable. New choices default on for existing firms.
  */
 export type PlanFeature = { key: string; label: string; hint: string; nav: string[] };
 
@@ -37,11 +37,15 @@ export const BUSINESS_PRESETS: { type: string; label: string; off: string[] }[] 
 
 /** Cleans a stored value into a list of known OFF keys. */
 export function normalizeOff(value: unknown): string[] {
-  return Array.isArray(value) ? ALL.filter((k) => value.includes(k)) : [];
+  return Array.isArray(value) ? [...ALL, ...DETAIL_KEYS].filter((k) => value.includes(k)) : [];
 }
 
 export function featureOn(off: unknown, key: string): boolean {
-  return !normalizeOff(off).includes(key);
+  const list = normalizeOff(off);
+  if (list.includes(key)) return false;
+  if (!ALL.includes(key)) return true;
+  const children = DETAIL_KEYS.filter((k) => k.startsWith(`detail:${key}:`));
+  return children.some((k) => !list.includes(k));
 }
 
 /** True when a menu key or page path is not part of a switched-off feature. */
@@ -49,5 +53,5 @@ export function navAllowed(off: unknown, key: string): boolean {
   const list = normalizeOff(off);
   if (!list.length) return true;
   const path = key.startsWith("/") ? key.replace(/\/+$/, "") || "/" : key;
-  return !PLAN_FEATURES.some((f) => list.includes(f.key) && f.nav.includes(path));
+  return !PLAN_FEATURES.some((f) => (list.includes(f.key) || DETAIL_KEYS.filter((k) => k.startsWith(`detail:${f.key}:`)).every((k) => list.includes(k))) && f.nav.includes(path));
 }
