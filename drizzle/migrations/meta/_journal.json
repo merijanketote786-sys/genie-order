@@ -785,6 +785,13 @@
       "when": 1795799983924,
       "tag": "0111_index_foreign_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1797187324922,
+      "tag": "0112_plan_features_per_firm",
+      "breakpoints": true
     }
   ]
 }

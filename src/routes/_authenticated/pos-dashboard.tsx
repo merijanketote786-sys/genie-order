@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav, rs } from "@/components/pos-subnav";
 import { usePosAccess } from "@/components/pos-access";
+import { useMySubscription } from "@/components/subscription";
+import { navAllowed } from "@/lib/plan-features";
 import { getPosDashboard, type PosDashRow } from "@/lib/pos-dashboard.functions";
 import { Button } from "@/components/ui/button";
 import {
@@ -92,41 +94,43 @@ function PosDashboardPage() {
   const [pop, setPop] = useState<{ title: string; kind?: "cash" | "bank" | "units" | "categories"; to?: string } | null>(null);
   const page = (to: string, title: string) => () => setPop({ title, to });
   const attOn = can("manage_expenses") && (config as unknown as { attendance?: { enabled?: boolean } }).attendance?.enabled !== false;
-  type Item = { label: string; icon: typeof Wallet; run: () => void; show?: boolean };
-  const G = (title: string, items: Item[]) => ({ title, items: items.filter((i) => i.show !== false) });
+  const featuresOff = useMySubscription().data?.features_off;
+  const planOn = (key: string) => navAllowed(featuresOff, key);
+  type Item = { label: string; icon: typeof Wallet; run: () => void; show?: boolean; nav?: string };
+  const G = (title: string, items: Item[]) => ({ title, items: items.filter((i) => i.show !== false && (!i.nav || planOn(i.nav))) });
   const groups = [
     G("Sales", [
-      { label: "New Sale", icon: ShoppingCart, run: page("/pos", "New Sale"), show: can("view_pos") },
-      { label: "Sale Return", icon: Undo2, run: page("/returns", "Sale Return"), show: can("create_sale") },
-      { label: "Invoices", icon: FileText, run: page("/pos-invoices", "Invoices"), show: can("view_pos") },
+      { label: "New Sale", icon: ShoppingCart, run: page("/pos", "New Sale"), nav: "/pos", show: can("view_pos") },
+      { label: "Sale Return", icon: Undo2, run: page("/returns", "Sale Return"), nav: "/returns", show: can("create_sale") },
+      { label: "Invoices", icon: FileText, run: page("/pos-invoices", "Invoices"), nav: "/pos-invoices", show: can("view_pos") },
       { label: "Payment In", icon: ArrowDownLeft, run: () => { setPayDir("in"); setPayOpen(true); } },
     ]),
     G("Purchases", [
-      { label: "Purchase", icon: Truck, run: page("/purchases", "Purchase"), show: can("manage_purchases") },
+      { label: "Purchase", icon: Truck, run: page("/purchases", "Purchase"), nav: "/purchases", show: can("manage_purchases") },
       { label: "Payment Out", icon: ArrowUpRight, run: () => { setPayDir("out"); setPayOpen(true); } },
-      { label: "Expense", icon: Receipt, run: page("/expenses", "Expenses"), show: can("manage_expenses") },
+      { label: "Expense", icon: Receipt, run: page("/expenses", "Expenses"), nav: "/expenses", show: can("manage_expenses") },
     ]),
     G("Cash & Bank", [
       { label: "Cash in hand", icon: Wallet, run: () => setPop({ title: "Cash in hand — till count", kind: "cash" }), show: can("view_reports") || can("manage_expenses") },
       { label: "Bank & cash accounts", icon: Landmark, run: () => setPop({ title: "Bank & cash accounts", kind: "bank" }), show: can("view_accounting") },
-      { label: "Day Book", icon: Notebook, run: page("/daybook", "Day Book"), show: can("view_reports") },
-      { label: "Accounting", icon: Landmark, run: page("/accounting", "Accounting"), show: can("view_accounting") },
+      { label: "Day Book", icon: Notebook, run: page("/daybook", "Day Book"), nav: "/daybook", show: can("view_reports") },
+      { label: "Accounting", icon: Landmark, run: page("/accounting", "Accounting"), nav: "/accounting", show: can("view_accounting") },
     ]),
     G("Stock", [
       { label: "Items", icon: Package, run: () => setItemsOpen(true) },
       { label: "Units", icon: Ruler, run: () => setPop({ title: "Units & conversions", kind: "units" }) },
       { label: "Categories", icon: Tags, run: () => setPop({ title: "Item categories", kind: "categories" }) },
-      { label: "Inventory", icon: Boxes, run: page("/inventory", "Inventory"), show: can("edit_stock") },
-      { label: "Stock transfer", icon: ArrowRightLeft, run: () => setTransferOpen(true), show: can("edit_stock") },
-      { label: "Manufacture", icon: Factory, run: () => setMfgOpen(true), show: !!mfg?.canManufacture },
+      { label: "Inventory", icon: Boxes, run: page("/inventory", "Inventory"), nav: "/inventory", show: can("edit_stock") },
+      { label: "Stock transfer", icon: ArrowRightLeft, run: () => setTransferOpen(true), nav: "stock-transfer", show: can("edit_stock") },
+      { label: "Manufacture", icon: Factory, run: () => setMfgOpen(true), nav: "manufacture", show: !!mfg?.canManufacture },
     ]),
     G("People", [
       { label: "Parties", icon: PartiesIcon, run: () => setPartiesOpen(true) },
-      { label: "Credit", icon: HandCoins, run: page("/ledger", "Credit"), show: can("view_balances") },
-      { label: "Attendance", icon: CalendarCheck, run: () => setAttOpen(true), show: attOn },
+      { label: "Credit", icon: HandCoins, run: page("/ledger", "Credit"), nav: "/ledger", show: can("view_balances") },
+      { label: "Attendance", icon: CalendarCheck, run: () => setAttOpen(true), nav: "attendance-mark", show: attOn },
     ]),
     G("Reports", [
-      { label: "Reports", icon: BarChart3, run: page("/reports", "Reports"), show: can("view_reports") },
+      { label: "Reports", icon: BarChart3, run: page("/reports", "Reports"), nav: "/reports", show: can("view_reports") },
     ]),
   ];
   const q = useQuery({

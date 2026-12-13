@@ -5,10 +5,11 @@ import { Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { applyModuleMarkers } from "@/lib/module-access";
+import { BUSINESS_PRESETS, PLAN_FEATURES, normalizeOff } from "@/lib/plan-features";
 
 const sb = supabase as any;
-type MySub = { active: boolean; expires_at: string | null; owner: boolean; pos?: boolean; workspace?: boolean };
-type SubRow = { workspace_id: string; email: string | null; name: string | null; business: string | null; created_at: string; expires_at: string | null; pos_enabled: boolean; ws_enabled: boolean };
+type MySub = { active: boolean; expires_at: string | null; owner: boolean; pos?: boolean; workspace?: boolean; features_off?: string[]; business_type?: string | null };
+type SubRow = { workspace_id: string; email: string | null; name: string | null; business: string | null; created_at: string; expires_at: string | null; pos_enabled: boolean; ws_enabled: boolean; features_off?: string[]; business_type?: string | null };
 
 export function useMySubscription(enabled = true) {
   return useQuery({
@@ -87,21 +88,32 @@ export function SubscriptionManager() {
     onSuccess: () => { toast.success("Access updated"); qc.invalidateQueries({ queryKey: ["sub-list"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
+  const feats = useMutation({
+    mutationFn: async (v: { ws: string; type: string | null; off: string[] }) => {
+      const { error } = await sb.rpc("sub_set_features", { _ws: v.ws, _type: v.type, _off: v.off });
+      if (error) throw new Error("Could not update features");
+    },
+    onSuccess: () => { toast.success("Features updated"); qc.invalidateQueries({ queryKey: ["sub-list"] }); qc.invalidateQueries({ queryKey: ["my-subscription"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const [openFeat, setOpenFeat] = useState<string | null>(null);
   if (!me?.owner) return null;
   const now = Date.now();
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4">
       <div>
         <h2 className="text-lg font-bold text-foreground">Subscriptions</h2>
-        <p className="text-xs text-muted-foreground">New accounts start inactive (read-only) until you activate them. Expired accounts become read-only automatically.</p>
+        <p className="text-xs text-muted-foreground">New accounts start inactive (read-only) until you activate them. Expired accounts become read-only automatically. Pick a business type to give each business only the features it needs.</p>
       </div>
       {list.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       <div className="space-y-2">
         {(list.data ?? []).map((r) => {
           const active = !r.expires_at || new Date(r.expires_at).getTime() > now;
+          const off = normalizeOff(r.features_off);
           const base = r.expires_at && new Date(r.expires_at).getTime() > now ? new Date(r.expires_at) : new Date();
           return (
-            <div key={r.workspace_id} className="flex flex-col gap-2 rounded-lg border border-border p-3 lg:flex-row lg:items-center">
+            <div key={r.workspace_id} className="rounded-lg border border-border p-3">
+              <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold text-foreground">{r.business || r.name || "Account"}</p>
                 <p className="truncate text-xs text-muted-foreground">{r.email ?? "—"} · Joined {fmt(r.created_at)}</p>
@@ -120,6 +132,29 @@ export function SubscriptionManager() {
                 <Button size="sm" variant="outline" disabled={set.isPending || !dates[r.workspace_id]} onClick={() => set.mutate({ ws: r.workspace_id, exp: new Date(`${dates[r.workspace_id]}T23:59:59`).toISOString() })}>Set date</Button>
                 <Button size="sm" variant="outline" disabled={set.isPending} onClick={() => set.mutate({ ws: r.workspace_id, exp: null })}>Unlimited</Button>
                 <Button size="sm" variant="destructive" disabled={set.isPending || !active} onClick={() => set.mutate({ ws: r.workspace_id, exp: new Date().toISOString() })}>Deactivate</Button>
+              </div>
+              </div>
+              <div className="mt-2 border-t border-border pt-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-muted-foreground">Business type:</span>
+                  <select aria-label="Business type" value={r.business_type ?? ""} disabled={feats.isPending} onChange={(e) => { const p = BUSINESS_PRESETS.find((x) => x.type === e.target.value); if (p) feats.mutate({ ws: r.workspace_id, type: p.type, off: p.off }); }} className="h-8 max-w-full rounded-md border border-border bg-background px-2 text-sm">
+                    <option value="" disabled>Choose…</option>
+                    {r.business_type === "custom" ? <option value="custom" disabled>Custom</option> : null}
+                    {BUSINESS_PRESETS.map((p) => <option key={p.type} value={p.type}>{p.label}</option>)}
+                  </select>
+                  <span className="text-muted-foreground">{PLAN_FEATURES.length - off.length} of {PLAN_FEATURES.length} optional features on</span>
+                  <Button size="sm" variant="outline" aria-expanded={openFeat === r.workspace_id} onClick={() => setOpenFeat((o) => (o === r.workspace_id ? null : r.workspace_id))}>{openFeat === r.workspace_id ? "Hide features" : "Choose features"}</Button>
+                </div>
+                {openFeat === r.workspace_id ? (
+                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {PLAN_FEATURES.map((f) => (
+                      <label key={f.key} className="flex min-h-11 items-start gap-2 rounded-md border border-border p-2 text-sm">
+                        <input type="checkbox" className="mt-0.5" checked={!off.includes(f.key)} disabled={feats.isPending} onChange={(e) => feats.mutate({ ws: r.workspace_id, type: "custom", off: e.target.checked ? off.filter((k) => k !== f.key) : [...off, f.key] })} />
+                        <span className="min-w-0"><span className="block font-semibold text-foreground">{f.label}</span><span className="block text-xs text-muted-foreground">{f.hint}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </div>
           );

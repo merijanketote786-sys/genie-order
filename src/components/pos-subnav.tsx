@@ -1,3 +1,4 @@
+import { navAllowed } from "@/lib/plan-features";
 import { FirmSwitcher } from "@/components/firm-switcher";
 import { useMySubscription } from "@/components/subscription";
 import { useEffect, useRef, useState } from "react";
@@ -179,7 +180,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
     ...(can("view_pos") ? ["items"] : []),
     ...(can("edit_stock") ? ["stock-transfer"] : []),
     ...(attOn && can("manage_expenses") ? ["attendance-mark"] : []),
-  ];
+  ].filter((k) => navAllowed(subscription?.features_off, k));
   const label = (k: string) => k === "/pos-guide" ? "Guide" : k === "/admin" ? "Admin" : LABELS[k] ?? ITEMS.find((x) => x.to === k)?.label ?? k;
   const ql = q.trim().toLowerCase();
   const keys = sortByOrder(visible, order).filter((k) => !ql || `${label(k)} ${KEYWORDS[k] ?? ""}`.toLowerCase().includes(ql));
