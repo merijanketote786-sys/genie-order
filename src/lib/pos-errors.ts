@@ -44,6 +44,11 @@ const KNOWN = [
   "Source document not found",
   "Estimate can only be saved or converted to invoice",
   "POS sales permission required",
+  "You do not have permission to edit saved invoices",
+  "You can only cancel your own estimates and held bills",
+  "Party payment permission required",
+  "You do not have permission to pay money out to a customer",
+  "Original purchase not found",
 ];
 
 export function friendlyDbError(err: { message?: string; code?: string } | null | undefined, fallback: string): string {

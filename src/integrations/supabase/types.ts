@@ -1344,6 +1344,25 @@ export type Database = {
           },
         ]
       }
+      pos_mfg_unlocks: {
+        Row: {
+          expires_at: string
+          user_id: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          expires_at: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          expires_at?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: []
+      }
       pos_payments: {
         Row: {
           amount: number
@@ -2973,6 +2992,7 @@ export type Database = {
       my_subscription: { Args: Record<PropertyKey, never>; Returns: Json }
       next_invoice_number: { Args: Record<PropertyKey, never>; Returns: string }
       next_order_number: { Args: Record<PropertyKey, never>; Returns: string }
+      plan_feature_off: { Args: { _keys: string[] }; Returns: boolean }
       pos_add_bank_account: {
         Args: { _name: string; _opening: number }
         Returns: string
@@ -3086,6 +3106,7 @@ export type Database = {
         Returns: Json
       }
       pos_mfg_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      pos_mfg_unlocked: { Args: Record<PropertyKey, never>; Returns: boolean }
       pos_move_stock: {
         Args: {
           _kind: string

@@ -5,7 +5,11 @@ import { normalizeConfig, type CourierProfile } from "@/lib/courier-rates";
 
 async function blocked(context: { supabase: unknown; userId: string }) {
   const { isActiveProfile } = await import("@/lib/access.server");
-  return !(await isActiveProfile(context.supabase as never, context.userId));
+  if (!(await isActiveProfile(context.supabase as never, context.userId))) return true;
+  // Removed members keep a profile but are no longer on the team.
+  const sb = context.supabase as { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+  const { data, error } = await sb.rpc("is_active_team_member", { _user_id: context.userId });
+  return Boolean(error) || data !== true;
 }
 
 async function workspaceOf(userId: string): Promise<string> {

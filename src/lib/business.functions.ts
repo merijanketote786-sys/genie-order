@@ -56,7 +56,7 @@ export const saveSupplier = createServerFn({ method: "POST" })
     else if (!data.id) row.opening_balance = 0;
     const q = data.id ? sb.from("suppliers").update(row).eq("id", data.id).select("id").maybeSingle() : sb.from("suppliers").insert(row).select("id").single();
     const { data: saved, error } = await q;
-    if (error) throw new Error("Failed to save party");
+    if (error) throw new Error(/permission/i.test(error.message) ? error.message : "Failed to save party");
     return { ok: true, id: (saved?.id ?? data.id ?? "") as string };
   });
 

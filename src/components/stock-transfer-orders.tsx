@@ -182,8 +182,8 @@ function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: Tr
     const f = qtyAt(from, id), t = qtyAt(to, id);
     return (
       <span data-pf={pf("stock_transfer", "From / To stock lookup")} className="block text-[11px] text-muted-foreground">
-        {shortName(from) || "From"}: <b className={f != null && f <= 0 ? "text-destructive" : "text-foreground"}>{f == null ? "…" : fmtQty(f)}</b>
-        {" · "}{shortName(to) || "To"}: <b className="text-foreground">{t == null ? "…" : fmtQty(t)}</b> {unit}
+        {shortName(from) || "From"}: <b className={f != null && f <= 0 ? "text-destructive" : "text-foreground"}>{f == null ? (stock ? "—" : "…") : fmtQty(f)}</b>
+        {" · "}{shortName(to) || "To"}: <b className="text-foreground">{t == null ? (stock ? "—" : "…") : fmtQty(t)}</b> {unit}
       </span>
     );
   };

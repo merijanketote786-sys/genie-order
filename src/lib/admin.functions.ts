@@ -166,8 +166,8 @@ export const updateUserAccess = createServerFn({ method: "POST" })
     if (!(await isAdminUser(context.supabase, context.userId))) {
       return { ok: false as const, message: "Only an admin can make this change." };
     }
-    if (data.userId === context.userId && (data.role === "staff" || data.isActive === false)) {
-      return { ok: false as const, message: "You cannot remove your own admin access." };
+    if (data.userId === context.userId && (data.role === "staff" || data.isActive !== undefined)) {
+      return { ok: false as const, message: "You cannot change your own access. Ask another admin." };
     }
     if (!(await canManageUser(context.supabase, context.userId, data.userId))) {
       return { ok: false as const, message: "User not found in your workspace." };

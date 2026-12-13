@@ -54,6 +54,13 @@ async function workspaceOf(userId: string): Promise<string> {
   return data?.workspace_id ?? userId;
 }
 
+/** Shared prices may only be changed by members holding the Edit price permission. */
+async function canEditPrice(context: { supabase: unknown }) {
+  const sb = context.supabase as { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+  const { data, error } = await sb.rpc("pos_can", { _perm: "edit_price" });
+  return !error && data === true;
+}
+
 /** POS product data needs the plan's POS module plus the caller's own POS access. */
 async function posAllowed(context: { supabase: unknown }) {
   const sb = context.supabase as { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
@@ -146,6 +153,7 @@ export const saveProductPrices = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     if (await blocked(context)) return { ok: false, message: "Access blocked" };
+    if (!(await canEditPrice(context))) return { ok: false, message: "You do not have permission to change prices" };
     const { supabaseAdmin: supabase } = await import("@/integrations/supabase/client.server");
     const { error } = await supabase
       .from("products")
@@ -185,6 +193,7 @@ export const saveProductPricesBulk = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     if (await blocked(context)) return { ok: false, saved: 0, message: "Access blocked" };
+    if (!(await canEditPrice(context))) return { ok: false, saved: 0, message: "You do not have permission to change prices" };
     const { supabaseAdmin: supabase } = await import("@/integrations/supabase/client.server");
 
     const ws = await workspaceOf(context.userId);

@@ -330,6 +330,8 @@ export const getPayables = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ today: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
+    const { data: allowed, error: permError } = await sb.rpc("pos_can", { _perm: "view_ar_ap" });
+    if (permError || allowed !== true) throw new Error("You do not have permission to view payables");
     const [{ data: sups }, { data: purs }, { data: pays }, st] = await Promise.all([
       sb.from("suppliers").select("id, name, opening_balance, created_at").limit(20000),
       sb.from("purchases").select("supplier_id, doc_type, doc_number, grand_total, created_at").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").not("supplier_id", "is", null).limit(50000),

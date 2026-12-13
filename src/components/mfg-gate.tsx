@@ -5,8 +5,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getMfgStatus, verifyMfgPin } from "@/lib/manufacturing.functions";
 
-const KEY = "mfg-unlocked";
-
 export function useMfgStatus() {
   return useQuery({ queryKey: ["mfg-status"], queryFn: () => getMfgStatus(), staleTime: 60_000 });
 }
@@ -15,7 +13,8 @@ export function useMfgStatus() {
 export function MfgGate({ children, mode = "settings" }: { children: ReactNode; mode?: "settings" | "use" }) {
   const { data, isLoading } = useMfgStatus();
   const qc = useQueryClient();
-  const [unlocked, setUnlocked] = useState(() => typeof window !== "undefined" && sessionStorage.getItem(KEY) === "1");
+  // The unlock lives on the server; a browser flag alone never opens the editor.
+  const unlocked = !!data?.unlocked;
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   if (isLoading) return <p className="p-4 text-sm text-muted-foreground">Checking access…</p>;
@@ -32,7 +31,7 @@ export function MfgGate({ children, mode = "settings" }: { children: ReactNode; 
     setBusy(true);
     try {
       const r = await verifyMfgPin({ data: { pin } });
-      if (r.ok) { sessionStorage.setItem(KEY, "1"); setUnlocked(true); } else { toast.error("Incorrect PIN"); setPin(""); qc.invalidateQueries({ queryKey: ["mfg-status"] }); }
+      if (r.ok) await qc.invalidateQueries({ queryKey: ["mfg-status"] }); else { toast.error("Incorrect PIN"); setPin(""); }
     } finally { setBusy(false); }
   };
   return (

@@ -14,7 +14,7 @@ export function MfgPinSettings() {
   if (!data?.isAdmin) return null;
   const save = async (value: string | null) => {
     setBusy(true);
-    try { await setMfgPin({ data: { pin: value } }); toast.success(value ? "Manufacturing PIN saved" : "Manufacturing PIN removed"); setPin(""); sessionStorage.removeItem("mfg-unlocked"); qc.invalidateQueries({ queryKey: ["mfg-status"] }); }
+    try { await setMfgPin({ data: { pin: value } }); toast.success(value ? "Manufacturing PIN saved" : "Manufacturing PIN removed"); setPin(""); qc.invalidateQueries({ queryKey: ["mfg-status"] }); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Could not save PIN"); } finally { setBusy(false); }
   };
   return (

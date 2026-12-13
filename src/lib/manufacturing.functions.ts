@@ -59,8 +59,8 @@ export const getMfgStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { data } = await (context.supabase as Sb).rpc("pos_mfg_status");
-    const d = (data ?? {}) as { isAdmin?: boolean; hasPin?: boolean; canManufacture?: boolean; canSettings?: boolean };
-    return { isAdmin: !!d.isAdmin, hasPin: !!d.hasPin, canManufacture: !!d.canManufacture, canSettings: !!d.canSettings };
+    const d = (data ?? {}) as { isAdmin?: boolean; hasPin?: boolean; canManufacture?: boolean; canSettings?: boolean; unlocked?: boolean };
+    return { isAdmin: !!d.isAdmin, hasPin: !!d.hasPin, unlocked: !!d.unlocked, canManufacture: !!d.canManufacture, canSettings: !!d.canSettings };
   });
 
 export const verifyMfgPin = createServerFn({ method: "POST" })

@@ -79,7 +79,7 @@ export const saveCustomerAccount = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ id: z.string().uuid(), openingBalance: z.number().min(-1e9).max(1e9), creditLimit: z.number().min(0).max(1e9).nullable() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await (context.supabase as Sb).from("customers").update({ opening_balance: data.openingBalance, credit_limit: data.creditLimit }).eq("id", data.id);
-    if (error) throw new Error("Failed to save");
+    if (error) throw new Error(/permission/i.test(error.message) ? error.message : "Failed to save");
     return { ok: true };
   });
 

@@ -124,6 +124,17 @@ export const saveCourierAccount = createServerFn({ method: "POST" })
       if (!v.config) throw new Error(v.errors[0] ?? "Courier configuration is not valid");
       config = v.config;
     }
+    if (prev && data.courier === "custom") {
+      const hosts = (c: unknown) => (["sandbox", "production"] as const).map((k) => {
+        try { return new URL(String((c as CustomCourierConfig | null)?.baseUrls?.[k] ?? "")).host.toLowerCase(); } catch { return ""; }
+      }).filter(Boolean);
+      const before = hosts(prev.config);
+      if (hosts(config).some((h) => !before.includes(h))) {
+        const { data: sec } = await a.from("pos_courier_secrets").select("field_names").eq("account_id", prev.id).eq("workspace_id", ws).maybeSingle();
+        const missing = ((sec?.field_names ?? []) as string[]).filter((f) => data.secretChanges[f] === undefined);
+        if (missing.length) throw new Error("The courier address changed. Enter the saved keys again so they are not sent to a new address.");
+      }
+    }
     // Secret fields are never accepted through the plain settings channel.
     const { plain, secret: misplaced } = splitCredentials(data.courier, data.credentialSettings, data.courier === "custom" ? (config as CustomCourierConfig) : null);
     if (data.courier === "confirmflow" && plain["outboundUrl"]) {

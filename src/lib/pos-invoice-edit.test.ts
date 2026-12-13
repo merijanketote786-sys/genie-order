@@ -83,3 +83,18 @@ test("shipment booked on the invoice moves to the edited invoice", async () => {
     assert.equal((await db.query<{ sale_id: string }>("select sale_id from pos_shipments")).rows[0]!.sale_id, r.id);
   } finally { await db.close(); }
 });
+
+test("editing a saved invoice needs the Edit sale permission", async () => {
+  const db = await setup();
+  try {
+    const sql = readFileSync(new URL("../../drizzle/migrations/0114_security_hardening_batch.sql", import.meta.url), "utf8");
+    const fn = /CREATE OR REPLACE FUNCTION public\.pos_save_doc_v3\(_p jsonb\)[\s\S]*?\$function\$;/.exec(sql)?.[0];
+    assert.ok(fn);
+    await db.exec(fn);
+    await db.exec("CREATE OR REPLACE FUNCTION public.pos_can(text) RETURNS boolean LANGUAGE sql AS $$ SELECT $1 <> 'edit_sale' $$");
+    await assert.rejects(edit(db, sale, 8), /permission to edit saved invoices/);
+    assert.equal(await stock(db), 95);
+    await db.exec("CREATE OR REPLACE FUNCTION public.pos_can(text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$");
+    assert.equal((await edit(db, sale, 8)).number, "INV-2610-0125");
+  } finally { await db.close(); }
+});

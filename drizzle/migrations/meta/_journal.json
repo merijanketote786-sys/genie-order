@@ -799,6 +799,13 @@
       "when": 1797188622214,
       "tag": "0113_independent_plan_feature_switches",
       "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1797203130737,
+      "tag": "0114_security_hardening_batch",
+      "breakpoints": true
     }
   ]
 }
