@@ -2,7 +2,8 @@ import { pf } from "@/lib/plan-gate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PaymentDialogContent } from "@/components/payment-dialog-content";
 import { Button } from "@/components/ui/button";
 import { listCustomerBalances } from "@/lib/ledger.functions";
 import { listSuppliers, partyPayment } from "@/lib/business.functions";
@@ -69,7 +70,8 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, close
     setErr("");
     // In: customer receipt preferred; Out: supplier payment preferred.
     const kind = dir === "in" ? (sel.customerId ? "receipt" : "supplier_receipt") : (sel.supplierId ? "supplier_payment" : "customer_payment_out");
-    const partyId = (kind === "receipt" || kind === "customer_payment_out" ? sel.customerId : sel.supplierId)!;
+    const partyId = kind === "receipt" || kind === "customer_payment_out" ? sel.customerId : sel.supplierId;
+    if (!partyId) { setErr("Select a party from the list first."); return; }
     setBusy(true);
     try {
       const paymentNote = paymentReferenceNote(invoiceRef, note);
@@ -96,8 +98,14 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, close
     <>
       {pc.node}
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>{dir === "in" ? "Payment In" : "Payment Out"}</DialogTitle></DialogHeader>
+        <PaymentDialogContent open={open} className="max-w-lg">
+          <DialogHeader className="shrink-0 px-5 pb-2 pt-5 pr-14"><DialogTitle>{dir === "in" ? "Payment In" : "Payment Out"}</DialogTitle></DialogHeader>
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => {
+            e.preventDefault();
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            void save();
+          }}>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 pb-4">
           <div className="grid grid-cols-2 gap-2">
             <Button data-pf={pf("parties", "Payment In")} type="button" variant={dir === "in" ? "default" : "outline"} onClick={() => onDirChange("in")}>Payment In</Button>
             <Button data-pf={pf("parties", "Payment Out")} type="button" variant={dir === "out" ? "default" : "outline"} onClick={() => onDirChange("out")}>Payment Out</Button>
@@ -115,7 +123,7 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, close
             </div>
           ) : (
             <>
-              <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} placeholder="Search customer or supplier · ↑↓ select · Enter pick" className={inputCls}
+              <input autoFocus aria-label="Search customer or supplier" value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }} placeholder="Search customer or supplier" className={inputCls}
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(list.length - 1, h + 1)); }
                   else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
@@ -126,26 +134,30 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, close
                 {!c.isLoading && !s.isLoading && !list.length ? <li className="p-3 text-center text-sm text-muted-foreground">No parties found</li> : null}
                 {list.map((p, i) => (
                   <li key={p.key} data-i={i} role="option" aria-selected={i === hi}>
-                    <button type="button" onMouseEnter={() => setHi(i)} onClick={() => pick(p)} className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-accent" : ""}`}>
+                    <Button variant="ghost" type="button" onMouseEnter={() => setHi(i)} onClick={() => pick(p)} className={`h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left ${i === hi ? "bg-accent" : ""}`}>
                       <span className="min-w-0"><b className="block truncate text-sm">{p.name}</b><span className="text-xs text-muted-foreground">{p.kind}{p.phone ? ` · ${p.phone}` : ""}</span></span>
                       <span className={`shrink-0 text-sm font-bold ${p.balance > 0 ? "text-success" : "text-destructive"}`}>{rs(Math.abs(p.balance))}</span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
             </>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} placeholder="Amount · Enter saves" aria-label="Amount" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }} />
+            <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} placeholder="Amount" aria-label="Amount" />
             <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Method">{methods.map((m) => <option key={m}>{m}</option>)}</select>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input data-pf={pf("parties", "Optional payment invoice reference")} aria-label="Invoice number (optional)" maxLength={100} disabled={busy} className={inputCls} value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="Invoice no. (optional)" />
             <input maxLength={180} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" aria-label="Note (optional)" />
           </div>
-          {err ? <p role="alert" className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p> : null}
-          <Button type="button" className="w-full" disabled={busy} onClick={save}>{busy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
-        </DialogContent>
+          </div>
+          <div className="shrink-0 space-y-2 border-t border-border bg-background px-5 py-3">
+            {err ? <p role="alert" className="max-h-20 overflow-y-auto rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p> : null}
+            <Button type="submit" className="h-12 w-full" disabled={busy}>{busy ? "Saving…" : dir === "in" ? "Save Payment In" : "Save Payment Out"}</Button>
+          </div>
+          </form>
+        </PaymentDialogContent>
       </Dialog>
     </>
   );

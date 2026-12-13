@@ -4,7 +4,8 @@ import { receiveSalePayment } from "@/lib/business.functions";
 import { PAY_METHODS } from "@/lib/pos";
 import { posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { PaymentDialogContent } from "@/components/payment-dialog-content";
 import { Wallet } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 
@@ -40,7 +41,8 @@ export function ReceivePaymentDialog({ sale, onClose, onDone }: { sale: { id: st
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving.current) onClose(); }}>
-      <DialogContent className="max-w-sm gap-3 rounded-lg bg-card p-4">
+      <PaymentDialogContent open className="max-w-sm rounded-lg bg-card">
+        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-4">
         <div>
           <DialogTitle className="pr-10 leading-normal tracking-normal">Payment In — {sale.doc_number}</DialogTitle>
           <DialogDescription>{sale.customer_name || "Walk-in"}</DialogDescription>
@@ -57,11 +59,12 @@ export function ReceivePaymentDialog({ sale, onClose, onDone }: { sale: { id: st
         <label className="block text-sm">Note (optional)
           <input disabled={busy} aria-label="Note" className={posInput} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
-        <div className="flex justify-end gap-2">
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-card p-3">
           <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button size="sm" disabled={busy} onClick={() => void save()}><Wallet />{busy ? "Saving…" : "Save payment"}</Button>
         </div>
-      </DialogContent>
+      </PaymentDialogContent>
     </Dialog>
   );
 }

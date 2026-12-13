@@ -391,6 +391,16 @@
   max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
   overscroll-behavior: contain;
 }
+/* Payment actions stay outside the scrolling fields and above the phone keyboard. */
+.app-dialog.payment-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  overflow: hidden;
+  top: var(--payment-view-center, 50%);
+  max-height: calc(var(--payment-view-height, 100dvh) - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+}
 /* Side drawer variant of the shared dialog (Shipments detail). */
 .app-dialog.ship-drawer {
   left: auto; right: 0; top: 0; transform: none; translate: none; --tw-translate-x: 0; --tw-translate-y: 0;

@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Keep Payment In/Out Save reachable above the mobile keyboard with separately scrolling fields. Dashboard/Billing click and Enter reached submission with writes blocked; Payment Out, Parties popup, invoice collection and desktop checked. Optional-reference tests passed; real-phone keyboard not tested; no live payment posted.
+
 - [x] Every listed POS feature has a saved independent On/Off switch; group presets and search-safe group changes preserved. 15 tests passed including 213-key database save/read-back and owner rejection; signed-in desktop/mobile controls verified with simulated writes, leaving live plans unchanged. Individual switches store configuration; full inline feature enforcement is not implemented.
 
 - [x] Expand Super Admin feature list: 213 core and optional-group details with search, existing group controls preserved; 10 tests passed and signed-in desktop/mobile list/search verified without changing live subscriptions.

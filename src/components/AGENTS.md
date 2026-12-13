@@ -1,0 +1,1 @@
+- Payment popups use PaymentDialogContent with visualViewport sizing and Save actions outside scrolling fields, so the mobile keyboard cannot cover submission; inline Parties payments remain in the page's scroll flow.
