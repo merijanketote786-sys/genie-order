@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Expand Super Admin feature list: 213 core and optional-group details with search, existing group controls preserved; 10 tests passed and signed-in desktop/mobile list/search verified without changing live subscriptions.
+
 - [x] Inventory Demand Order: selected-store Out / Low / All shortage lists, explicit quantities, guarded existing purchase-order form, conversion stock refresh; 16 tests passed and signed-in desktop/mobile selection-to-form verified without posting live purchases.
 
 - [x] Correct billing credit tax: automatic remaining amount, device-saved percentage and on/off switch, payload settings/payment restoration and shared printed charge. 11 tests passed; signed-in real-item calculation, held-bill save/read-back/close, settings reload and phone layout verified without posting stock or payments.

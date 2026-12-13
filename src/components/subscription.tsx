@@ -6,6 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { applyModuleMarkers } from "@/lib/module-access";
 import { BUSINESS_PRESETS, PLAN_FEATURES, normalizeOff } from "@/lib/plan-features";
+import { PlanFeatureList } from "@/components/plan-feature-list";
+import { FEATURE_DETAIL_COUNT } from "@/lib/plan-feature-details";
 
 const sb = supabase as any;
 type MySub = { active: boolean; expires_at: string | null; owner: boolean; pos?: boolean; workspace?: boolean; features_off?: string[]; business_type?: string | null };
@@ -142,18 +144,11 @@ export function SubscriptionManager() {
                     {r.business_type === "custom" ? <option value="custom" disabled>Custom</option> : null}
                     {BUSINESS_PRESETS.map((p) => <option key={p.type} value={p.type}>{p.label}</option>)}
                   </select>
-                  <span className="text-muted-foreground">{PLAN_FEATURES.length - off.length} of {PLAN_FEATURES.length} optional features on</span>
+                  <span className="text-muted-foreground">{FEATURE_DETAIL_COUNT} features · {PLAN_FEATURES.length - off.length}/{PLAN_FEATURES.length} optional groups on</span>
                   <Button size="sm" variant="outline" aria-expanded={openFeat === r.workspace_id} onClick={() => setOpenFeat((o) => (o === r.workspace_id ? null : r.workspace_id))}>{openFeat === r.workspace_id ? "Hide features" : "Choose features"}</Button>
                 </div>
                 {openFeat === r.workspace_id ? (
-                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {PLAN_FEATURES.map((f) => (
-                      <label key={f.key} className="flex min-h-11 items-start gap-2 rounded-md border border-border p-2 text-sm">
-                        <input type="checkbox" className="mt-0.5" checked={!off.includes(f.key)} disabled={feats.isPending} onChange={(e) => feats.mutate({ ws: r.workspace_id, type: "custom", off: e.target.checked ? off.filter((k) => k !== f.key) : [...off, f.key] })} />
-                        <span className="min-w-0"><span className="block font-semibold text-foreground">{f.label}</span><span className="block text-xs text-muted-foreground">{f.hint}</span></span>
-                      </label>
-                    ))}
-                  </div>
+                  <PlanFeatureList off={off} pending={feats.isPending} onToggle={(key, enabled) => feats.mutate({ ws: r.workspace_id, type: "custom", off: enabled ? off.filter((k) => k !== key) : [...off, key] })} />
                 ) : null}
               </div>
             </div>
