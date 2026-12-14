@@ -103,7 +103,8 @@ const cancelOrder = async (qc: ReturnType<typeof useQueryClient>, id: string, re
 /** Stock transfer works only through transfer orders: the receiving store requests, the sending store enters the reference to send. */
 export function StockTransferOrders() {
   const [tabRaw, setTab] = useState<"request" | "send" | "orders">("send");
-  const tab = tabRaw === "send" && !usePlanOn()("stock_transfer", "Fulfil transfer order") ? "request" : tabRaw;
+  const fulfilOn = usePlanOn()("stock_transfer", "Fulfil transfer order");
+  const tab = tabRaw === "send" && !fulfilOn ? "request" : tabRaw;
   const [editing, setEditing] = useState<TransferRequest | null>(null);
   const { data: lists } = useQuery({ queryKey: ["transfer-orders"], queryFn: () => listTransferOrders(), staleTime: 15_000 });
   const waiting = (lists?.incoming ?? []).filter((o) => o.status === "open").length;
