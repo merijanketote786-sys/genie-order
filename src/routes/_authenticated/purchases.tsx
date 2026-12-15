@@ -28,6 +28,7 @@ import { findByCode } from "@/lib/product-codes";
 import { askReason } from "@/lib/ask-reason";
 import { purchaseSaveError } from "@/lib/purchase-save-guard";
 import { filterPurchaseHistory } from "@/lib/purchase-history";
+import { BillingItemList } from "@/components/billing-item-list";
 
 /** History menu actions and the plan switch each one belongs to. */
 const MENU_GATES: Record<string, string> = {
@@ -95,10 +96,6 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   const [staged, setStaged] = useState<Staged | null>(null);
   const [sf, setSf] = useState({ qty: "1", unit: "Piece", rate: "", discount: "", tax: "0" });
   const [hi, setHi] = useState(0);
-  const dropRef = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    dropRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [hi]);
   const [discount, setDiscount] = useState("");
   const [freight, setFreight] = useState("");
   const [billNo, setBillNo] = useState("");
@@ -444,7 +441,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
                   <Button size="icon-sm" className="entry-add h-11 w-full shrink-0 px-0" onClick={() => void confirm()} disabled={savingNew || !term.trim()} aria-label="Add to bill"><Zap className="size-5" /></Button>
                 </div>
                 {matches.length ? (
-                  <ul ref={dropRef} role="listbox" className="relative z-30 ml-9 mt-1 max-h-72 w-[min(450px,90vw)] overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg">
+                  <BillingItemList anchor={searchRef} highlighted={hi}>
                     {matches.map((p, i) => (
                       <li key={p.id} role="option" aria-selected={i === hi}>
                         <button type="button" className={`w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent ${i === hi ? "bg-accent" : ""}`} onMouseDown={(e) => e.preventDefault()} onClick={() => stage(p)}>
@@ -452,7 +449,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
                         </button>
                       </li>
                     ))}
-                  </ul>
+                  </BillingItemList>
                 ) : null}
                 {staged?.isNew ? <p className="ml-9 mt-1 text-xs text-muted-foreground">"{staged.name}" is not in inventory — set qty/rate and press Enter again to save it and add to the bill.</p> : null}
                 {staged && !staged.isNew ? <p className="ml-9 mt-1 text-xs text-muted-foreground">Tab to edit fields · Enter to add to bill · Esc to clear</p> : null}

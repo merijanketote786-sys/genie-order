@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Keep bill, estimate, purchase and purchase-order items directly under entry in insertion order; anchored suggestions no longer push rows or scroll the page. Eight signed-in desktop/440px checks passed with three real items per draft; no documents saved. Popups and Demand Order reuse the same pages (code checked).
+
 - [x] Keep Payment In/Out Save reachable above the mobile keyboard with separately scrolling fields. Dashboard/Billing click and Enter reached submission with writes blocked; Payment Out, Parties popup, invoice collection and desktop checked. Optional-reference tests passed; real-phone keyboard not tested; no live payment posted.
 
 - [x] Every listed POS feature has a saved independent On/Off switch; group presets and search-safe group changes preserved. 15 tests passed including 213-key database save/read-back and owner rejection; signed-in desktop/mobile controls verified with simulated writes, leaving live plans unchanged. Individual switches store configuration; full inline feature enforcement is not implemented.

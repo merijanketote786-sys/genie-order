@@ -60,6 +60,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { BarcodeScannerDialog } from "@/components/barcode-scanner";
+import { BillingItemList } from "@/components/billing-item-list";
 import { Minus, Plus, Printer, ScanBarcode, Trash2, MessageCircle, LayoutGrid, ReceiptText, Save, StickyNote, Pause, FileText, FolderOpen, RotateCcw, Download, Share2, X, UserPlus, Keyboard, Zap, Pencil, Send } from "lucide-react";
 
 type PosDocRow = { id: string; doc_number: string; customer_name: string | null; customer_phone: string | null; grand_total: number; created_at: string; payload: string | null; status: string };
@@ -313,12 +314,6 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const scanRef = useRef<HTMLInputElement>(null);
   const [camOpen, setCamOpen] = useState(false);
   const [hi, setHi] = useState(-1);
-  const dropRef = useRef<HTMLUListElement>(null);
-  // Arrow-key highlight ko dropdown me nazar me rakhta hai (mouse scroll ki zaroorat nahi).
-  useEffect(() => {
-    if (hi < 0) return;
-    dropRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [hi]);
   const [dropOpen, setDropOpen] = useState(false);
   const [staged, setStaged] = useState<DbProduct | null>(null);
   const [pendingNew, setPendingNew] = useState<string | null>(null);
@@ -1183,7 +1178,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 aria-autocomplete="list"
                 onChange={(e) => { setTerm(e.target.value); setStaged(null); setPendingNew(null); setHi(-1); setDropOpen(true); resetSf(); }}
                 onFocus={() => { if (!staged && !pendingNew) setDropOpen(true); }}
-                onBlur={() => setTimeout(() => setDropOpen(false), 150)}
+                onBlur={() => setTimeout(() => { if (document.activeElement !== scanRef.current) setDropOpen(false); }, 150)}
                 onKeyDown={(e) => {
                   const list = term.trim() ? results.slice(0, 10) : [];
                   if (e.key === "ArrowDown" && list.length) {
@@ -1315,7 +1310,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 </div>
                 {staged ? <div className="ml-9 px-2 pb-2"><ItemCode item={staged} /></div> : null}
                 {dropOpen && !staged && !pendingNew && term.trim() && results.length ? (
-                  <ul ref={dropRef} role="listbox" className="relative z-30 ml-9 max-h-80 w-[min(760px,calc(100vw-4rem))] overflow-y-auto rounded-sm border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+                  <BillingItemList anchor={scanRef} highlighted={hi} wide>
                 {results.slice(0, 10).map((p, i) => {
                   const detail = [
                     ["Sale price", p.sale == null ? "—" : `Rs ${money(p.sale)}`],
@@ -1343,7 +1338,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                     </li>
                   );
                 })}
-                  </ul>
+                  </BillingItemList>
                 ) : null}
                 {pendingNew && pendingNew === term.trim() ? <p className="px-3 pb-1 text-xs text-muted-foreground">New item — press Enter again to save and add</p> : null}
               </div>
