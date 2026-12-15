@@ -133,6 +133,12 @@ const n = (v: string) => {
 /** Quantity badalte hi rate khud sale/wholesale me switch ho jati hai. */
 const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
+function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | null } }) {
+  const code = item.sku || item.barcode;
+  if (!code) return null;
+  return <p className="min-w-0 break-all text-xs text-muted-foreground">Item code / Barcode: <span className="font-medium tabular-nums text-foreground">{code}</span></p>;
+}
+
  const BareShell = ({ children }: { children?: ReactNode; [k: string]: unknown }) => <>{children}</>;
 
  export function PosPage({ onSaved, tabbed = false, active = true }: { onSaved?: (doc?: PrintDoc) => void; tabbed?: boolean; active?: boolean } = {}) {
@@ -1109,6 +1115,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                       className="h-auto min-h-16 flex-col items-start whitespace-normal p-2.5 text-left"
                     >
                       <p className="line-clamp-2 text-sm font-semibold text-foreground">{p.name}</p>
+                      <ItemCode item={p} />
                       <p className="mt-1 text-xs text-muted-foreground">
                         {price != null ? `Rs ${money(price)}` : "No rate"} · stock <span className={p.stock != null && p.stock < 0 ? "font-bold text-destructive" : ""}>{p.stock ?? "-"}</span>
                       </p>
@@ -1306,6 +1313,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                     <Button type="button" size="icon" disabled={savingNew || !term.trim()} onMouseDown={(e) => e.preventDefault()} onClick={confirmStaged} aria-label={staged ? `Add ${staged.name} to bill` : "Select first match"} title={staged ? `Add ${staged.name} to bill` : "Select first match"} className="entry-add h-11 w-full rounded-sm"><Zap className="size-5" /></Button>
                   </div>
                 </div>
+                {staged ? <div className="ml-9 px-2 pb-2"><ItemCode item={staged} /></div> : null}
                 {dropOpen && !staged && !pendingNew && term.trim() && results.length ? (
                   <ul ref={dropRef} role="listbox" className="relative z-30 ml-9 max-h-80 w-[min(760px,calc(100vw-4rem))] overflow-y-auto rounded-sm border border-border bg-popover p-1 text-popover-foreground shadow-lg">
                 {results.slice(0, 10).map((p, i) => {
@@ -1328,6 +1336,7 @@ const withAutoRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
                       className={`cursor-pointer rounded-sm border-b border-border px-3 py-2 text-sm last:border-b-0 ${i === hi ? "bg-accent text-accent-foreground" : "hover:bg-accent/50"}`}
                     >
                       <span className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2"><span className="min-w-0 break-words font-semibold text-foreground">{p.name}</span><Button type="button" size="icon-sm" variant="ghost" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); setEditItem(p.name); setDropOpen(false); }} aria-label={`Edit ${p.name}`} title="Edit item details" className="shrink-0 rounded-sm text-muted-foreground"><Pencil className="size-4" /></Button></span>
+                      <ItemCode item={p} />
                        <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3 lg:grid-cols-6">
                          {detail.map(([label, value]) => <span key={label} className="min-w-0 text-xs"><span className="block text-[10px] text-muted-foreground">{label}</span><span className={`block break-words font-medium tabular-nums ${label === "Stock qty" && p.stock != null && p.stock < 0 ? "font-bold text-destructive" : "text-foreground"}`}>{value}</span></span>)}
                        </span>
@@ -1538,6 +1547,7 @@ function CartRow({ index, line, focus, onFocused, onDone, onPatch, onRemove, loc
             <p className="min-w-0 truncate font-semibold text-foreground" title={line.name}>{line.name}{isWholesale(line) ? <span className="ml-2 rounded bg-primary/15 px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase text-primary">Wholesale</span> : null}</p>
             <Button type="button" size="icon-sm" variant="ghost" aria-label={`Edit ${line.name}`} title="Edit item details" className="shrink-0 rounded-sm text-muted-foreground" onClick={() => onEditItem?.(line.name)}><Pencil className="size-4" /></Button>
           </div>
+          <ItemCode item={line} />
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" className="h-6 px-0 text-xs text-muted-foreground" onClick={() => setShowNote((v) => !v)}><StickyNote className="size-3" /> {line.note ? "Edit note" : "Add note"}</Button>
             {line.priceManual ? <Button size="sm" variant="ghost" className="h-6 px-0 text-xs text-muted-foreground" onClick={() => onPatch(line.key, { priceManual: false })}>Auto rate</Button> : null}
