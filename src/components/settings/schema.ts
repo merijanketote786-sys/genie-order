@@ -68,6 +68,8 @@ export const FIELDS: Field[] = [
   { s: "pos", path: "pos.autoFocusSearch", label: "Auto-focus search box", type: "bool", def: true, help: "After a sale, cursor jumps straight to product search" },
   { s: "pos", path: "pos.scanAutoAdd", label: "Add scanned product straight to cart", type: "bool", def: true, help: "Scanning again = quantity +1" },
   { s: "pos", path: "pos.showGrid", label: "Show product shortcut grid by default", type: "bool", def: false },
+  { s: "pos", path: "pos.showOnlineRates", label: "Online rates switch on billing screen", type: "bool", def: true, help: "Off: the switch is hidden and bills use regular rates" },
+  { s: "pos", path: "pos.showCreditTax", label: "Credit / COD tax switch on billing screen", type: "bool", def: true, help: "Off: the tax box is hidden and not charged on new bills" },
   { s: "pos", path: "pos.shortcuts", label: "Keyboard shortcuts (F2/F4/F8/F9/F10)", type: "bool", def: true },
   { s: "pos", path: "pos.weightBarcode.enabled", label: "Weight-embedded scale barcodes", type: "bool", def: false },
   { s: "pos", path: "pos.weightBarcode.prefix", label: "Scale barcode prefix", type: "text" },

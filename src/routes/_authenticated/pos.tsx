@@ -164,6 +164,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   // Plan switches: a feature the business plan turned off is hidden and its rule is skipped.
   const pfOn = usePlanOn();
   const [lastDoc, setLastDoc] = useState<PrintDoc | null>(null);
+  // Saved copy of the last bill, so it can be reopened for editing straight from the "Last:" strip.
+  const [lastRow, setLastRow] = useState<(PosDocRow & { doc_type: string }) | null>(null);
   const [pinNode, askPin] = usePinPrompt();
   const [unlocked, setUnlocked] = useState(false);
   const lockPrice = !can("edit_price") && !unlocked;
@@ -281,7 +283,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     staleTime: 60_000,
   });
   const lastRates = lastRatesOn && (lastRateRef || lastRatePhone.length >= 10) ? lastRatesData?.rates : undefined;
-  const onlineOn = onlineRates && pfOn("billing", "Online sale / wholesale rates");
+  const onlineShown = cfg.pos.showOnlineRates;
+  const onlineOn = onlineRates && onlineShown && pfOn("billing", "Online sale / wholesale rates");
   const promoOn = pfOn("billing", "Dated promotional sale prices");
   const minSaleOn = pfOn("billing", "Minimum sale price");
   const wholesaleOn = pfOn("billing", "Retail / wholesale rates") && pfOn("billing", "Minimum wholesale quantity");
@@ -658,7 +661,9 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const preCredit = totals(cart, discAmt, n(delivery), customChargesTotal(baseCustomFields)).total;
   const creditPct = Math.min(100, Math.max(0, n(creditTaxPct)));
   const creditName = (pfOn("billing", "Custom credit charge name") ? creditTaxName.trim() : "") || DEFAULT_CREDIT_TAX.name;
-  const creditOn = pfOn("billing", "Credit charge on remaining amount");
+  // Settings switch hides the box; a saved bill that already carries the charge keeps it while being edited.
+  const creditShown = cfg.pos.showCreditTax || (!!editing && creditTaxEnabled);
+  const creditOn = creditShown && pfOn("billing", "Credit charge on remaining amount");
   const { remaining: creditBase, tax: creditTax } = creditTaxBreakdown(preCredit, paidNum, { enabled: creditTaxEnabled && creditOn, percent: creditPct });
   const billCustomFields = creditTax > 0 ? [...baseCustomFields, { label: `${creditName} (${creditPct}%)`, value: String(creditTax), addToTotal: true, show: true, enabled: true }] : baseCustomFields;
   const customCharges = customChargesTotal(billCustomFields);
@@ -799,7 +804,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             lineTotal: lineTotal(l),
             note: [l.note, l.weight?.trim() ? `Wt: ${l.weight.trim()}` : "", l.size?.trim() ? `Size: ${l.size.trim()}` : ""].filter(Boolean).join(" · ") || undefined,
           })),
-           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), currency: r.currency, customFields: r.customFields },
+           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
       };
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", posData as unknown as Record<string, unknown>, { label: kind === "quotation" ? "Estimate" : kind === "held" ? "Held bill" : "Sale", numberField: "docNumber" });
@@ -816,6 +821,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
         setLast(final);
         const doc = receiptToDoc(final, { kind: kind === "quotation" ? "quotation" : "pos", id: res.id, date: new Date() });
         setLastDoc(doc);
+        setLastRow(res.id ? { id: res.id, doc_number: res.invoiceNumber, doc_type: kind, customer_name: r.customerName || null, customer_phone: r.customerPhone || null, grand_total: total, created_at: new Date().toISOString(), payload: JSON.stringify(posData.ui), status: "active" } : null);
         if (!res.duplicate) {
           if (print) void pc.print(doc);
           if (kind === "sale" && cfg.sales.autoPdf) void pc.pdf(doc);
@@ -1005,10 +1011,10 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
               />
               <span className="border-l border-border pl-3">{new Date().toLocaleDateString("en-PK")}</span>
               <Button type="button" size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setGuideOpen(true)} title="Keyboard shortcuts (F1)"><Keyboard /> Shortcuts (F1)</Button>
-              <label data-pf={pf("billing", "Online sale / wholesale rates")} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
+              {onlineShown ? <label data-pf={pf("billing", "Online sale / wholesale rates")} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
                 <Switch checked={onlineRates} onCheckedChange={setOnlineRates} aria-label="Online rates" />
                 Online rates
-              </label>
+              </label> : null}
               <StoreSwitcher />
             </div>
           </div>
@@ -1404,7 +1410,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
               <div className="text-xs text-muted-foreground"><span className="flex items-center justify-between">Delivery<ShippingCalcButton onUse={(a) => setDelivery(String(a))} /></span><input aria-label="Delivery" className={inputCls} value={delivery} onChange={(e) => setDelivery(e.target.value)} inputMode="decimal" placeholder="0" /></div>
             </div>
 
-            <div data-pf={pf("billing", "Credit charge on remaining amount")} className="space-y-3 border-t border-border pt-3">
+            {creditShown ? <div data-pf={pf("billing", "Credit charge on remaining amount")} className="space-y-3 border-t border-border pt-3">
               <label className="flex items-center justify-between gap-2 text-sm font-medium text-foreground">
                 <span className="min-w-0 break-words">{creditName}</span> <Switch checked={creditTaxEnabled} onCheckedChange={setCreditTaxEnabled} aria-label="Enable credit tax" />
               </label>
@@ -1418,7 +1424,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 <Button type="button" variant="outline" onClick={saveCreditTaxSettings}><Save /> Save tax settings</Button>
               </div>
               <Row a={`${creditName} (${creditPct}%)`} b={`Rs ${money(creditTax)}`} />
-            </div>
+            </div> : null}
 
             <div className="space-y-2 border-t border-border pt-4 text-sm">
               <Row a="Subtotal" b={`Rs ${money(subtotal)}`} />
@@ -1495,7 +1501,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
 
             {last ? (
               <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
-                <span className="font-semibold">Last: {last.invoiceNumber}</span>
+                <button type="button" className="font-semibold underline decoration-dotted underline-offset-4 hover:text-primary" title="Preview this bill" onClick={() => lastDoc && pc.preview(lastDoc, true)}>Last: {last.invoiceNumber}</button>
+                {lastRow && (lastRow.doc_type === "quotation" || can("edit_sale")) ? <Button data-pf={pf("documents", "Edit / cancel invoice")} size="sm" variant="outline" onClick={() => { if (cart.length) { toast.error("Save or clear the current bill first, then edit the last one"); return; } openDoc(lastRow, lastRow.doc_type !== "quotation"); }}><Pencil /> Edit</Button> : null}
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.print(lastDoc, { reprint: true })}><Printer /> Reprint</Button>
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true, lastDoc.kind === "pos" || lastDoc.kind === "quotation" ? cf.previewActions(lastDoc.id, last.invoiceNumber, lastDoc.kind === "pos" && last ? receiptBook(last, lastDoc.id ?? null) : undefined) : undefined)}><ReceiptText /> Preview</Button>
                 <Button data-pf={pf("documents", "PDF download")} size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>

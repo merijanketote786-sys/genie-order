@@ -79,7 +79,7 @@ export type PosConfig = {
   customers?: { requirePhoneForCredit?: boolean; defaultCreditLimit?: number | null; reminderText?: string };
   payments?: { enabled?: string[]; custom?: string[]; default?: string };
   tax?: { enabled?: boolean; inclusive?: boolean; rates?: TaxRate[]; defaultPct?: number; registrationLabel?: string };
-  pos?: { autoFocusSearch?: boolean; showGrid?: boolean; scanAutoAdd?: boolean; shortcuts?: boolean; weightBarcode?: WeightBarcodeConfig };
+  pos?: { autoFocusSearch?: boolean; showOnlineRates?: boolean; showCreditTax?: boolean; showGrid?: boolean; scanAutoAdd?: boolean; shortcuts?: boolean; weightBarcode?: WeightBarcodeConfig };
   printing?: {
     defaults?: Partial<Record<DocKind, PaperFormat>>;
     templates?: Partial<Record<PaperFormat, TemplateId>>;
@@ -156,7 +156,7 @@ export function resolveCfg(c: PosConfig = {}) {
     payMethods: methods.length ? methods : ["Cash"],
     defaultPay: c.payments?.default || c.defaultPayMethod || "Cash",
     tax: { enabled: c.tax?.enabled ?? true, inclusive: !!c.tax?.inclusive, rates: taxRates, defaultPct: c.tax?.defaultPct ?? c.defaultTax ?? 0, registrationLabel: c.tax?.registrationLabel?.trim() || "NTN/GST" },
-    pos: { autoFocusSearch: c.pos?.autoFocusSearch ?? true, showGrid: c.pos?.showGrid ?? false, scanAutoAdd: c.pos?.scanAutoAdd ?? true, shortcuts: c.pos?.shortcuts ?? true, weightBarcode: { ...DEFAULT_WEIGHT_BARCODE, ...c.pos?.weightBarcode } },
+    pos: { autoFocusSearch: c.pos?.autoFocusSearch ?? true, showOnlineRates: c.pos?.showOnlineRates ?? true, showCreditTax: c.pos?.showCreditTax ?? true, showGrid: c.pos?.showGrid ?? false, scanAutoAdd: c.pos?.scanAutoAdd ?? true, shortcuts: c.pos?.shortcuts ?? true, weightBarcode: { ...DEFAULT_WEIGHT_BARCODE, ...c.pos?.weightBarcode } },
     printing: {
       defaults: { ...DEFAULT_FORMATS, ...(pr.defaults ?? {}) } as Record<DocKind, PaperFormat>,
       templates: { ...DEFAULT_TEMPLATES, ...(pr.templates ?? {}) } as Record<PaperFormat, TemplateId>,
