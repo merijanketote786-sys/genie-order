@@ -47,7 +47,7 @@ function ResetPasswordPage() {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
       toast.success("Password updated");
-      navigate({ to: "/", replace: true });
+      navigate({ to: "/pos-dashboard", replace: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Password update failed");
     } finally {

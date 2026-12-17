@@ -63,3 +63,8 @@
 - [x] Phone app opens the published POS with the same login and data (no separate records); phone back button, WhatsApp/outside links, barcode camera permission and printing through the phone's print screen are wired. 7 rule tests passed; Quick view checked and the POS sign-in page opened on an Android emulator (sign-in, print, camera and WhatsApp not exercised there).
 - [ ] Check on a real Android phone: sign-in, a draft bill, barcode camera, print and WhatsApp. Needs the user to press Install on the phone.
 - [ ] Publish the website so bill printing reaches the phone app (print hook added to the POS print path).
+
+## Public website & Google
+- [x] Public home page at / with real features, plans and WhatsApp; signed-in devices and the Windows/Android apps still open the POS directly. robots.txt and sitemap.xml added. 4 entry-rule tests passed; checked as visitor, phone, app and signed-in device.
+- [ ] Android download button on the login page: needs the .apk file from the user.
+- [ ] Publish, then connect Google Search Console so Google is told about the site.

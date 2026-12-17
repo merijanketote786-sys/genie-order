@@ -81,7 +81,7 @@ export const Route = createFileRoute("/auth")({
   ssr: false,
   // Desktop (offline) app me login nahi hota — seedha workspace khulta hai.
   beforeLoad: () => {
-    if (import.meta.env.VITE_OFFLINE === "1") throw redirect({ to: "/" });
+    if (import.meta.env.VITE_OFFLINE === "1") throw redirect({ to: "/pos-dashboard" });
   },
   validateSearch: (s: Record<string, unknown>): { next?: string } => {
     const next = safeNext(s["next"]);
@@ -115,7 +115,7 @@ function AuthPage() {
   const { next } = Route.useSearch();
   const goNext = () => {
     if (next) window.location.href = next;
-    else navigate({ to: "/", replace: true });
+    else navigate({ to: "/pos-dashboard", replace: true });
   };
   const [mode, setMode] = useState<Mode>("signin");
   const [usePhone, setUsePhone] = useState(false);
