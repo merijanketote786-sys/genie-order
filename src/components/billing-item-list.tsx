@@ -14,9 +14,13 @@ export function BillingItemList({ anchor, highlighted, children, wide = false }:
       const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
       const width = Math.min(wide ? 760 : 450, window.innerWidth - 24);
       const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-      const below = bottom - rect.bottom - 12;
-      const maxHeight = Math.max(80, Math.min(320, below >= 120 ? below : rect.top - 12));
-      setPosition({ left, width, maxHeight, top: below >= 120 ? rect.bottom + 4 : Math.max(12, rect.top - maxHeight - 4) });
+      const top = rect.bottom + 4;
+      const below = bottom - top - 12;
+      if (below < 120 && rect.top > 80) {
+        input.scrollIntoView({ block: "center", inline: "nearest" });
+      }
+      const maxHeight = Math.max(48, Math.min(320, below));
+      setPosition({ left, width, maxHeight, top });
     };
     place();
     window.addEventListener("resize", place);

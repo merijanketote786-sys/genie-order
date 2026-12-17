@@ -1,2 +1,2 @@
 - Payment popups use PaymentDialogContent with visualViewport sizing and Save actions outside scrolling fields, so the mobile keyboard cannot cover submission; inline Parties payments remain in the page's scroll flow.
-- Billing and purchase suggestions use BillingItemList's anchored portal and internal highlight scrolling, so searching never pushes invoice rows down or scrolls the page; keep item arrays in insertion order.
+- Billing and purchase suggestions use BillingItemList's anchored portal and internal highlight scrolling, so searching never pushes invoice rows down; suggestions always open below the search input, never above or over it, with at most a small page adjustment to keep them visible, and item arrays stay in insertion order.
