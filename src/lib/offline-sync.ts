@@ -230,7 +230,7 @@ async function doWarmOfflineData(queryClient: QueryClient) {
     queryClient.prefetchQuery({ queryKey: ["products-lite"], queryFn: () => biz.listProductsLite(), ...opt }),
   ]);
   // Main screens ko offline kholne ke liye pehle se save kar lo (sirf live site par service worker hota hai).
-  await savePagesForOffline(["/pos", "/pos-dashboard", "/purchases", "/returns", "/pos-labels", "/auth", "/"]);
+  await savePagesForOffline(["/pos", "/quick-pos", "/pos-dashboard", "/purchases", "/returns", "/pos-labels", "/auth", "/"]);
 }
 
 /** The cache the service worker reads pages from when there is no internet. */

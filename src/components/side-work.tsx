@@ -9,6 +9,7 @@ const embed = (load: () => Promise<RouteMod>) => lazy(async () => ({ default: (a
 /** POS screens that can open inside a full-screen popup without leaving the current page. */
 export const EMBED_PAGES: Record<string, { title: string; Page: ComponentType }> = {
   "/pos": { title: "New Sale", Page: embed(() => import("@/routes/_authenticated/pos")) },
+  "/quick-pos": { title: "Quick POS", Page: embed(() => import("@/routes/_authenticated/quick-pos")) },
   "/returns": { title: "Sale Return", Page: embed(() => import("@/routes/_authenticated/returns")) },
   "/pos-invoices": { title: "Invoices & estimates", Page: embed(() => import("@/routes/_authenticated/pos-invoices")) },
   "/purchases": { title: "Purchase", Page: embed(() => import("@/routes/_authenticated/purchases")) },

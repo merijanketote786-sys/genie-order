@@ -34,6 +34,7 @@ import { Route as AuthenticatedPosInvoicesRouteImport } from './routes/_authenti
 import { Route as AuthenticatedPosLabelsRouteImport } from './routes/_authenticated/pos-labels'
 import { Route as AuthenticatedPosSettingsRouteImport } from './routes/_authenticated/pos-settings'
 import { Route as AuthenticatedPurchasesRouteImport } from './routes/_authenticated/purchases'
+import { Route as AuthenticatedQuickPosRouteImport } from './routes/_authenticated/quick-pos'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedReturnsRouteImport } from './routes/_authenticated/returns'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
@@ -183,6 +184,11 @@ const AuthenticatedPurchasesRoute = AuthenticatedPurchasesRouteImport.update({
   path: '/purchases',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedQuickPosRoute = AuthenticatedQuickPosRouteImport.update({
+  id: '/quick-pos',
+  path: '/quick-pos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
@@ -295,6 +301,7 @@ export interface FileRoutesByFullPath {
   '/pos-labels': typeof AuthenticatedPosLabelsRoute
   '/pos-settings': typeof AuthenticatedPosSettingsRoute
   '/purchases': typeof AuthenticatedPurchasesRoute
+  '/quick-pos': typeof AuthenticatedQuickPosRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/returns': typeof AuthenticatedReturnsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -338,6 +345,7 @@ export interface FileRoutesByTo {
   '/pos-labels': typeof AuthenticatedPosLabelsRoute
   '/pos-settings': typeof AuthenticatedPosSettingsRoute
   '/purchases': typeof AuthenticatedPurchasesRoute
+  '/quick-pos': typeof AuthenticatedQuickPosRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/returns': typeof AuthenticatedReturnsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -383,6 +391,7 @@ export interface FileRoutesById {
   '/_authenticated/pos-labels': typeof AuthenticatedPosLabelsRoute
   '/_authenticated/pos-settings': typeof AuthenticatedPosSettingsRoute
   '/_authenticated/purchases': typeof AuthenticatedPurchasesRoute
+  '/_authenticated/quick-pos': typeof AuthenticatedQuickPosRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/returns': typeof AuthenticatedReturnsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
@@ -428,6 +437,7 @@ export interface FileRouteTypes {
     | '/pos-labels'
     | '/pos-settings'
     | '/purchases'
+    | '/quick-pos'
     | '/reports'
     | '/returns'
     | '/settings'
@@ -471,6 +481,7 @@ export interface FileRouteTypes {
     | '/pos-labels'
     | '/pos-settings'
     | '/purchases'
+    | '/quick-pos'
     | '/reports'
     | '/returns'
     | '/settings'
@@ -515,6 +526,7 @@ export interface FileRouteTypes {
     | '/_authenticated/pos-labels'
     | '/_authenticated/pos-settings'
     | '/_authenticated/purchases'
+    | '/_authenticated/quick-pos'
     | '/_authenticated/reports'
     | '/_authenticated/returns'
     | '/_authenticated/settings'
@@ -731,6 +743,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPurchasesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/quick-pos': {
+      id: '/_authenticated/quick-pos'
+      path: '/quick-pos'
+      fullPath: '/quick-pos'
+      preLoaderRoute: typeof AuthenticatedQuickPosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/reports': {
       id: '/_authenticated/reports'
       path: '/reports'
@@ -873,6 +892,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPosLabelsRoute: typeof AuthenticatedPosLabelsRoute
   AuthenticatedPosSettingsRoute: typeof AuthenticatedPosSettingsRoute
   AuthenticatedPurchasesRoute: typeof AuthenticatedPurchasesRoute
+  AuthenticatedQuickPosRoute: typeof AuthenticatedQuickPosRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedReturnsRoute: typeof AuthenticatedReturnsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
@@ -901,6 +921,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPosLabelsRoute: AuthenticatedPosLabelsRoute,
   AuthenticatedPosSettingsRoute: AuthenticatedPosSettingsRoute,
   AuthenticatedPurchasesRoute: AuthenticatedPurchasesRoute,
+  AuthenticatedQuickPosRoute: AuthenticatedQuickPosRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedReturnsRoute: AuthenticatedReturnsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,

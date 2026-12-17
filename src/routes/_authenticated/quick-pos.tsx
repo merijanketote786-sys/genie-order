@@ -1,0 +1,542 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Keyboard, Printer, ReceiptText, Save, Search, Zap } from "lucide-react";
+import { toast } from "sonner";
+import { AppShell } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
+import { usePlanOn } from "@/components/plan-gate";
+import { PosCustomerSearch } from "@/components/pos-customer-search";
+import { StoreSwitcher, useActiveStore } from "@/components/store-switcher";
+import { usePinPrompt, usePosAccess } from "@/components/pos-access";
+import { usePrintCenter } from "@/components/print-center";
+import { UnitSelect } from "@/components/unit-select";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { getProducts, type DbProduct } from "@/lib/products.functions";
+import { getMySettings } from "@/lib/settings.functions";
+import { getCustomerBalance, type savePosDoc } from "@/lib/pos.functions";
+import { isQueued, runOrQueue } from "@/lib/offline-sync";
+import { applyRateMode } from "@/lib/rate-mode";
+import { parseWeightBarcode, weightInProductUnit } from "@/lib/weight-barcode";
+import { DEFAULT_CREDIT_TAX } from "@/lib/credit-tax";
+import { newRef } from "@/lib/pos-errors";
+import { lineTotal, money, packLabel, receiptText, receiptToDoc, totals, type CartLine, type PayMethod, type ReceiptInput } from "@/lib/pos";
+import { addQuickLine, parseQuickDiscount, parseQuickEntry, quickPayment, quickSaleData, withRate } from "@/lib/quick-pos";
+import type { PrintDoc } from "@/lib/print/render";
+
+export const Route = createFileRoute("/_authenticated/quick-pos")({
+  head: () => ({
+    meta: [
+      { title: "Quick POS — HBPOS" },
+      { name: "description", content: "Keyboard-first counter billing: scan, change quantity, take payment and print with shortcut keys." },
+      { property: "og:title", content: "Quick POS — HBPOS" },
+      { property: "og:description", content: "Scan items and finish a bill with shortcut keys." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: QuickPosPage,
+});
+
+type Ask = { kind: "qty" | "disc" | "price" | "unit"; value: string };
+const ASK_TITLE: Record<Ask["kind"], string> = { qty: "Change quantity", disc: "Item discount", price: "Change price", unit: "Change unit" };
+
+const KEYS: [string, string][] = [
+  ["Type / scan + Enter", "Add item (3*code adds 3)"],
+  ["↑ / ↓", "Pick a search result, or move between bill rows"],
+  ["+ / −", "One more / one less of the selected row"],
+  ["F2", "Change quantity"],
+  ["F3", "Item discount (amount or 10%)"],
+  ["F4 or Delete", "Remove item"],
+  ["F6", "Change unit"],
+  ["F7", "Change price"],
+  ["F8", "Customer"],
+  ["F9", "Next payment mode"],
+  ["F10", "Amount received"],
+  ["Ctrl+P", "Save & print bill"],
+  ["Ctrl+S", "Save without printing"],
+  ["Ctrl+B", "Full breakup"],
+  ["Alt+N", "New bill (clear)"],
+  ["Alt+R", "Reprint last bill"],
+  ["Esc", "Back to item search"],
+  ["F1", "This list"],
+];
+
+const fieldCls = "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary";
+const actCls = "h-auto min-h-12 min-w-0 flex-col justify-center gap-0.5 whitespace-normal px-2 py-1.5 text-center text-xs font-semibold leading-tight";
+
+function QuickPosPage() {
+  const qc = useQueryClient();
+  const { data: prodData } = useQuery({ queryKey: ["pos-products"], queryFn: () => getProducts({ data: { scope: "pos" } }) });
+  const { data: me } = useQuery({ queryKey: ["my-settings"], queryFn: () => getMySettings() });
+  const { can, config: posCfg, cfg } = usePosAccess();
+  const pc = usePrintCenter();
+  const pfOn = usePlanOn();
+  const activeStore = useActiveStore();
+  const [pinNode, askPin] = usePinPrompt();
+  const [unlocked, setUnlocked] = useState(false);
+
+  const promoOn = pfOn("billing", "Dated promotional sale prices");
+  const minSaleOn = pfOn("billing", "Minimum sale price");
+  const wholesaleOn = pfOn("billing", "Retail / wholesale rates") && pfOn("billing", "Minimum wholesale quantity");
+  const products = useMemo(() => {
+    const all = prodData?.products ?? [];
+    const st = activeStore.stock;
+    const vis = !st || activeStore.commonProducts ? null : new Set(st.visibleNames);
+    return all
+      .filter((p) => !vis || vis.has(p.name))
+      .map((p) => applyRateMode(st && p.name in st.byName ? { ...p, stock: st.byName[p.name] ?? p.stock } : p, { online: false, promo: promoOn }));
+  }, [prodData, activeStore.stock, activeStore.commonProducts, promoOn]);
+
+  const [term, setTerm] = useState("");
+  const [hi, setHi] = useState(0);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [sel, setSel] = useState<string | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [method, setMethod] = useState<PayMethod>("Cash");
+  const [received, setReceived] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [breakup, setBreakup] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [last, setLast] = useState<{ doc: PrintDoc; number: string; change: number } | null>(null);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const custRef = useRef<HTMLDivElement>(null);
+  const recvRef = useRef<HTMLInputElement>(null);
+  const rowsRef = useRef<HTMLTableSectionElement>(null);
+  const docRef = useRef(newRef());
+  const submitLock = useRef(false);
+  const focusSearch = () => requestAnimationFrame(() => searchRef.current?.focus());
+
+  const methods = (cfg.payMethods.length ? cfg.payMethods : ["Cash"]) as PayMethod[];
+  const cfgApplied = useRef(false);
+  useEffect(() => {
+    if (cfgApplied.current || !posCfg || !Object.keys(posCfg).length) return;
+    cfgApplied.current = true;
+    setMethod(cfg.defaultPay as PayMethod);
+  }, [posCfg, cfg]);
+  useEffect(() => { searchRef.current?.focus(); }, []);
+
+  const entry = parseQuickEntry(term);
+  const results = useMemo(() => {
+    const t = entry.term.toLowerCase();
+    if (!t) return [];
+    const exact = products.filter((p) => p.barcode?.toLowerCase() === t || p.sku?.toLowerCase() === t);
+    const rest = products.filter((p) => !exact.includes(p) && [p.name, p.sku, p.barcode, p.category].some((v) => v?.toLowerCase().includes(t)));
+    return [...exact, ...rest].slice(0, 8);
+  }, [products, entry.term]);
+  useEffect(() => { setHi(0); }, [entry.term]);
+
+  const lineRules = { taxEnabled: cfg.tax.enabled, defaultTaxPct: cfg.tax.defaultPct, taxInclusive: cfg.tax.inclusive, wholesaleOn };
+  const add = (p: DbProduct, qty: number) => {
+    if (!cfg.inventory.allowFractional && !Number.isInteger(qty)) { toast.error("Decimal quantity not allowed (Settings > Inventory)"); return; }
+    const next = addQuickLine(cart, p, qty, lineRules);
+    if (!next) { toast.error(`${p.name} has no sale rate`); return; }
+    setCart(next.cart);
+    setSel(next.key);
+    setTerm("");
+    if (cfg.inventory.trackStock && cfg.inventory.warnOutOfStock && p.stock != null && p.stock <= 0) toast.warning(`${p.name}: out of stock (${p.stock}) — stock will go negative`);
+  };
+
+  /** Enter in the search box: scale barcode, exact item code, then the highlighted result. */
+  const submitEntry = () => {
+    const { qty, term: t } = entry;
+    if (!t) return;
+    try {
+      const measured = parseWeightBarcode(t, pfOn("billing", "Scale barcodes") ? cfg.pos.weightBarcode : { ...cfg.pos.weightBarcode, enabled: false });
+      if (measured) {
+        const matches = products.filter((p) => p.sku === measured.productCode || p.barcode === measured.productCode);
+        const p = matches[0];
+        if (!p || matches.length !== 1) throw new Error(matches.length > 1 ? "Scale product code matches multiple products" : `Scale product code ${measured.productCode} is not assigned to a product SKU or barcode`);
+        add(p, weightInProductUnit(measured.weight, measured.unit, p.unit));
+        return;
+      }
+      const code = t.toLowerCase();
+      const exact = products.filter((p) => p.barcode?.toLowerCase() === code || p.sku?.toLowerCase() === code);
+      if (exact.length > 1) throw new Error("Barcode matches multiple products; give each product a unique barcode or SKU");
+      const pick = exact[0] ?? results[hi] ?? results[0];
+      if (!pick) throw new Error(`No item found for "${t}"`);
+      add(pick, qty);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Invalid barcode");
+      searchRef.current?.select();
+    }
+  };
+
+  const line = cart.find((l) => l.key === sel) ?? null;
+  const patch = (key: string, v: Partial<CartLine>) => setCart((prev) => prev.map((l) => (l.key === key ? withRate({ ...l, ...v }) : l)));
+  const remove = (key: string) => {
+    const i = cart.findIndex((l) => l.key === key);
+    if (i < 0) return;
+    const next = cart.filter((l) => l.key !== key);
+    setCart(next);
+    setSel(next[Math.min(i, next.length - 1)]?.key ?? null);
+  };
+  const bump = (by: number) => {
+    if (!line) return;
+    const q = Math.round((line.qty + by) * 1000) / 1000;
+    if (q <= 0) remove(line.key); else patch(line.key, { qty: q });
+  };
+  const move = (by: number) => {
+    if (!cart.length) return;
+    const i = cart.findIndex((l) => l.key === sel);
+    setSel(cart[Math.max(0, Math.min(cart.length - 1, (i < 0 ? cart.length - 1 : i) + by))]?.key ?? null);
+  };
+  useEffect(() => { rowsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [sel]);
+
+  const openAsk = async (kind: Ask["kind"]) => {
+    if (!line) { toast.info("Add an item first"); return; }
+    const locked = (kind === "price" && !can("edit_price")) || (kind === "disc" && !can("apply_discount"));
+    if (kind === "disc" && !pfOn("billing", "Item / bill discounts")) return;
+    if (locked && !unlocked) {
+      const pin = await askPin("Enter manager PIN to change rate/discount (for this bill only).");
+      if (!pin) { focusSearch(); return; }
+      setUnlocked(true);
+    }
+    setAsk({ kind, value: kind === "qty" ? String(line.qty) : kind === "disc" ? (line.discount ? String(line.discount) : "") : kind === "price" ? String(line.price) : packLabel(line) });
+  };
+  const applyAsk = () => {
+    if (!ask || !line) return;
+    const v = ask.value.trim();
+    if (ask.kind === "qty") {
+      const q = Number(v);
+      if (!Number.isFinite(q) || q <= 0) return toast.error("Quantity must be greater than 0");
+      if (!cfg.inventory.allowFractional && !Number.isInteger(q)) return toast.error("Decimal quantity not allowed (Settings > Inventory)");
+      patch(line.key, { qty: q });
+    } else if (ask.kind === "disc") {
+      const d = parseQuickDiscount(v, line.price * line.qty);
+      if (d == null) return toast.error("Enter a discount amount or a percentage like 10%");
+      patch(line.key, { discount: d });
+    } else if (ask.kind === "price") {
+      let p = Number(v);
+      if (!Number.isFinite(p) || p < 0) return toast.error("Enter a valid price");
+      if (minSaleOn && line.minSalePrice != null && line.minSalePrice > 0 && p < line.minSalePrice) {
+        toast.error(`${line.name}: minimum sale price is Rs ${money(line.minSalePrice)}`);
+        p = line.minSalePrice;
+      }
+      patch(line.key, { price: p, priceManual: true });
+    } else if (v) {
+      setCart((prev) => prev.map((l) => {
+        if (l.key !== line.key) return l;
+        const { unitOverride: _old, ...rest } = l;
+        return v === l.unit ? rest : { ...rest, unitOverride: v };
+      }));
+    }
+    setAsk(null);
+    focusSearch();
+  };
+
+  const { subtotal, taxTotal, itemDiscount, total } = totals(cart, 0, 0);
+  const qtyTotal = Math.round(cart.reduce((s, l) => s + (l.qty || 0), 0) * 1000) / 1000;
+  const pay = quickPayment(total, received, method);
+  const cur = cfg.business.currencySymbol || me?.workspace?.currency || "Rs";
+  const phoneDigits = customerPhone.replace(/\D/g, "");
+  const { data: balance } = useQuery({
+    queryKey: ["pos-balance", phoneDigits],
+    queryFn: () => getCustomerBalance({ data: { phone: phoneDigits } }),
+    enabled: phoneDigits.length >= 10,
+    staleTime: 30_000,
+  });
+
+  const reset = () => {
+    docRef.current = newRef();
+    setCart([]); setSel(null); setTerm(""); setReceived(""); setAsk(null); setUnlocked(false);
+    setMethod(cfg.defaultPay as PayMethod);
+    if (!cfg.sales.keepCustomerAfterSale) { setCustomerName(""); setCustomerPhone(""); }
+    focusSearch();
+  };
+
+  const save = async (print: boolean) => {
+    if (!cart.length) { toast.info("Add an item first"); return; }
+    if (saving || submitLock.current) return;
+    if (activeStore.isAllStores) { toast.error("Select a specific store before saving this bill"); return; }
+    if (pay.credit > 0 && !customerName.trim() && !customerPhone.trim()) {
+      toast.error("Enter customer name or phone for credit / outstanding balance");
+      custRef.current?.querySelector<HTMLElement>("input")?.focus();
+      return;
+    }
+    if (cart.some((l) => !(l.qty > 0))) { toast.error("Every item's quantity must be greater than 0"); return; }
+    if (cfg.sales.confirmBeforeSave && !window.confirm(`Save bill? Total ${cur} ${money(total)}`)) return;
+    submitLock.current = true;
+    setSaving(true);
+    try {
+      const ws = me?.workspace;
+      const r: ReceiptInput = {
+        business: cfg.business.name || ws?.businessName || "HBPOS",
+        ...(posCfg.terms ? { terms: posCfg.terms } : {}),
+        ...(posCfg.receiptFooter ? { footer: posCfg.receiptFooter } : {}),
+        phone: cfg.business.phone || ws?.businessPhone,
+        address: cfg.business.address || ws?.businessAddress,
+        invoiceNumber: "{{INVOICE}}",
+        title: "Invoice",
+        date: new Date().toLocaleString("en-PK"),
+        ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
+        ...(customerPhone.trim() ? { customerPhone: customerPhone.trim() } : {}),
+        lines: cart,
+        billDiscount: 0,
+        delivery: 0,
+        payMode: pay.methodLabel,
+        payments: pay.payments.filter((p) => p.method !== "Credit"),
+        paid: pay.paid,
+        ...(balance?.found && balance.balance > 0 ? { previousBalance: balance.balance } : {}),
+        customFields: [],
+        currency: cur,
+      } as ReceiptInput;
+      const data = quickSaleData({ cart, subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name });
+      const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", data as unknown as Record<string, unknown>, { label: "Sale", numberField: "docNumber" });
+      const queued = isQueued(out);
+      const number = queued ? out.number : out.invoiceNumber;
+      const id = queued ? undefined : out.id;
+      const duplicate = queued ? false : out.duplicate;
+      if (queued) toast.info(`Offline — ${number} saved on this device, will sync when internet returns`);
+      const doc = receiptToDoc({ ...r, invoiceNumber: number }, { kind: "pos", ...(id ? { id } : {}), date: new Date() });
+      setLast({ doc, number, change: pay.change });
+      if (!duplicate) {
+        if (print) void pc.print(doc);
+        if (cfg.sales.autoPdf) void pc.pdf(doc);
+      }
+      toast.success(`Sale saved: ${number}${duplicate ? " (already saved)" : ""}${pay.change > 0 ? ` — return change ${cur} ${money(pay.change)}` : ""}`);
+      for (const k of ["products", "pos-products", "pos-docs", "pos-sales", "pos-balance", "pos-customers"]) void qc.invalidateQueries({ queryKey: [k] });
+      reset();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to save invoice. Please try again.");
+    } finally {
+      submitLock.current = false;
+      setSaving(false);
+    }
+  };
+  const guardNode = useUnsavedGuard(cart.length > 0, () => save(false));
+
+  const nextMethod = () => setMethod((m) => methods[(methods.indexOf(m) + 1) % methods.length] ?? m);
+  const reprint = () => { if (last) void pc.print(last.doc, { reprint: true }); else toast.info("No bill saved yet on this screen"); };
+
+  // One keyboard map for the whole screen; kept in a ref so the listener never goes stale.
+  const keys = useRef({ openAsk, save, reset, remove, bump, move, nextMethod, reprint, line, ask, breakup, help, term });
+  keys.current = { openAsk, save, reset, remove, bump, move, nextMethod, reprint, line, ask, breakup, help, term };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = keys.current;
+      const root = rootRef.current;
+      if (!root) return;
+      // Another popup (print preview, PIN, stores…) owns the keyboard while it is open.
+      if ([...document.querySelectorAll('[role="dialog"]')].some((d) => !d.contains(root) && !root.contains(d))) return;
+      const act = (fn: () => void) => { e.preventDefault(); e.stopPropagation(); fn(); };
+      const key = e.key.toLowerCase();
+      if (k.ask || k.breakup || k.help) {
+        if (e.key === "Escape") act(() => { setAsk(null); setBreakup(false); setHelp(false); focusSearch(); });
+        else if (e.key === "F1") act(() => setHelp(false));
+        return;
+      }
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (e.key === "F1") return act(() => setHelp(true));
+      if (e.key === "F2") return act(() => void k.openAsk("qty"));
+      if (e.key === "F3") return act(() => void k.openAsk("disc"));
+      if (e.key === "F4") return act(() => { if (k.line) k.remove(k.line.key); });
+      if (e.key === "F6") return act(() => void k.openAsk("unit"));
+      if (e.key === "F7") return act(() => void k.openAsk("price"));
+      if (e.key === "F8") return act(() => custRef.current?.querySelector<HTMLElement>("input")?.focus());
+      if (e.key === "F9") return act(() => k.nextMethod());
+      if (e.key === "F10") return act(() => { recvRef.current?.focus(); recvRef.current?.select(); });
+      if (ctrl && !e.altKey && key === "p") return act(() => void k.save(true));
+      if (ctrl && !e.altKey && key === "s") return act(() => void k.save(false));
+      if (ctrl && !e.altKey && key === "b") return act(() => setBreakup(true));
+      if (e.altKey && !ctrl && key === "n") return act(() => k.reset());
+      if (e.altKey && !ctrl && key === "r") return act(() => k.reprint());
+      const el = e.target as HTMLElement | null;
+      const inSearch = el === searchRef.current;
+      const inField = !!el && !inSearch && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
+      if (e.key === "Escape" && (inField || k.term)) return act(() => { setTerm(""); focusSearch(); });
+      if (inField || ctrl || e.altKey) return;
+      // With an empty search box the arrow, +, − and Delete keys work on the bill rows.
+      if (!k.term.trim()) {
+        if (e.key === "ArrowDown") return act(() => k.move(1));
+        if (e.key === "ArrowUp") return act(() => k.move(-1));
+        if (e.key === "+" || e.key === "=") return act(() => k.bump(1));
+        if (e.key === "-") return act(() => k.bump(-1));
+        if (e.key === "Delete") return act(() => { if (k.line) k.remove(k.line.key); });
+      }
+      // Typing or scanning anywhere on the screen lands in the item search.
+      if (!inSearch && e.key.length === 1) searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  const canDisc = pfOn("billing", "Item / bill discounts");
+  return (
+    <AppShell title="Quick POS" subtitle="Scan, pay and print with shortcut keys" active="/pos" wide>
+      <div ref={rootRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4 pt-3 lg:overflow-hidden">
+        {pinNode}
+        {pc.node}
+        {guardNode}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h1 className="flex items-center gap-2 font-display text-lg font-bold text-foreground"><Zap className="size-5 text-primary" /> Quick POS</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <StoreSwitcher />
+            <Button size="sm" variant="outline" onClick={() => setHelp(true)}><Keyboard /> Shortcuts [F1]</Button>
+            <Button size="sm" variant="secondary" onClick={reset}>New Bill [Alt+N]</Button>
+          </div>
+        </div>
+
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <section className="flex min-h-[22rem] min-w-0 flex-col border border-border bg-card" aria-label="Bill items">
+            <div className="entry-bar relative p-2">
+              <label className="sr-only" htmlFor="quick-pos-search">Scan or search item</label>
+              <Search className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-primary" />
+              <input
+                id="quick-pos-search" ref={searchRef} value={term} autoComplete="off" role="combobox" aria-expanded={results.length > 0} aria-controls="quick-pos-results"
+                onChange={(e) => setTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { e.preventDefault(); submitEntry(); }
+                  else if (results.length && e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(results.length - 1, h + 1)); }
+                  else if (results.length && e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
+                }}
+                placeholder="Scan or search by item code or item name — Enter adds"
+                className="h-12 w-full rounded-lg border-2 border-primary/50 bg-background pl-10 pr-3 text-base font-medium text-foreground outline-none focus:border-primary"
+              />
+              {results.length ? (
+                <ul id="quick-pos-results" role="listbox" aria-label="Matching items" className="absolute inset-x-2 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg">
+                  {results.map((p, i) => (
+                    <li key={p.name} role="option" aria-selected={i === hi} onMouseDown={(e) => { e.preventDefault(); add(p, entry.qty); focusSearch(); }}
+                      className={`grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md px-3 py-2 text-sm ${i === hi ? "bg-primary/15 text-foreground" : "text-foreground hover:bg-muted"}`}>
+                      <span className="min-w-0"><span className="block truncate font-semibold">{p.name}</span><span className="block truncate text-xs text-muted-foreground">{p.sku || p.barcode || "No code"}{p.stock != null ? ` · Stock ${p.stock}` : ""}</span></span>
+                      <span className="shrink-0 font-semibold tabular-nums">{p.sale != null ? `${cur} ${money(p.sale)}` : "No rate"}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+
+            <div className="min-h-40 flex-1 overflow-auto">
+              <table className="w-full min-w-[34rem] border-collapse text-sm">
+                <thead className="sticky top-0 z-10 whitespace-nowrap bg-muted text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="w-10 px-2 py-2.5">#</th>
+                    <th className="px-2 py-2.5">Item code</th>
+                    <th className="px-2 py-2.5">Item name</th>
+                    <th className="px-2 py-2.5 text-right">Qty</th>
+                    <th className="px-2 py-2.5">Unit</th>
+                    <th className="px-2 py-2.5 text-right">Price</th>
+                    <th className="px-2 py-2.5 text-right">Discount</th>
+                    <th className="px-2 py-2.5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody ref={rowsRef}>
+                  {cart.map((l, i) => (
+                    <tr key={l.key} aria-selected={l.key === sel} onClick={() => { setSel(l.key); focusSearch(); }}
+                      className={`cursor-pointer border-b border-border ${l.key === sel ? "bg-primary/15 font-semibold text-foreground outline-2 -outline-offset-2 outline-primary" : "text-foreground hover:bg-muted/60"}`}>
+                      <td className="px-2 py-2.5 tabular-nums text-muted-foreground">{i + 1}</td>
+                      <td className="px-2 py-2.5 tabular-nums">{l.sku || l.barcode || "—"}</td>
+                      <td className="px-2 py-2.5">{l.name}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{l.qty}</td>
+                      <td className="px-2 py-2.5">{packLabel(l)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{money(l.price)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{l.discount ? money(l.discount) : "—"}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{money(lineTotal(l))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!cart.length ? <p className="px-4 py-10 text-center text-sm text-muted-foreground">Scan a barcode or type an item name, then press Enter. Type 3*code to add 3 at once.</p> : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 border-t border-border p-2 sm:grid-cols-5">
+              <Button variant="secondary" className={actCls} disabled={!line} onClick={() => void openAsk("qty")}><span>Change Quantity</span><span className="font-mono text-[11px] opacity-80">[F2]</span></Button>
+              {canDisc ? <Button variant="secondary" className={actCls} disabled={!line} onClick={() => void openAsk("disc")}><span>Item Discount</span><span className="font-mono text-[11px] opacity-80">[F3]</span></Button> : null}
+              <Button variant="secondary" className={actCls} disabled={!line} onClick={() => { if (line) remove(line.key); focusSearch(); }}><span>Remove Item</span><span className="font-mono text-[11px] opacity-80">[F4]</span></Button>
+              <Button variant="secondary" className={actCls} disabled={!line} onClick={() => void openAsk("unit")}><span>Change Unit</span><span className="font-mono text-[11px] opacity-80">[F6]</span></Button>
+              <Button variant="secondary" className={actCls} disabled={!line} onClick={() => void openAsk("price")}><span>Change Price</span><span className="font-mono text-[11px] opacity-80">[F7]</span></Button>
+            </div>
+          </section>
+
+          <aside className="flex min-w-0 flex-col gap-3" aria-label="Payment">
+            <div className="space-y-2 border border-border bg-card p-3">
+              <p className="flex items-center justify-between text-xs text-muted-foreground"><span className="font-semibold uppercase tracking-wide">Customer [F8]</span><span>{new Date().toLocaleDateString("en-GB")}</span></p>
+              <div ref={custRef} className="space-y-2">
+                <PosCustomerSearch field="name" value={customerName} onChange={setCustomerName} onPick={(c) => { setCustomerName(c.name ?? ""); setCustomerPhone(c.phone ?? ""); }} placeholder="Customer name (optional)" className={fieldCls} />
+                <PosCustomerSearch field="phone" value={customerPhone} onChange={setCustomerPhone} onPick={(c) => { setCustomerName(c.name ?? ""); setCustomerPhone(c.phone ?? ""); }} placeholder="Phone number" className={fieldCls} />
+              </div>
+              {balance?.found && balance.balance > 0 ? <p className="text-xs text-muted-foreground">Previous balance: <span className="font-semibold text-foreground">{cur} {money(balance.balance)}</span></p> : null}
+            </div>
+
+            <button type="button" onClick={() => setBreakup(true)} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border border-border bg-card p-3 text-left">
+              <span className="grid size-11 place-items-center rounded-full bg-primary/15 text-primary"><ReceiptText className="size-5" /></span>
+              <span className="min-w-0">
+                <span className="block truncate font-display text-xl font-bold text-foreground" aria-live="polite">Total {cur} {money(total)}</span>
+                <span className="block text-xs text-muted-foreground">Items: {cart.length}, Quantity: {qtyTotal}</span>
+              </span>
+              <span className="text-right text-xs font-semibold text-primary">Full Breakup<br />[Ctrl+B]</span>
+            </button>
+
+            <div className="space-y-3 border border-border bg-card p-3">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="min-w-0 space-y-1 text-xs font-semibold text-muted-foreground">Payment Mode [F9]
+                  <select value={method} onChange={(e) => setMethod(e.target.value as PayMethod)} className={fieldCls} aria-label="Payment mode">
+                    {methods.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </label>
+                <label className="min-w-0 space-y-1 text-xs font-semibold text-muted-foreground">Amount Received [F10]
+                  <input ref={recvRef} value={method === "Credit" ? "" : received} disabled={method === "Credit"} inputMode="decimal" onChange={(e) => setReceived(e.target.value.replace(/[^\d.]/g, ""))}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusSearch(); } }}
+                    placeholder={method === "Credit" ? "On credit" : money(total)} className={`${fieldCls} text-right font-semibold tabular-nums`} aria-label="Amount received" />
+                </label>
+              </div>
+              <p className="text-xs text-muted-foreground">{method === "Credit" ? "The whole bill goes on the customer's credit." : "Leave empty when the customer pays the exact total."}</p>
+              {pay.credit > 0 ? <p className="flex items-center justify-between text-sm font-semibold text-foreground"><span>On credit:</span><span className="tabular-nums">{cur} {money(pay.credit)}</span></p> : null}
+              <p className="flex items-center justify-between border-t border-border pt-3 font-display text-lg font-bold text-foreground"><span>Change to Return:</span><span className="tabular-nums">{cur} {money(pay.change)}</span></p>
+            </div>
+
+            <div className="mt-auto space-y-2">
+              {last ? <p className="flex items-center justify-between gap-2 border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><span className="min-w-0 truncate">Last: <span className="font-semibold text-foreground">{last.number}</span>{last.change > 0 ? ` · change ${cur} ${money(last.change)}` : ""}</span><Button size="sm" variant="ghost" onClick={reprint}><Printer /> Reprint [Alt+R]</Button></p> : null}
+              <Button className="entry-add h-14 w-full text-base font-bold" disabled={saving || !cart.length} onClick={() => void save(true)}><Printer /> {saving ? "Saving…" : "Save & Print Bill [Ctrl+P]"}</Button>
+              <Button variant="secondary" className="h-11 w-full" disabled={saving || !cart.length} onClick={() => void save(false)}><Save /> Save without print [Ctrl+S]</Button>
+            </div>
+          </aside>
+        </div>
+
+        {ask && line ? (
+          <div className="app-popup fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label={ASK_TITLE[ask.kind]} onClick={() => { setAsk(null); focusSearch(); }}>
+            <div className="w-full max-w-xs space-y-3 rounded-xl border border-border bg-card p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <p className="font-bold text-foreground">{ASK_TITLE[ask.kind]}</p>
+              <p className="truncate text-xs text-muted-foreground">{line.name}</p>
+              {ask.kind === "unit"
+                ? <span onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyAsk(); } }}><UnitSelect value={ask.value} onChange={(v) => setAsk({ kind: "unit", value: v })} className={fieldCls} /></span>
+                : <input autoFocus value={ask.value} inputMode="decimal" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setAsk({ kind: ask.kind, value: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyAsk(); } }}
+                    placeholder={ask.kind === "disc" ? "Amount or 10%" : ""} aria-label={ASK_TITLE[ask.kind]} className={`${fieldCls} text-center text-lg font-semibold tabular-nums`} />}
+              <div className="flex gap-2"><Button className="flex-1" onClick={applyAsk}>OK [Enter]</Button><Button variant="ghost" onClick={() => { setAsk(null); focusSearch(); }}>Cancel [Esc]</Button></div>
+            </div>
+          </div>
+        ) : null}
+
+        {breakup ? (
+          <div className="app-popup fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label="Full breakup" onClick={() => { setBreakup(false); focusSearch(); }}>
+            <div className="w-full max-w-sm space-y-2 rounded-xl border border-border bg-card p-4 text-sm shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <p className="font-bold text-foreground">Full breakup</p>
+              {([["Items", String(cart.length)], ["Total quantity", String(qtyTotal)], ["Subtotal", `${cur} ${money(subtotal)}`], ["Item discounts", `${cur} ${money(itemDiscount)}`], ["Tax", `${cur} ${money(taxTotal)}`], ["Total", `${cur} ${money(total)}`], ["Received", `${cur} ${money(pay.paid)}`], ["On credit", `${cur} ${money(pay.credit)}`], ["Change to return", `${cur} ${money(pay.change)}`]] as [string, string][]).map(([a, b]) => (
+                <p key={a} className={`flex items-center justify-between gap-3 ${a === "Total" ? "border-y border-border py-2 text-base font-bold text-foreground" : "text-muted-foreground"}`}><span>{a}</span><span className="tabular-nums text-foreground">{b}</span></p>
+              ))}
+              <Button autoFocus variant="outline" className="w-full" onClick={() => { setBreakup(false); focusSearch(); }}>Close [Esc]</Button>
+            </div>
+          </div>
+        ) : null}
+
+        {help ? (
+          <div className="app-popup fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label="Quick POS shortcut keys" onClick={() => { setHelp(false); focusSearch(); }}>
+            <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <div className="mb-3 flex items-center justify-between"><p className="font-bold text-foreground">Quick POS shortcut keys</p><Button autoFocus size="sm" variant="outline" onClick={() => { setHelp(false); focusSearch(); }}>Close [Esc]</Button></div>
+              <ul className="space-y-1.5">
+                {KEYS.map(([k, d]) => (
+                  <li key={k} className="flex items-center justify-between gap-3 text-sm"><span className="text-muted-foreground">{d}</span><kbd className="whitespace-nowrap rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs text-foreground">{k}</kbd></li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </AppShell>
+  );
+}

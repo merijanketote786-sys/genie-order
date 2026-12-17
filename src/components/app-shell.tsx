@@ -12,6 +12,10 @@ import { cn } from "@/lib/utils";
 import { useMySubscription } from "@/components/subscription";
 import { Menu, X, PanelLeftClose, PanelLeftOpen, RefreshCw, RotateCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useSideWork } from "@/components/side-work";
+import { usePosAccess } from "@/components/pos-access";
+import { navAllowed } from "@/lib/plan-features";
 import { getMyAccess } from "@/lib/admin.functions";
 import { getMySettings } from "@/lib/settings.functions";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
@@ -100,6 +104,21 @@ function AppShellInner({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [toggleNav]);
+  // Alt+X opens Quick POS from any POS screen (over the open bills when on Billing).
+  const goTo = useNavigate();
+  const sideWork = useSideWork();
+  const { can: posCan } = usePosAccess();
+  const quickOn = posCan("create_sale") && navAllowed(sub?.features_off, "/quick-pos");
+  useEffect(() => {
+    if (!quickOn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== "x") return;
+      e.preventDefault();
+      if (!sideWork?.open("/quick-pos")) void goTo({ to: "/quick-pos" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [quickOn, sideWork, goTo]);
   const access = useQuery({
     queryKey: ["my-access"],
     queryFn: () => getMyAccess(),

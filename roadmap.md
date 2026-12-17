@@ -69,3 +69,6 @@
 - [x] Android download button on the login page and home page, serving the .apk the user shared on Google Drive (package and POS address checked inside the file); hidden inside the Windows/Android apps.
 - [x] Published; Google Search Console connected, www.hbpos.click verified and sitemap submitted. Live home page, robots.txt and sitemap.xml confirmed.
 - [x] Windows download button on the login page and home page, serving the setup file the user uploaded (121 MB, checked complete against the zip); hidden inside the Windows/Android apps.
+
+## Quick POS
+- [x] Keyboard-first Quick POS screen (Alt+X from any POS screen, side menu, dashboard Quick actions): scan/search, F2 qty, F3 discount, F4 remove, F6 unit, F7 price, F8 customer, F9 payment mode, F10 received, Ctrl+P save & print; saves through the same bill save as Billing. 10 rule tests passed; signed-in desktop/phone shortcut checks passed with a real item; no bill saved or printed during the check.

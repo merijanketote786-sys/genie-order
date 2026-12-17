@@ -15,11 +15,12 @@ import { getMyAccess } from "@/lib/admin.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import type { PosPerm } from "@/lib/pos-access.functions";
-import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, ArrowRightLeft, Calculator } from "lucide-react";
+import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, ArrowRightLeft, Calculator, Zap } from "lucide-react";
 
 const ITEMS = [
   { to: "/pos-dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "view_pos" },
   { to: "/pos", label: "Billing", icon: ShoppingCart, perm: "view_pos" },
+  { to: "/quick-pos", label: "Quick POS (Alt+X)", icon: Zap, perm: "create_sale" },
   { to: "/returns", label: "Returns", icon: Undo2, perm: "create_sale" },
   { to: "/purchases", label: "Purchases", icon: Truck, perm: "manage_purchases" },
   { to: "/parties", label: "Parties", icon: Users, perm: "view_pos" },
@@ -45,6 +46,7 @@ const KEYWORDS: Record<string, string> = {
   "/shifts": "shift cash drawer z report float opening closing cash in out counter",
   "/pos-dashboard": "home quick actions overview summary units categories cash in hand",
   "/pos": "sale bill billing new sale invoice counter checkout",
+  "/quick-pos": "quick pos fast counter scan shortcut keys keyboard express",
   "/returns": "sale return refund credit note purchase return",
   "/purchases": "purchase buy supplier stock in bill order po convert",
   "/parties": "customers suppliers party balance statement payment in out",
@@ -74,6 +76,7 @@ const FEATURES: { label: string; to: string; kw: string }[] = [
   { label: "Discount & tax on bill", to: "/pos", kw: "discount tax gst charges" },
   { label: "Print / PDF / WhatsApp bill", to: "/pos", kw: "print pdf whatsapp share receipt thermal" },
   { label: "Hold bill", to: "/pos", kw: "hold park draft" },
+  { label: "Quick counter sale with shortcut keys", to: "/quick-pos", kw: "quick pos fast scan keyboard shortcut f2 f3 f4" },
   { label: "Quick actions", to: "/pos-dashboard", kw: "quick actions shortcuts popup" },
   { label: "Units (main & sub)", to: "/pos-dashboard", kw: "units unit kg gram litre conversion sub unit" },
   { label: "Categories", to: "/pos-dashboard", kw: "category categories group" },
@@ -129,7 +132,7 @@ const OPEN_KEY = "pos-sidebar-open-groups";
 /** Side menu groups: related screens sit together in one dropdown. */
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Home", keys: ["/pos-dashboard", "/pos-guide", "/admin"] },
-  { title: "Sales", keys: ["/pos", "/pos-invoices", "/returns", "/shifts", "/shipments", "/courier-calculator"] },
+  { title: "Sales", keys: ["/pos", "/quick-pos", "/pos-invoices", "/returns", "/shifts", "/shipments", "/courier-calculator"] },
   { title: "Purchases & Stock", keys: ["/purchases", "/inventory", "items", "stock-transfer", "/pos-labels", "/fixed-assets"] },
   { title: "Parties & Money", keys: ["/parties", "/ledger", "/expenses", "/daybook", "/accounting"] },
   { title: "Staff", keys: ["/attendance", "attendance-mark"] },

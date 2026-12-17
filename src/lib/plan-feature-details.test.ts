@@ -41,10 +41,10 @@ describe("complete POS feature inventory", () => {
       assert.deepEqual(toggleDetail(off, key, true), []);
     }
   });
-  test("detail keys are unique across all 213 features", () => {
+  test("detail keys are unique across all 214 features", () => {
     const keys = ALL_FEATURE_SECTIONS.flatMap((s) => s.features.map((f) => detailKey(s.key, f)));
-    assert.equal(keys.length, 213);
-    assert.equal(new Set(keys).size, 213);
+    assert.equal(keys.length, 214);
+    assert.equal(new Set(keys).size, 214);
   });
   test("enabling PostEx dashboard in a disabled courier group leaves other courier details off", () => {
     const courier = OPTIONAL_FEATURE_SECTIONS.find((s) => s.key === "courier");
@@ -56,7 +56,7 @@ describe("complete POS feature inventory", () => {
   });
   test("switching a complete category off and on clears stale child overrides", () => {
     const off = toggleSection([], "billing", false);
-    assert.equal(off.length, 18); // 22 billing features, 4 always on
+    assert.equal(off.length, 19); // 23 billing features, 4 always on
     assert.deepEqual(toggleSection(off, "billing", true), []);
     const courier = toggleSection([], "courier", false);
     assert.equal(navAllowed(courier, "/shipments"), false);
