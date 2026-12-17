@@ -13,7 +13,8 @@ import { AuthShowcase } from "@/components/auth-showcase";
 import { useQuery } from "@tanstack/react-query";
 import { plansQuery, formatPlanPrice } from "@/components/plans-manager";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Check, Crown } from "lucide-react";
+import { Crown } from "lucide-react";
+import { PlanCard } from "@/components/plan-card";
 import { SupportWhatsAppButton } from "@/components/support-whatsapp";
 import { SUPPORT_TEXT } from "@/lib/support";
 
@@ -46,17 +47,7 @@ function PlansHeader() {
           </DialogHeader>
           <div className="grid max-h-[70dvh] gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
             {list.map((p) => (
-              <div key={p.id} className={`rounded-2xl border p-4 ${p.highlight ? "border-gold shadow-[var(--shadow-elegant)]" : "border-border"}`}>
-                {p.highlight ? <span className="mb-2 inline-block rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-semibold uppercase">Popular</span> : null}
-                <h3 className="font-display text-lg font-bold">{p.name}</h3>
-                <p className="mt-1 font-display text-2xl font-bold text-primary">{formatPlanPrice(p)}</p>
-                <ul className="mt-3 grid gap-1.5 text-sm">
-                  {p.features.split("\n").map((f) => f.trim()).filter(Boolean).map((f) => (
-                    <li key={f} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-primary" />{f}</li>
-                  ))}
-                </ul>
-                <SupportWhatsAppButton size="sm" label="Ask on WhatsApp" text={SUPPORT_TEXT.plan(p.name)} className="mt-4 w-full" />
-              </div>
+              <PlanCard key={p.id} plan={p} />
             ))}
           </div>
           <div className="flex flex-col items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-3 sm:flex-row">
