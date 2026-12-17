@@ -62,6 +62,7 @@ export const Route = createFileRoute("/")({
       },
     ],
   }),
+  validateSearch: (s: Record<string, unknown>): { home?: boolean } => (s["home"] === undefined ? {} : { home: true }),
   component: HomePage,
 });
 
@@ -75,8 +76,10 @@ function HomePage() {
     let cancelled = false;
     const show = () => { document.documentElement.style.visibility = ""; };
     const enter = () => { void navigate({ to: "/pos-dashboard", replace: true }).finally(show); };
-    if (shouldEnterPos(readEntryEnv())) { enter(); return; }
+    const env = readEntryEnv();
+    if (shouldEnterPos(env)) { enter(); return; }
     show();
+    if (env.askedForHome) return; // came from the login page logo: stay on the home page
     // Preview keeps the sign-in elsewhere, so also ask the sign-in service itself.
     void import("@/integrations/supabase/client")
       .then(({ supabase }) => supabase.auth.getSession())

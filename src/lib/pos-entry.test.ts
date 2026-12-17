@@ -21,4 +21,8 @@ describe("who skips the public home page", () => {
   test("an installed home-screen app goes straight into the POS", () => {
     assert.equal(shouldEnterPos({ userAgent: browser, standalone: true, storageKeys: [] }), true);
   });
+  test("the login page logo opens the home page even for returning users and the apps", () => {
+    assert.equal(shouldEnterPos({ userAgent: browser, standalone: false, storageKeys: [KNOWN_KEY, "sb-abc-auth-token"], askedForHome: true }), false);
+    assert.equal(shouldEnterPos({ userAgent: `${browser} HBPOSApp/1.0`, standalone: true, storageKeys: [], askedForHome: true }), false);
+  });
 });

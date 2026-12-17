@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff, Loader2, LogIn, PlayCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { storedOfflineUser } from "@/lib/offline-sync";
@@ -26,8 +26,10 @@ function PlansHeader() {
   const list = (plans.data ?? []).filter((p) => p.is_active);
   return (
     <header className="app-header sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-card px-4 py-2.5 sm:px-6" style={{ paddingTop: "max(0.625rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))" }}>
-      <img src={logo} alt="HB POS" width={32} height={32} className="size-8 rounded-lg" />
-      <span className="hidden font-display font-bold sm:inline">HB POS</span>
+      <Link to="/" search={{ home: true }} aria-label="HB POS home page" className="flex shrink-0 items-center gap-3 rounded-lg">
+        <img src={logo} alt="HB POS" width={32} height={32} className="size-8 rounded-lg" />
+        <span className="hidden font-display font-bold sm:inline">HB POS</span>
+      </Link>
       <div className="ml-auto flex min-w-0 items-center gap-2">
         <div className="flex min-w-0 items-center gap-2 overflow-x-auto md:flex">
           {list.slice(0, 4).map((p) => (
@@ -285,7 +287,9 @@ function AuthPage() {
         <div className={`mb-6 flex-col items-center gap-3 text-center ${mv === "c" ? "flex" : "hidden lg:flex"}`}>
           <div className="relative">
             <div aria-hidden className="absolute -inset-3 rounded-3xl bg-[image:var(--gradient-brand)] opacity-25 blur-xl" />
-            <img src={logo} alt="HB POS" width={80} height={80} className="relative size-20 rounded-2xl border border-border bg-card p-2 shadow-[var(--shadow-elegant)]" />
+            <Link to="/" search={{ home: true }} aria-label="HB POS home page" className="relative block rounded-2xl">
+              <img src={logo} alt="HB POS" width={80} height={80} className="size-20 rounded-2xl border border-border bg-card p-2 shadow-[var(--shadow-elegant)]" />
+            </Link>
           </div>
           <div>
             <h2 className="font-display text-2xl font-bold text-foreground">Welcome to HB POS</h2>
