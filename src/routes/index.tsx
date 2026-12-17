@@ -92,10 +92,10 @@ function HomePage() {
     <div className="min-h-dvh bg-background text-foreground">
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
         <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <button type="button" onClick={() => window.location.reload()} aria-label="HB POS, refresh page" className="flex min-w-0 items-center gap-2.5 rounded-lg text-left">
             <img src={logo} alt="" width={36} height={36} className="size-9 shrink-0 rounded-lg" />
             <span className="truncate font-display text-lg font-bold">HB POS</span>
-          </div>
+          </button>
           <div className="flex shrink-0 items-center gap-2">
             <a href="#features" className="hidden rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground sm:inline-block">Features</a>
             <Link to="/auth" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
