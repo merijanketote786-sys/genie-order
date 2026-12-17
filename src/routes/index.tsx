@@ -11,6 +11,7 @@ import mobile from "@/assets/slide-mobile.webp";
 import { POS_ENTRY_SCRIPT, readEntryEnv, shouldEnterPos } from "@/lib/pos-entry";
 import { SUPPORT_TEXT, SUPPORT_WHATSAPP } from "@/lib/support";
 import { AndroidDownloadButton } from "@/components/android-download";
+import { WindowsDownloadButton } from "@/components/windows-download";
 
 const HomePlans = lazy(() => import("@/components/home-plans"));
 
@@ -123,6 +124,7 @@ function HomePage() {
                   <MessageCircle className="size-4" /> Chat on WhatsApp
                 </a>
                 <AndroidDownloadButton className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent" />
+                <WindowsDownloadButton className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent" />
               </div>
               <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm text-sidebar-muted">
                 <li className="inline-flex items-center gap-2"><Monitor className="size-4" /> Windows PC</li>

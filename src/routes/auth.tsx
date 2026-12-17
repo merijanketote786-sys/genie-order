@@ -18,6 +18,7 @@ import { PlanCard } from "@/components/plan-card";
 import { SupportWhatsAppButton } from "@/components/support-whatsapp";
 import { SUPPORT_TEXT } from "@/lib/support";
 import { AndroidDownloadButton } from "@/components/android-download";
+import { WindowsDownloadButton } from "@/components/windows-download";
 
 function PlansHeader() {
   const plans = useQuery(plansQuery);
@@ -454,6 +455,7 @@ function AuthPage() {
             <SupportWhatsAppButton size="sm" label="WhatsApp support" className="shrink-0" />
           </div>
           <AndroidDownloadButton hideInApp className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-medium hover:bg-muted" />
+          <WindowsDownloadButton hideInApp className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-medium hover:bg-muted" />
         </div>
         <p className={`text-center text-xs text-muted-foreground ${mv === "b" ? "bg-card pb-4 pt-2 lg:bg-transparent lg:mt-6" : "mt-6"}`}>© HB POS</p>
       </div>
