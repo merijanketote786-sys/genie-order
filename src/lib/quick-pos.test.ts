@@ -123,3 +123,51 @@ describe("quick POS Modify Item", () => {
     assert.equal(parseScaleReading("- 0.020kg"), null);
   });
 });
+
+import { quickBillDiscount, quickCharges, quickSplitPayment } from "./quick-pos";
+import { totals, customChargesTotal } from "./pos";
+
+describe("quick POS bill-level buttons", () => {
+  test("bill discount as an amount or a percentage comes off the bill total", () => {
+    assert.equal(quickBillDiscount("50", 400)?.amount, 50);
+    const pct = quickBillDiscount("10%", 400);
+    assert.equal(pct?.amount, 40);
+    assert.deepEqual(pct?.ui, { billDiscount: "10", discType: "pct" });
+    assert.equal(quickBillDiscount("900", 400)?.amount, 400);
+    assert.equal(quickBillDiscount("abc", 400), null);
+  });
+
+  test("additional charges are added to the bill total", () => {
+    const cart = addQuickLine([], product(), 2, rules)?.cart ?? [];
+    const charges = quickCharges("150");
+    assert.equal(totals(cart, 20, 0, customChargesTotal(charges ?? [])).total, 330);
+    assert.deepEqual(quickCharges(""), []);
+    assert.equal(quickCharges("-5"), null);
+  });
+
+  test("split payments leave only the unpaid part on credit", () => {
+    const p = quickSplitPayment(1000, [{ method: "Cash", amount: "400" }, { method: "Bank", amount: "350" }, { method: "Card", amount: "" }]);
+    assert.ok(!("error" in p));
+    if ("error" in p) return;
+    assert.deepEqual(p.payments, [{ method: "Cash", amount: 400 }, { method: "Bank", amount: 350 }, { method: "Credit", amount: 250 }]);
+    assert.equal(p.paid, 750);
+    assert.equal(p.credit, 250);
+  });
+
+  test("split payments can never be more than the bill", () => {
+    assert.deepEqual(quickSplitPayment(500, [{ method: "Cash", amount: "400" }, { method: "Bank", amount: "200" }]), { error: "Payments are more than the bill total" });
+  });
+
+  test("the saved bill carries bill discount, charges, remarks and every payment", () => {
+    const cart = addQuickLine([], product(), 2, rules)?.cart ?? [];
+    const pay = quickSplitPayment(330, [{ method: "Cash", amount: "100" }, { method: "Bank", amount: "130" }]);
+    if ("error" in pay) throw new Error(pay.error);
+    const d = quickSaleData({ cart, subtotal: 200, taxTotal: 0, itemDiscount: 0, total: 330, customerName: "Ali", customerPhone: "", pay, method: "Cash", currency: "Rs", invoiceText: "x", clientRef: "r", creditTaxName: "Credit tax",
+      billDiscount: quickBillDiscount("20", 200)!, charges: quickCharges("150")!, notes: " Deliver by 5pm " });
+    assert.equal(d.discountTotal, 20);
+    assert.equal(d.notes, "Deliver by 5pm");
+    assert.deepEqual(d.payments, [{ method: "Cash", amount: 100 }, { method: "Bank", amount: 130 }, { method: "Credit", amount: 100 }]);
+    assert.deepEqual(d.ui.pays, [{ method: "Cash", amount: "100" }, { method: "Bank", amount: "130" }]);
+    assert.equal(customChargesTotal(d.ui.customFields), 150);
+  });
+});

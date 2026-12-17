@@ -1,4 +1,5 @@
-import { productTaxPercent } from "./pos-tax";
+import { billDiscountAmount, productTaxPercent } from "./pos-tax";
+import type { InvoiceCustomField } from "./pos-config";
 import { autoRate, lineTax, lineTotal, packLabel, stockDeduction, type CartLine, type PayMethod, type PaymentPart } from "./pos";
 import type { DbProduct } from "./products.functions";
 
@@ -113,12 +114,52 @@ export function quickPayment(total: number, receivedText: string, method: PayMet
   return { payments, paid, credit, change: Math.max(0, r2(paid - total)), methodLabel: paid > 0 ? method : "Credit" };
 }
 
+/** Other/Credit Payments: the bill split over several methods; whatever is left unpaid goes on credit. */
+export function quickSplitPayment(total: number, parts: { method: PayMethod; amount: string | number }[]): QuickPayment | { error: string } {
+  const paidParts: PaymentPart[] = [];
+  for (const p of parts) {
+    const text = String(p.amount).trim();
+    if (!text || p.method === "Credit") continue;
+    const amount = Number(text);
+    if (!Number.isFinite(amount) || amount < 0) return { error: `${p.method}: enter a valid amount` };
+    if (amount > 0) paidParts.push({ method: p.method, amount: r2(amount) });
+  }
+  const paid = r2(paidParts.reduce((s, p) => s + p.amount, 0));
+  if (paid > total) return { error: "Payments are more than the bill total" };
+  const credit = r2(total - paid);
+  return {
+    payments: [...paidParts, ...(credit > 0 ? [{ method: "Credit" as const, amount: credit }] : [])],
+    paid, credit, change: 0, methodLabel: paidParts.length ? paidParts.map((p) => p.method).join(" + ") : "Credit",
+  };
+}
+
+/** Bill discount typed as an amount or "10%", taken after tax and never more than the items total. */
+export function quickBillDiscount(text: string, gross: number): { amount: number; ui: { billDiscount: string; discType: "amt" | "pct" } } | null {
+  const t = text.trim();
+  const amount = parseQuickDiscount(t, gross);
+  if (amount == null) return null;
+  const pct = /^(\d+(?:\.\d+)?)\s*%$/.exec(t);
+  return { amount: billDiscountAmount(amount, gross), ui: pct ? { billDiscount: String(Math.min(100, Number(pct[1]))), discType: "pct" } : { billDiscount: amount ? String(amount) : "", discType: "amt" } };
+}
+
+/** Additional charges are saved as a custom invoice charge that is added to the bill total. */
+export function quickCharges(text: string, label = "Additional charges"): InvoiceCustomField[] | null {
+  const t = text.trim();
+  if (!t) return [];
+  const amount = Number(t);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return amount > 0 ? [{ label, value: String(r2(amount)), addToTotal: true, show: true }] : [];
+}
+
 /** Same document shape Billing saves, so a quick bill prints, lists and reopens exactly like any other invoice. */
 export function quickSaleData(o: {
   cart: CartLine[]; subtotal: number; taxTotal: number; itemDiscount: number; total: number;
   customerName: string; customerPhone: string; pay: QuickPayment; method: PayMethod;
   currency: string; invoiceText: string; clientRef: string; creditTaxName: string;
+  billDiscount?: { amount: number; ui: { billDiscount: string; discType: "amt" | "pct" } }; charges?: InvoiceCustomField[]; notes?: string;
 }) {
+  const notes = (o.notes ?? "").trim();
+  const paidParts = o.pay.payments.filter((p) => p.method !== "Credit");
   const name = o.customerName.trim(), phone = o.customerPhone.trim();
   return {
     docType: "sale" as const,
@@ -126,11 +167,11 @@ export function quickSaleData(o: {
     customerName: name || undefined,
     phone: phone || undefined,
     subtotal: o.subtotal,
-    discountTotal: r2(o.itemDiscount),
+    discountTotal: r2(o.itemDiscount + (o.billDiscount?.amount ?? 0)),
     taxTotal: o.taxTotal,
     delivery: 0,
     total: o.total,
-    notes: undefined,
+    notes: notes || undefined,
     convertFromId: undefined,
     methodLabel: o.pay.methodLabel,
     invoiceText: o.invoiceText,
@@ -140,11 +181,13 @@ export function quickSaleData(o: {
       discount: l.discount || 0, taxPercent: l.taxPercent || 0, taxAmount: lineTax(l), lineTotal: lineTotal(l), note: l.note || undefined,
     })),
     ui: {
-      cart: o.cart, billDiscount: "", discType: "amt" as const, delivery: "", notes: "",
-      pays: [{ method: o.pay.paid > 0 ? o.method : ("Cash" as PayMethod), amount: String(o.pay.paid) }],
+      cart: o.cart, billDiscount: o.billDiscount?.ui.billDiscount ?? "", discType: o.billDiscount?.ui.discType ?? ("amt" as const), delivery: "", notes,
+      pays: paidParts.length > 1
+        ? paidParts.map((p) => ({ method: p.method, amount: String(p.amount) }))
+        : [{ method: o.pay.paid > 0 ? (paidParts[0]?.method ?? o.method) : ("Cash" as PayMethod), amount: String(o.pay.paid) }],
       creditTax: { enabled: false, percent: 0, name: o.creditTaxName },
       customerName: name, customerPhone: phone, customerAddress: "", customerCityArea: "", courierServiceName: "", goodsAddaName: "",
-      currency: o.currency, customFields: [],
+      currency: o.currency, customFields: o.charges ?? [],
     },
     clientRef: o.clientRef,
   };
