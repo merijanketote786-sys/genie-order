@@ -60,6 +60,6 @@
 - [ ] First Windows installer/run check: needs the workflow to run on the user’s GitHub repository and a Windows PC.
 
 ## Android app
-- [x] Phone app opens the published POS with the same login and data (no separate records); phone back button, WhatsApp/outside links, barcode camera permission and printing through the phone's print screen are wired. 7 rule tests passed; Quick view checked.
+- [x] Phone app opens the published POS with the same login and data (no separate records); phone back button, WhatsApp/outside links, barcode camera permission and printing through the phone's print screen are wired. 7 rule tests passed; Quick view checked and the POS sign-in page opened on an Android emulator (sign-in, print, camera and WhatsApp not exercised there).
 - [ ] Check on a real Android phone: sign-in, a draft bill, barcode camera, print and WhatsApp. Needs the user to press Install on the phone.
 - [ ] Publish the website so bill printing reaches the phone app (print hook added to the POS print path).
