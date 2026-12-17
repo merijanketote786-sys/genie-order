@@ -1,3 +1,4 @@
+import { markKnownDevice } from "@/lib/pos-entry";
 import { createFileRoute, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -44,6 +45,7 @@ function AuthGate() {
   }, [navigate, router, queryClient]);
   useEffect(() => {
     if (!user) navigate({ to: "/auth", replace: true });
+    else markKnownDevice(); // next time this browser opens the site, skip the public home page
   }, [user, navigate]);
   if (!user) return null;
   return <ModuleAccessGate><SubscriptionBanner /><Outlet /></ModuleAccessGate>;

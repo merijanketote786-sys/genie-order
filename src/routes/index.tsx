@@ -8,7 +8,7 @@ import reports from "@/assets/slide-reports.webp";
 import parties from "@/assets/slide-parties.webp";
 import labels from "@/assets/slide-labels.webp";
 import mobile from "@/assets/slide-mobile.webp";
-import { POS_ENTRY_SCRIPT, hasSavedSignIn, readEntryEnv, shouldEnterPos } from "@/lib/pos-entry";
+import { POS_ENTRY_SCRIPT, markKnownDevice, readEntryEnv, shouldEnterPos } from "@/lib/pos-entry";
 import { SUPPORT_TEXT, SUPPORT_WHATSAPP } from "@/lib/support";
 import { AndroidDownloadButton } from "@/components/android-download";
 import { WindowsDownloadButton } from "@/components/windows-download";
@@ -69,26 +69,21 @@ function HomePage() {
   const navigate = useNavigate();
   const [mounted, setMounted] = useState(false);
 
-  const [signedIn, setSignedIn] = useState(false);
-
-  // Only the Windows / Android apps and an installed app leave this page; a browser always stays.
+  // Only a browser that has never signed in stays here; apps and returning users go to the POS / login page.
   useEffect(() => {
     setMounted(true);
     let cancelled = false;
     const show = () => { document.documentElement.style.visibility = ""; };
-    const env = readEntryEnv();
-    if (shouldEnterPos(env)) { void navigate({ to: "/pos-dashboard", replace: true }).finally(show); return; }
+    const enter = () => { void navigate({ to: "/pos-dashboard", replace: true }).finally(show); };
+    if (shouldEnterPos(readEntryEnv())) { enter(); return; }
     show();
-    if (hasSavedSignIn(env)) setSignedIn(true);
     // Preview keeps the sign-in elsewhere, so also ask the sign-in service itself.
     void import("@/integrations/supabase/client")
       .then(({ supabase }) => supabase.auth.getSession())
-      .then(({ data }) => { if (!cancelled) setSignedIn(Boolean(data.session)); })
-      .catch(() => { /* keep what the saved sign-in said */ });
+      .then(({ data }) => { if (!cancelled && data.session) { markKnownDevice(); enter(); } })
+      .catch(() => { /* stay on the home page */ });
     return () => { cancelled = true; };
   }, [navigate]);
-
-  const posTo = signedIn ? "/pos-dashboard" : "/auth";
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -100,8 +95,8 @@ function HomePage() {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <a href="#features" className="hidden rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground sm:inline-block">Features</a>
-            <Link to={posTo} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-              <LogIn className="size-4" /> {signedIn ? "Open POS" : "Sign in"}
+            <Link to="/auth" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+              <LogIn className="size-4" /> Sign in
             </Link>
           </div>
         </div>
@@ -122,8 +117,8 @@ function HomePage() {
                 shipments — on PC, tablet or phone, even when the internet drops.
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <Link to={posTo} className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90">
-                  <LogIn className="size-4" /> {signedIn ? "Open POS" : "Sign in or create account"}
+                <Link to="/auth" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90">
+                  <LogIn className="size-4" /> Sign in or create account
                 </Link>
                 <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent">
                   <MessageCircle className="size-4" /> Chat on WhatsApp
@@ -179,8 +174,8 @@ function HomePage() {
               <p className="mt-1 text-sidebar-muted">Sign in, or message us on WhatsApp and we will help you set up.</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link to={posTo} className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90">
-                <LogIn className="size-4" /> {signedIn ? "Open POS" : "Sign in"}
+              <Link to="/auth" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90">
+                <LogIn className="size-4" /> Sign in
               </Link>
               <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold hover:bg-sidebar-accent">
                 <MessageCircle className="size-4" /> {SUPPORT_WHATSAPP}
