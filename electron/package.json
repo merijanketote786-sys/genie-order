@@ -1,0 +1,19 @@
+{
+  "name": "hbpos-desktop",
+  "productName": "HB POS",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "bun test updater.test.cjs",
+    "dist:win": "electron-builder --config builder.config.cjs --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
+  }
+}

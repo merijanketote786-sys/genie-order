@@ -51,3 +51,10 @@
 - [x] Extend barcode generation to every item-edit barcode field (Inventory, shared Billing edit, Bulk update), keeping custom codes and mirrored item codes; 10 helper tests and signed-in Inventory/Bulk/mobile Billing checks passed without saving product changes.
 
 - [x] Plan features: every individual switch now hides/disables its feature inside the POS (billing, invoices, items, parties, settings, reports and all optional areas); 23 basics are locked as "Always on". Checked on screen with 15 switches off; Super Admin list not viewed as owner.
+
+## Private Windows desktop installer
+- [x] Configure private GitHub Actions Windows NSIS installer artifacts without publishing any files; workflow YAML and official builder schema validated.
+- [x] Replace obsolete offline Workspace desktop launcher with the published POS, retain guarded printing; mocked startup and unauthorized printer checks passed.
+- [x] Add update prompts and tests, never restart or download without consent; 10 desktop tests passed. Live checks stay disabled pending authenticated private delivery.
+- [ ] Private update delivery: needs an authenticated HTTPS download service; do not embed a shared GitHub token.
+- [ ] First Windows installer/run check: needs the workflow to run on the user’s GitHub repository and a Windows PC.

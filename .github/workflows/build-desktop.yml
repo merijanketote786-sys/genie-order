@@ -1,0 +1,48 @@
+name: Private Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Desktop version (for example 1.0.1)'
+        required: true
+        type: string
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # Build artifacts inherit repository visibility. Never run on a public repo.
+    if: github.event.repository.private == true
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: electron
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Set release version
+        env:
+          DESKTOP_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          bun -e "const fs=require('fs'); const version=process.env.DESKTOP_VERSION.replace(/^v/, ''); if(!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) throw new Error('Use a version such as 1.0.1'); fs.writeFileSync('release-config.json',JSON.stringify({version}));"
+      - name: Install desktop dependencies
+        run: bun install --frozen-lockfile
+      - name: Test update consent rules
+        run: bun run test
+      - name: Build Windows setup (no public upload)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: bun run dist:win
+      - name: Save private installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: HBPOS-Windows-Setup-${{ inputs.version || github.ref_name }}
+          path: electron-release/*.exe
+          if-no-files-found: error
+          retention-days: 30
