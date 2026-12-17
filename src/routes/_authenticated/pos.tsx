@@ -27,7 +27,8 @@ import { Switch } from "@/components/ui/switch";
 import { isLowStock } from "@/lib/low-stock";
 import { getMySettings } from "@/lib/settings.functions";
 import { closePosDoc, getCustomerBalance, listPosDocs, savePosDoc } from "@/lib/pos.functions";
-import { isOnline, isQueued, runOrQueue } from "@/lib/offline-sync";
+import { isOnline, isQueued, runOrQueue, useOutboxStatus } from "@/lib/offline-sync";
+import { pendingDocs } from "@/lib/offline-pending";
 import { saveParty } from "@/lib/records.functions";
 import { createPosProduct } from "@/lib/inventory.functions";
 import { newRef } from "@/lib/pos-errors";
@@ -69,6 +70,7 @@ function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClo
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["pos-docs", kind], queryFn: () => listPosDocs({ data: { docType: kind } }) });
   const docs = (data?.docs ?? []) as PosDocRow[];
+  const waiting = pendingDocs(useOutboxStatus().items, [kind]);
   const close = async (id: string) => {
     await closePosDoc({ data: { id } });
     qc.invalidateQueries({ queryKey: ["pos-docs"] });
@@ -80,8 +82,15 @@ function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClo
         <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="Close"><X /></Button>
       </div>
       {isLoading ? <p className="text-xs text-muted-foreground">Loading…</p> : null}
-      {!isLoading && !docs.length ? <p className="text-xs text-muted-foreground">No {kind === "held" ? "held bills" : "quotations"}.</p> : null}
+      {!isLoading && !docs.length && !waiting.length ? <p className="text-xs text-muted-foreground">No {kind === "held" ? "held bills" : "quotations"}.</p> : null}
       <ul className="max-h-64 space-y-1 overflow-y-auto">
+        {waiting.map((d) => (
+          <li key={d.id} className="rounded-lg border border-dashed border-primary p-2 text-xs">
+            <p className="truncate font-semibold text-foreground">{d.number} · {d.customerName || "Walk-in"}</p>
+            <p className="text-muted-foreground">Rs {money(d.total)} · {new Date(d.createdAt).toLocaleString("en-PK")}</p>
+            <p className={d.error ? "text-destructive" : "text-primary"}>{d.error ? `Could not sync: ${d.error}` : "Saved on this device — waiting to sync"}</p>
+          </li>
+        ))}
         {docs.map((d) => (
           <li key={d.id} className="flex items-center gap-2 rounded-lg border border-border p-2 text-xs">
             <div className="min-w-0 flex-1">
@@ -833,6 +842,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       }
       qc.invalidateQueries({ queryKey: ["products"] }); qc.invalidateQueries({ queryKey: ["pos-products"] });
       qc.invalidateQueries({ queryKey: ["pos-docs"] });
+      qc.invalidateQueries({ queryKey: ["pos-sales"] });
       qc.invalidateQueries({ queryKey: ["pos-balance"] });
       qc.invalidateQueries({ queryKey: ["pos-customers"] });
       reset();

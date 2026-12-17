@@ -44,8 +44,12 @@ export function bootOffline(queryClient: QueryClient) {
     key: "hbpos-query-cache",
     throttleTime: 2000,
   });
-  const [unsub] = persistQueryClient({ queryClient, persister, maxAge: 1000 * 60 * 60 * 24 * 30, buster: "v1" });
-  const stop = startOfflineSync(queryClient);
+  const [unsub, restored] = persistQueryClient({ queryClient, persister, maxAge: 1000 * 60 * 60 * 24 * 30, buster: "v1" });
+  // Sync only after the device copy is back in memory; otherwise the restored (older) lists
+  // would replace the fresh ones and a just-synced bill would stay missing from them.
+  let stop = () => {};
+  let ended = false;
+  void restored.catch(() => {}).then(() => { if (!ended) stop = startOfflineSync(queryClient); });
   void registerSw();
-  return () => { unsub(); stop(); };
+  return () => { ended = true; unsub(); stop(); };
 }

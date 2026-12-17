@@ -139,10 +139,13 @@ export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
 export function startOfflineSync(queryClient: QueryClient) {
   qc = queryClient;
   const run = () => { void flushOutbox(); };
-  window.addEventListener("online", run);
+  // Right after reconnecting the link is often not usable yet, so try again shortly instead of waiting a minute.
+  const timers: number[] = [];
+  const onOnline = () => { run(); timers.push(window.setTimeout(run, 5_000), window.setTimeout(run, 20_000)); };
+  window.addEventListener("online", onOnline);
   const t = window.setInterval(run, 60_000);
   run();
-  return () => { window.removeEventListener("online", run); window.clearInterval(t); };
+  return () => { window.removeEventListener("online", onOnline); window.clearInterval(t); timers.forEach((x) => window.clearTimeout(x)); };
 }
 
 export function useOutboxStatus() {

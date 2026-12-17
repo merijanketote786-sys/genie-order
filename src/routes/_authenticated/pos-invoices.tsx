@@ -18,6 +18,8 @@ import type { PrintDoc } from "@/lib/print/render";
 import { toChallan } from "@/lib/print/do";
 import { toast } from "sonner";
 import { askReason } from "@/lib/ask-reason";
+import { useOutboxStatus } from "@/lib/offline-sync";
+import { pendingDocs } from "@/lib/offline-pending";
 import { CourierBookingDialog, type BookSource } from "@/components/courier-booking-dialog";
 import { codFromInvoice } from "@/lib/shipment-rules";
 import { canPushDoc, useConfirmFlowPush } from "@/components/confirmflow-push";
@@ -100,6 +102,9 @@ function PosInvoicesPage() {
   const [receive, setReceive] = useState<SaleRow | null>(null);
   const q = useQuery({ queryKey: ["pos-sales", search, estimates, range], queryFn: () => listPosSales({ data: { search, estimates, ...rangeToIso(range) } }) });
   const sales = ((q.data?.sales ?? []) as SaleRow[]).filter((s) => s.status !== "cancelled");
+
+  // Bills / estimates saved without internet: shown on top until they reach the server.
+  const waiting = pendingDocs(useOutboxStatus().items, estimates ? ["quotation"] : ["sale", "return"], search);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["pos-sales"] });
 
@@ -213,8 +218,23 @@ function PosInvoicesPage() {
           <DateRangeFilter value={range} onChange={setRange} />
         </div>
         {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
-        {!q.isLoading && sales.length === 0 ? <p className="text-sm text-muted-foreground">No POS invoices found.</p> : null}
+        {!q.isLoading && sales.length === 0 && waiting.length === 0 ? <p className="text-sm text-muted-foreground">No POS invoices found.</p> : null}
         <div className="space-y-2">
+          {waiting.map((d) => (
+            <div key={d.id} className="rounded-xl border border-dashed border-primary bg-card p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{d.number}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${d.error ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary"}`}>{d.error ? "Could not sync" : "Waiting to sync"}</span>
+              </div>
+              <div className="mt-0.5 text-sm text-muted-foreground">
+                {new Date(d.createdAt).toLocaleString("en-PK")} · {d.customerName || "Walk-in"}{d.phone ? ` · ${d.phone}` : ""}
+              </div>
+              <div className="mt-0.5 text-sm">Total <b>{rs(d.total)}</b></div>
+              <p className={`mt-0.5 text-xs ${d.error ? "text-destructive" : "text-muted-foreground"}`}>
+                {d.error ? d.error : "Saved on this device without internet. It moves into this list by itself when internet returns."}
+              </p>
+            </div>
+          ))}
           {sales.map((s) => {
             const doc = saleToDoc(s);
             const isReturn = s.doc_type === "return";
