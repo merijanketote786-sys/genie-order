@@ -92,6 +92,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop.",
       },
       { name: "author", content: "HBPOS" },
+      { name: "google-site-verification", content: "xCfc4zqqQS1PWOd1JVCwyT-hgs5gr5H7apCkKQmixuY" },
       { property: "og:title", content: "HBPOS — Smart POS & Business Management" },
       {
         property: "og:description",
