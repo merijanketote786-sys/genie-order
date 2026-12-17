@@ -66,5 +66,5 @@
 
 ## Public website & Google
 - [x] Public home page at / with real features, plans and WhatsApp; signed-in devices and the Windows/Android apps still open the POS directly. robots.txt and sitemap.xml added. 4 entry-rule tests passed; checked as visitor, phone, app and signed-in device.
-- [ ] Android download button on the login page and home page: needs the .apk file from the user (upload did not arrive on 17 Dec; asked again).
+- [x] Android download button on the login page and home page, serving the .apk the user shared on Google Drive (package and POS address checked inside the file); hidden inside the Windows/Android apps.
 - [x] Published; Google Search Console connected, www.hbpos.click verified and sitemap submitted. Live home page, robots.txt and sitemap.xml confirmed.
