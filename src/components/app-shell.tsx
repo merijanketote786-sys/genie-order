@@ -179,7 +179,7 @@ function AppShellInner({
                  <p className="line-clamp-2 font-display text-sm font-bold leading-tight text-foreground [overflow-wrap:anywhere]">{title}</p>
               </div>
             </div>
-            <div className="hidden min-w-0 xl:block">
+            <div className={cn("hidden min-w-0", navHidden ? "" : "xl:block")}>
               <h1 className="truncate font-display text-xl font-bold text-foreground">{title}</h1>
               <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
             </div>
