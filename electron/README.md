@@ -3,7 +3,7 @@
 ## What is ready
 
 - A separate Electron application that opens https://www.hbpos.click. It uses the existing POS account and Lovable Cloud data. No server secrets or old `dist-offline` Workspace bundle are shipped.
-- Windows x64 NSIS setup, desktop shortcut and Start Menu entry. Windows 10/11 supported by the chosen Electron version. Internet is required to open the published POS; this is not a new standalone offline POS.
+- Windows x64 NSIS setup, desktop shortcut and Start Menu entry. Windows 10/11 supported by the chosen Electron version. The first open needs internet; after that the published POS keeps a copy on the PC and opens without internet (dashboard when signed in before, login page otherwise). This is not a separate standalone offline POS.
 - Private GitHub Actions artifacts only. The workflow refuses public repositories and has no release/upload publishing step. Artifacts expire after 30 days, so download your installer for safekeeping.
 - Update prompts and consent rules are tested with a simulated updater. Live startup updates are **disabled** until an authenticated private delivery service exists. File → Check for Updates explains this rather than pretending to work.
 - Google blocks OAuth in embedded desktop windows. Use existing email/password sign-in; this change does not alter web sign-in.

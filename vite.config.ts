@@ -23,6 +23,8 @@ export default defineConfig({
         injectRegister: null,
         manifest: false,
         filename: "sw.js",
+        // Browser files are served from dist/client; the default adds "client/" to every saved address (404), so the worker never installs.
+        outDir: "dist/client",
         devOptions: { enabled: false },
         workbox: {
           globPatterns: ["**/*.{js,css,woff2,png,svg,ico}"],
@@ -35,7 +37,8 @@ export default defineConfig({
             {
               urlPattern: ({ request, url }) => request.mode === "navigate" && !url.pathname.startsWith("/~oauth"),
               handler: "NetworkFirst",
-              options: { cacheName: "hbpos-pages", networkTimeoutSeconds: 4, expiration: { maxEntries: 60 } },
+              // No cacheName: pages live in the default runtime cache, which offline-sync.ts fills (pagesCacheName).
+              options: { networkTimeoutSeconds: 4 },
             },
             {
               urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),

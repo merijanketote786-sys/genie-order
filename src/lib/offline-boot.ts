@@ -2,15 +2,17 @@ import type { QueryClient } from "@tanstack/react-query";
 import { persistQueryClient } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { get, set, del } from "idb-keyval";
-import { startOfflineSync } from "@/lib/offline-sync";
+import { savePagesForOffline, startOfflineSync } from "@/lib/offline-sync";
+import { readEntryEnv, shouldEnterPos } from "@/lib/pos-entry";
 
 const SW_URL = "/sw.js";
 
 function swRefused() {
   if (!import.meta.env.PROD) return true;
   try { if (window.self !== window.top) return true; } catch { return true; }
-  const h = window.location.hostname;
-  if (h.startsWith("id-preview--") || h.startsWith("preview--")) return true;
+  const h = window.location.hostname.toLowerCase();
+  if (/^(?:id-preview|preview)(?:-[a-z0-9]+)?--.+\.(?:lovable\.app|gpt-eng\.com|gptengineer\.run)$/.test(h)) return true;
+  if (/^project--.+-dev\.(?:lovable\.app|gpt-eng\.com|gptengineer\.run)$/.test(h)) return true;
   if (/(^|\.)lovableproject(-dev)?\.com$/.test(h)) return true;
   if (h === "beta.lovable.dev" || h.endsWith(".beta.lovable.dev")) return true;
   if (new URLSearchParams(window.location.search).get("sw") === "off") return true;
@@ -24,7 +26,15 @@ async function registerSw() {
     await Promise.all(regs.filter((r) => r.active?.scriptURL.endsWith(SW_URL)).map((r) => r.unregister()));
     return;
   }
-  try { await navigator.serviceWorker.register(SW_URL, { scope: "/" }); } catch { /* ignore */ }
+  try {
+    await navigator.serviceWorker.register(SW_URL, { scope: "/" });
+    await navigator.serviceWorker.ready;
+    // The apps and returning users must open with no internet from the very next launch:
+    // keep the opening pages on the device. A first-time visitor reading the home page is left alone.
+    if (window.location.pathname !== "/" || shouldEnterPos(readEntryEnv())) {
+      await savePagesForOffline(["/", "/auth", "/pos-dashboard", "/pos"]);
+    }
+  } catch { /* ignore */ }
 }
 
 /** Client-only: keeps a device copy of loaded data, starts outbox sync and the offline app cache. */

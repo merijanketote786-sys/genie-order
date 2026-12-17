@@ -2,6 +2,7 @@ import { markKnownDevice } from "@/lib/pos-entry";
 import { createFileRoute, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { SubscriptionBanner } from "@/components/subscription";
 import { storedOfflineUser } from "@/lib/offline-sync";
@@ -17,6 +18,9 @@ export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
     if (typeof window === "undefined") return { user: null };
     const offline = typeof navigator !== "undefined" && !navigator.onLine;
+    // Internet nahi: is device par mehfooz login foran istemal karo; session refresh ka intezar screen ko der tak khali rakhta hai.
+    const saved = offline ? storedOfflineUser() : null;
+    if (saved) return { user: saved as unknown as User };
     const { data, error } = await supabase.auth.getSession().catch(() => ({ data: { session: null }, error: true as const }));
     const user = !error ? data.session?.user ?? null : null;
     // Internet nahi: pichli dafa ka login is device par istemal karo.

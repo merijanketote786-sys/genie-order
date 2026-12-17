@@ -227,11 +227,23 @@ async function doWarmOfflineData(queryClient: QueryClient) {
     queryClient.prefetchQuery({ queryKey: ["products-lite"], queryFn: () => biz.listProductsLite(), ...opt }),
   ]);
   // Main screens ko offline kholne ke liye pehle se save kar lo (sirf live site par service worker hota hai).
+  await savePagesForOffline(["/pos", "/pos-dashboard", "/purchases", "/returns", "/pos-labels", "/auth", "/"]);
+}
+
+/** The cache the service worker reads pages from when there is no internet. */
+export const pagesCacheName = (scope: string) => `workbox-runtime-${scope}`;
+
+/**
+ * Saves fresh copies of these pages on the device so they open without internet.
+ * Does nothing where the offline worker is not installed (preview, dev) or when offline.
+ */
+export async function savePagesForOffline(paths: string[]) {
   try {
-    if ("caches" in window && navigator.serviceWorker?.controller) {
-      const c = await caches.open("hbpos-pages");
-      await Promise.allSettled(["/pos", "/pos-dashboard", "/purchases", "/returns", "/pos-labels", "/auth", "/"].map((u) => c.add(u)));
-    }
+    if (!isOnline() || !("caches" in window) || !("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    if (!reg?.active) return;
+    const c = await caches.open(pagesCacheName(reg.scope));
+    await Promise.allSettled(paths.map((u) => c.add(u)));
   } catch { /* ignore */ }
 }
 
