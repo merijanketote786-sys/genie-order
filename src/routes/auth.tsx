@@ -454,8 +454,8 @@ function AuthPage() {
             <p className="text-xs text-muted-foreground">Need help or have a problem?</p>
             <SupportWhatsAppButton size="sm" label="WhatsApp support" className="shrink-0" />
           </div>
-          <AndroidDownloadButton hideInApp className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-medium hover:bg-muted" />
-          <WindowsDownloadButton hideInApp className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-medium hover:bg-muted" />
+          <AndroidDownloadButton hideInApp wrapClassName="mt-3 flex w-full items-center gap-2" infoClassName="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl border border-border text-muted-foreground hover:bg-muted hover:text-foreground" className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-medium hover:bg-muted" />
+          <WindowsDownloadButton hideInApp wrapClassName="mt-3 flex w-full items-center gap-2" infoClassName="grid size-11 shrink-0 cursor-pointer place-items-center rounded-2xl border border-border text-muted-foreground hover:bg-muted hover:text-foreground" className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-medium hover:bg-muted" />
         </div>
         <p className={`text-center text-xs text-muted-foreground ${mv === "b" ? "bg-card pb-4 pt-2 lg:bg-transparent lg:mt-6" : "mt-6"}`}>© HB POS</p>
       </div>

@@ -123,8 +123,8 @@ function HomePage() {
                 <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent">
                   <MessageCircle className="size-4" /> Chat on WhatsApp
                 </a>
-                <AndroidDownloadButton className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent" />
-                <WindowsDownloadButton className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent" />
+                <AndroidDownloadButton wrapClassName="inline-flex items-center gap-2" infoClassName="grid size-12 shrink-0 cursor-pointer place-items-center rounded-lg border border-sidebar-border text-sidebar-foreground hover:bg-sidebar-accent" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent" />
+                <WindowsDownloadButton wrapClassName="inline-flex items-center gap-2" infoClassName="grid size-12 shrink-0 cursor-pointer place-items-center rounded-lg border border-sidebar-border text-sidebar-foreground hover:bg-sidebar-accent" className="inline-flex min-h-12 items-center gap-2 rounded-lg border border-sidebar-border px-5 font-semibold text-sidebar-foreground hover:bg-sidebar-accent" />
               </div>
               <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm text-sidebar-muted">
                 <li className="inline-flex items-center gap-2"><Monitor className="size-4" /> Windows PC</li>
