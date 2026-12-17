@@ -47,6 +47,55 @@ export function addQuickLine(cart: CartLine[], p: DbProduct, qty: number, rules:
 /** Quantity changes switch the rate between sale and wholesale unless the cashier typed a rate. */
 export const withRate = (l: CartLine): CartLine => ({ ...l, price: autoRate(l) });
 
+/** What the cashier typed in the Modify Item popup; the discount is either a percentage or an amount. */
+export type ModifyForm = { qty: string; unit: string; discBy: "pct" | "amt"; disc: string; price: string; freeQty: string };
+export type ModifyRules = { allowFractional: boolean; minSaleOn: boolean; money?: (n: number) => string };
+
+export const modifyForm = (l: CartLine): ModifyForm => ({
+  qty: String(l.qty), unit: packLabel(l), discBy: l.discount ? "amt" : "pct", disc: l.discount ? String(l.discount) : "",
+  price: String(l.price), freeQty: l.freeQty ? String(l.freeQty) : "",
+});
+
+/** Line discount in rupees for the typed quantity and price; null when the text is not a valid discount. */
+export function modifyDiscount(f: Pick<ModifyForm, "discBy" | "disc">, gross: number): number | null {
+  const t = f.disc.trim();
+  if (!t) return 0;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) return null;
+  if (f.discBy === "pct") return n > 100 ? null : r2((gross * n) / 100);
+  return r2(Math.min(n, Math.max(0, gross)));
+}
+
+/** Applies the Modify Item popup to one bill line, or says which field is wrong. */
+export function modifyQuickLine(l: CartLine, f: ModifyForm, rules: ModifyRules): { line: CartLine } | { error: string } {
+  const qty = Number(f.qty.trim());
+  if (!f.qty.trim() || !Number.isFinite(qty) || qty <= 0) return { error: "Quantity must be greater than 0" };
+  const free = f.freeQty.trim() === "" ? 0 : Number(f.freeQty.trim());
+  if (!Number.isFinite(free) || free < 0) return { error: "Free quantity is invalid" };
+  if (!rules.allowFractional && (!Number.isInteger(qty) || !Number.isInteger(free))) return { error: "Decimal quantity not allowed (Settings > Inventory)" };
+  const price = Number(f.price.trim());
+  if (!f.price.trim() || !Number.isFinite(price) || price < 0) return { error: "Enter a valid price" };
+  if (rules.minSaleOn && l.minSalePrice != null && l.minSalePrice > 0 && price < l.minSalePrice) {
+    return { error: `${l.name}: minimum sale price is Rs ${rules.money ? rules.money(l.minSalePrice) : l.minSalePrice}` };
+  }
+  const typedPrice = price !== l.price;
+  const { unitOverride: _unit, freeQty: _free, ...rest } = l;
+  const unit = f.unit.trim();
+  let next: CartLine = {
+    ...rest, qty: r3(qty),
+    ...(unit && unit !== l.unit ? { unitOverride: unit } : {}),
+    ...(free > 0 ? { freeQty: r3(free) } : {}),
+  };
+  next = typedPrice ? { ...next, price, priceManual: true } : withRate(next);
+  const discount = modifyDiscount(f, next.price * next.qty);
+  if (discount == null) return { error: f.discBy === "pct" ? "Discount % must be between 0 and 100" : "Enter a valid discount amount" };
+  return { line: { ...next, discount } };
+}
+
+/** Free quantity is printed and stored as the line's note, so every invoice layout shows it. */
+export const withFreeNotes = (cart: CartLine[]): CartLine[] =>
+  cart.map((l) => (l.freeQty && l.freeQty > 0 ? { ...l, note: `Free: ${l.freeQty} ${packLabel(l)}` } : l));
+
 export type QuickPayment = { payments: PaymentPart[]; paid: number; change: number; credit: number; methodLabel: string };
 
 /**
@@ -88,7 +137,7 @@ export function quickSaleData(o: {
     payments: o.pay.payments,
     items: o.cart.map((l) => ({
       name: l.name, unit: packLabel(l), rateType: l.rateType, qty: l.qty, stockQty: stockDeduction(l), rate: l.price,
-      discount: l.discount || 0, taxPercent: l.taxPercent || 0, taxAmount: lineTax(l), lineTotal: lineTotal(l), note: undefined,
+      discount: l.discount || 0, taxPercent: l.taxPercent || 0, taxAmount: lineTax(l), lineTotal: lineTotal(l), note: l.note || undefined,
     })),
     ui: {
       cart: o.cart, billDiscount: "", discType: "amt" as const, delivery: "", notes: "",

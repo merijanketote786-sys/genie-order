@@ -48,6 +48,8 @@ export type CartLine = {
   minSalePrice?: number | null;
   /** Rate haath se badli gayi ho to auto wholesale band */
   priceManual?: boolean;
+  /** Given free with this line: leaves stock like sold quantity but is never charged. */
+  freeQty?: number;
 };
 
 /** Quantity ke hisaab se rate: min wholesale qty par pohnchte hi wholesale rate khud lag jati hai. */
@@ -120,12 +122,13 @@ export function packLabel(line: Pick<CartLine, "rateType" | "unit" | "unitOverri
 }
 
 /** Stock units me kitna kam ho (kg/litre unit me gram packs ko 1000 se divide). */
-export function stockDeduction(line: Pick<CartLine, "rateType" | "unit" | "qty">) {
+export function stockDeduction(line: Pick<CartLine, "rateType" | "unit" | "qty" | "freeQty">) {
+  const qty = line.qty + (line.freeQty && line.freeQty > 0 ? line.freeQty : 0);
   const r = RATE_TYPES.find((x) => x.id === line.rateType);
-  if (!r?.packGrams) return line.qty;
+  if (!r?.packGrams) return qty;
   const u = line.unit.toLowerCase();
-  if (/kg|kilo|ltr|litre|liter|^l$/.test(u)) return (line.qty * r.packGrams) / 1000;
-  return line.qty;
+  if (/kg|kilo|ltr|litre|liter|^l$/.test(u)) return (qty * r.packGrams) / 1000;
+  return qty;
 }
 
 const r2 = roundPosAmount;

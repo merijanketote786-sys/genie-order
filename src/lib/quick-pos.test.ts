@@ -80,3 +80,46 @@ describe("quick POS payment", () => {
     assert.equal(d.clientRef, "ref-1");
   });
 });
+
+import { modifyForm, modifyQuickLine, withFreeNotes } from "./quick-pos";
+import { stockDeduction, lineTotal } from "./pos";
+import { parseScaleReading } from "./weighing-scale";
+
+describe("quick POS Modify Item", () => {
+  const base = () => addQuickLine([], product({ minSalePrice: 80 }), 2, rules)!.cart[0]!;
+  const mrules = { allowFractional: true, minSaleOn: true };
+  const ok = (r: ReturnType<typeof modifyQuickLine>) => { if ("error" in r) throw new Error(r.error); return r.line; };
+
+  test("quantity, new price and a percentage discount are applied together", () => {
+    const l = ok(modifyQuickLine(base(), { ...modifyForm(base()), qty: "4", price: "90", discBy: "pct", disc: "10" }, mrules));
+    assert.equal(l.qty, 4);
+    assert.equal(l.price, 90);
+    assert.equal(l.priceManual, true);
+    assert.equal(l.discount, 36);
+    assert.equal(lineTotal(l), 324);
+  });
+
+  test("a discount amount is never more than the line", () => {
+    assert.equal(ok(modifyQuickLine(base(), { ...modifyForm(base()), discBy: "amt", disc: "999" }, mrules)).discount, 200);
+  });
+
+  test("free quantity leaves stock but is not charged, and prints as a note", () => {
+    const l = ok(modifyQuickLine(base(), { ...modifyForm(base()), freeQty: "1" }, mrules));
+    assert.equal(lineTotal(l), 200);
+    assert.equal(stockDeduction(l), 3);
+    assert.equal(withFreeNotes([l])[0]?.note, "Free: 1 Kg");
+  });
+
+  test("a price below the minimum sale price, a zero quantity and a discount over 100% are refused", () => {
+    assert.ok("error" in modifyQuickLine(base(), { ...modifyForm(base()), price: "70" }, mrules));
+    assert.ok("error" in modifyQuickLine(base(), { ...modifyForm(base()), qty: "0" }, mrules));
+    assert.ok("error" in modifyQuickLine(base(), { ...modifyForm(base()), discBy: "pct", disc: "120" }, mrules));
+    assert.ok("error" in modifyQuickLine(base(), { ...modifyForm(base()), qty: "1.5" }, { ...mrules, allowFractional: false }));
+  });
+
+  test("a weighing scale line gives the weight and its unit", () => {
+    assert.deepEqual(parseScaleReading("ST,GS,+  1.250kg\r\n"), { weight: 1.25, unit: "kg" });
+    assert.deepEqual(parseScaleReading("0.300 kg\n  482 g"), { weight: 482, unit: "g" });
+    assert.equal(parseScaleReading("- 0.020kg"), null);
+  });
+});

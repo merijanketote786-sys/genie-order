@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Keyboard, Printer, ReceiptText, Save, Search, Zap } from "lucide-react";
+import { ChevronRight, Keyboard, Printer, ReceiptText, Save, Scale, Search, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,9 @@ import { usePrintCenter } from "@/components/print-center";
 import { UnitSelect } from "@/components/unit-select";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { getProducts, type DbProduct } from "@/lib/products.functions";
+import { bulkUpdateProducts, listInventory } from "@/lib/inventory.functions";
+import { SHELL_UA } from "@/lib/pos-entry";
+import { connectScale, scaleSupported, type ScaleReading } from "@/lib/weighing-scale";
 import { getMySettings } from "@/lib/settings.functions";
 import { getCustomerBalance, type savePosDoc } from "@/lib/pos.functions";
 import { isQueued, runOrQueue } from "@/lib/offline-sync";
@@ -21,7 +24,7 @@ import { parseWeightBarcode, weightInProductUnit } from "@/lib/weight-barcode";
 import { DEFAULT_CREDIT_TAX } from "@/lib/credit-tax";
 import { newRef } from "@/lib/pos-errors";
 import { lineTotal, money, packLabel, receiptText, receiptToDoc, totals, type CartLine, type PayMethod, type ReceiptInput } from "@/lib/pos";
-import { addQuickLine, parseQuickDiscount, parseQuickEntry, quickPayment, quickSaleData, withRate } from "@/lib/quick-pos";
+import { addQuickLine, modifyDiscount, modifyForm, modifyQuickLine, parseQuickDiscount, parseQuickEntry, quickPayment, quickSaleData, withFreeNotes, withRate, type ModifyForm } from "@/lib/quick-pos";
 import type { PrintDoc } from "@/lib/print/render";
 
 export const Route = createFileRoute("/_authenticated/quick-pos")({
@@ -43,6 +46,7 @@ const ASK_TITLE: Record<Ask["kind"], string> = { qty: "Change quantity", disc: "
 
 const KEYS: [string, string][] = [
   ["Type / scan + Enter", "Add item (3*code adds 3)"],
+  ["Enter (empty search) or double-click", "Modify the selected item: quantity, unit, discount, price, free quantity"],
   ["↑ / ↓", "Pick a search result, or move between bill rows"],
   ["+ / −", "One more / one less of the selected row"],
   ["F2", "Change quantity"],
@@ -93,6 +97,9 @@ function QuickPosPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [modify, setModify] = useState<{ key: string; form: ModifyForm; permanent: boolean } | null>(null);
+  const [modBusy, setModBusy] = useState(false);
+  const [scale, setScale] = useState<{ on: boolean; last?: ScaleReading }>({ on: false });
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [method, setMethod] = useState<PayMethod>("Cash");
@@ -109,7 +116,9 @@ function QuickPosPage() {
   const rowsRef = useRef<HTMLTableSectionElement>(null);
   const docRef = useRef(newRef());
   const submitLock = useRef(false);
-  const focusSearch = () => requestAnimationFrame(() => searchRef.current?.focus());
+  // While Modify Item is open, a row click's delayed "back to search" must not steal its focus.
+  const modOpen = useRef(false);
+  const focusSearch = () => requestAnimationFrame(() => { if (!modOpen.current) searchRef.current?.focus(); });
 
   const methods = (cfg.payMethods.length ? cfg.payMethods : ["Cash"]) as PayMethod[];
   const cfgApplied = useRef(false);
@@ -229,10 +238,74 @@ function QuickPosPage() {
     focusSearch();
   };
 
+  const cur = cfg.business.currencySymbol || me?.workspace?.currency || "Rs";
+  // Modify Item popup (double-click a row, or Enter on an empty search box).
+  const openModify = (key: string) => {
+    const l = cart.find((x) => x.key === key);
+    if (!l) return;
+    setSel(key);
+    modOpen.current = true;
+    setModify({ key, form: modifyForm(l), permanent: false });
+  };
+  const closeModify = () => { modOpen.current = false; setModify(null); focusSearch(); };
+  const modLine = modify ? cart.find((l) => l.key === modify.key) ?? null : null;
+  const setForm = (v: Partial<ModifyForm>) => setModify((m) => (m ? { ...m, form: { ...m.form, ...v } } : m));
+  const saveModify = async () => {
+    if (!modify || !modLine || modBusy) return;
+    const out = modifyQuickLine(modLine, modify.form, { allowFractional: cfg.inventory.allowFractional, minSaleOn, money });
+    if ("error" in out) { toast.error(out.error); return; }
+    let next = out.line;
+    const typedPrice = Number(modify.form.price) !== modLine.price;
+    const locked = (typedPrice && !can("edit_price")) || (next.discount !== modLine.discount && !can("apply_discount"));
+    if (locked && !unlocked) {
+      const pin = await askPin("Enter manager PIN to change rate/discount (for this bill only).");
+      if (!pin) return;
+      setUnlocked(true);
+    }
+    if (modify.permanent) {
+      setModBusy(true);
+      try {
+        const inv = await qc.fetchQuery({ queryKey: ["inventory"], queryFn: () => listInventory() });
+        const item = [...(inv?.products ?? []), ...(inv?.inactive ?? [])].find((x) => x.name.toLowerCase() === modLine.name.toLowerCase());
+        if (!item) throw new Error("Item not found in inventory");
+        await bulkUpdateProducts({ data: { rows: [{ id: item.id, sale_price: String(next.price) }] } });
+        next = { ...next, basePrice: next.price, priceManual: false };
+        for (const k of ["inventory", "pos-products", "products", "products-lite", "items-dialog"]) void qc.invalidateQueries({ queryKey: [k] });
+        toast.success(`${modLine.name}: sale price is now ${cur} ${money(next.price)}`);
+      } catch (e) {
+        toast.error(`Item price was not updated permanently: ${e instanceof Error ? e.message : "try again"}`);
+        return;
+      } finally { setModBusy(false); }
+    }
+    setCart((prev) => prev.map((l) => (l.key === modify.key ? next : l)));
+    closeModify();
+  };
+
+  // The scale stays connected while this screen is open; readings fill the quantity of the open popup.
+  const scaleStop = useRef<(() => Promise<void>) | null>(null);
+  const onWeight = useRef<(r: ScaleReading) => void>(() => {});
+  onWeight.current = (r) => {
+    setScale({ on: true, last: r });
+    if (!modLine) return;
+    let q = r.weight;
+    try { q = weightInProductUnit(r.weight, r.unit, modify?.form.unit || modLine.unit); } catch { /* not a weight unit: use the number shown on the scale */ }
+    if (q > 0) setForm({ qty: String(q) });
+  };
+  const toggleScale = async () => {
+    if (scaleStop.current) { const stop = scaleStop.current; scaleStop.current = null; setScale({ on: false }); await stop(); return; }
+    try {
+      scaleStop.current = await connectScale((r) => onWeight.current(r), () => { scaleStop.current = null; setScale({ on: false }); toast.error("Weighing scale disconnected"); });
+      setScale({ on: true });
+      toast.success("Weighing scale connected — put the item on the scale");
+    } catch (e) {
+      if ((e as { name?: string } | null)?.name !== "NotFoundError") toast.error(e instanceof Error ? e.message : "Could not connect to the weighing scale");
+    }
+  };
+  useEffect(() => () => { void scaleStop.current?.(); }, []);
+
   const { subtotal, taxTotal, itemDiscount, total } = totals(cart, 0, 0);
   const qtyTotal = Math.round(cart.reduce((s, l) => s + (l.qty || 0), 0) * 1000) / 1000;
   const pay = quickPayment(total, received, method);
-  const cur = cfg.business.currencySymbol || me?.workspace?.currency || "Rs";
   const phoneDigits = customerPhone.replace(/\D/g, "");
   const { data: balance } = useQuery({
     queryKey: ["pos-balance", phoneDigits],
@@ -243,7 +316,8 @@ function QuickPosPage() {
 
   const reset = () => {
     docRef.current = newRef();
-    setCart([]); setSel(null); setTerm(""); setReceived(""); setAsk(null); setUnlocked(false);
+    modOpen.current = false;
+    setCart([]); setSel(null); setTerm(""); setReceived(""); setAsk(null); setModify(null); setUnlocked(false);
     setMethod(cfg.defaultPay as PayMethod);
     if (!cfg.sales.keepCustomerAfterSale) { setCustomerName(""); setCustomerPhone(""); }
     focusSearch();
@@ -275,7 +349,7 @@ function QuickPosPage() {
         date: new Date().toLocaleString("en-PK"),
         ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
         ...(customerPhone.trim() ? { customerPhone: customerPhone.trim() } : {}),
-        lines: cart,
+        lines: withFreeNotes(cart),
         billDiscount: 0,
         delivery: 0,
         payMode: pay.methodLabel,
@@ -285,7 +359,7 @@ function QuickPosPage() {
         customFields: [],
         currency: cur,
       } as ReceiptInput;
-      const data = quickSaleData({ cart, subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name });
+      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name });
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", data as unknown as Record<string, unknown>, { label: "Sale", numberField: "docNumber" });
       const queued = isQueued(out);
       const number = queued ? out.number : out.invoiceNumber;
@@ -314,8 +388,8 @@ function QuickPosPage() {
   const reprint = () => { if (last) void pc.print(last.doc, { reprint: true }); else toast.info("No bill saved yet on this screen"); };
 
   // One keyboard map for the whole screen; kept in a ref so the listener never goes stale.
-  const keys = useRef({ openAsk, save, reset, remove, bump, move, nextMethod, reprint, line, ask, breakup, help, term });
-  keys.current = { openAsk, save, reset, remove, bump, move, nextMethod, reprint, line, ask, breakup, help, term };
+  const keys = useRef({ openAsk, save, reset, remove, bump, move, nextMethod, reprint, line, ask, breakup, help, term, modify });
+  keys.current = { openAsk, save, reset, remove, bump, move, nextMethod, reprint, line, ask, breakup, help, term, modify };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keys.current;
@@ -325,6 +399,12 @@ function QuickPosPage() {
       if ([...document.querySelectorAll('[role="dialog"]')].some((d) => !d.contains(root) && !root.contains(d))) return;
       const act = (fn: () => void) => { e.preventDefault(); e.stopPropagation(); fn(); };
       const key = e.key.toLowerCase();
+      if (k.modify) {
+        // The manager PIN prompt on top of the popup keeps its own keys.
+        if (e.key === "Escape" && !document.querySelector('[role="dialog"][aria-label="Manager PIN"]')) act(() => { modOpen.current = false; setModify(null); focusSearch(); });
+        else if (/^F\d+$/.test(e.key)) e.preventDefault();
+        return;
+      }
       if (k.ask || k.breakup || k.help) {
         if (e.key === "Escape") act(() => { setAsk(null); setBreakup(false); setHelp(false); focusSearch(); });
         else if (e.key === "F1") act(() => setHelp(false));
@@ -390,7 +470,7 @@ function QuickPosPage() {
                 id="quick-pos-search" ref={searchRef} value={term} autoComplete="off" role="combobox" aria-expanded={results.length > 0} aria-controls="quick-pos-results"
                 onChange={(e) => setTerm(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") { e.preventDefault(); submitEntry(); }
+                  if (e.key === "Enter") { e.preventDefault(); if (!term.trim() && line) openModify(line.key); else submitEntry(); }
                   else if (results.length && e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(results.length - 1, h + 1)); }
                   else if (results.length && e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
                 }}
@@ -426,12 +506,12 @@ function QuickPosPage() {
                 </thead>
                 <tbody ref={rowsRef}>
                   {cart.map((l, i) => (
-                    <tr key={l.key} aria-selected={l.key === sel} onClick={() => { setSel(l.key); focusSearch(); }}
+                    <tr key={l.key} aria-selected={l.key === sel} onClick={() => { setSel(l.key); focusSearch(); }} onDoubleClick={() => openModify(l.key)} title="Double-click to modify this item"
                       className={`cursor-pointer border-b border-border ${l.key === sel ? "bg-primary/15 font-semibold text-foreground outline-2 -outline-offset-2 outline-primary" : "text-foreground hover:bg-muted/60"}`}>
                       <td className="px-2 py-2.5 tabular-nums text-muted-foreground">{i + 1}</td>
                       <td className="px-2 py-2.5 tabular-nums">{l.sku || l.barcode || "—"}</td>
                       <td className="px-2 py-2.5">{l.name}</td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">{l.qty}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{l.qty}{l.freeQty ? <span className="block text-xs font-normal text-muted-foreground">+{l.freeQty} free</span> : null}</td>
                       <td className="px-2 py-2.5">{packLabel(l)}</td>
                       <td className="px-2 py-2.5 text-right tabular-nums">{money(l.price)}</td>
                       <td className="px-2 py-2.5 text-right tabular-nums">{l.discount ? money(l.discount) : "—"}</td>
@@ -440,7 +520,7 @@ function QuickPosPage() {
                   ))}
                 </tbody>
               </table>
-              {!cart.length ? <p className="px-4 py-10 text-center text-sm text-muted-foreground">Scan a barcode or type an item name, then press Enter. Type 3*code to add 3 at once.</p> : null}
+              {!cart.length ? <p className="px-4 py-10 text-center text-sm text-muted-foreground">Scan a barcode or type an item name, then press Enter. Type 3*code to add 3 at once. Double-click an item to modify it.</p> : null}
             </div>
 
             <div className="grid grid-cols-2 gap-2 border-t border-border p-2 sm:grid-cols-5">
@@ -511,6 +591,79 @@ function QuickPosPage() {
             </div>
           </div>
         ) : null}
+
+        {modify && modLine ? (() => {
+          const f = modify.form;
+          const gross = (Number(f.price) || 0) * (Number(f.qty) || 0);
+          const amt = modifyDiscount(f, gross);
+          const pctShown = f.discBy === "pct" ? f.disc : amt && gross > 0 ? String(Math.round((amt / gross) * 10000) / 100) : "";
+          const amtShown = f.discBy === "amt" ? f.disc : amt ? String(amt) : "";
+          const num = (v: string) => v.replace(/[^\d.]/g, "");
+          const lbl = "block min-w-0 space-y-1 text-xs font-semibold text-muted-foreground";
+          const showScale = scaleSupported() && !SHELL_UA.test(navigator.userAgent);
+          return (
+            <div className="app-popup fixed inset-0 z-40 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label="Modify Item" onClick={closeModify}>
+              <form className="max-h-full w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-card shadow-xl" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void saveModify(); }}>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border px-5 py-4">
+                  <h2 className="truncate font-display text-xl font-bold text-foreground">Modify Item</h2>
+                  <div className="flex shrink-0 items-center gap-3">
+                    {showScale ? (
+                      <button type="button" onClick={() => void toggleScale()} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline max-sm:hidden">
+                        <Scale className="size-4" />
+                        {scale.on ? `Scale connected${scale.last ? ` · ${scale.last.weight} ${scale.last.unit}` : ""} — Disconnect` : "Connect Weighing Scale"}
+                        {scale.on ? null : <ChevronRight className="size-4" />}
+                      </button>
+                    ) : null}
+                    <button type="button" onClick={closeModify} aria-label="Close" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><span className="grid size-7 place-items-center rounded-full bg-muted"><X className="size-4" /></span>[Esc]</button>
+                  </div>
+                </div>
+                <div className="space-y-4 px-5 py-4">
+                  <p className="text-sm text-muted-foreground">Item Name: <span className="ml-1 text-base font-bold text-foreground">{modLine.name}</span></p>
+                  <p className="text-sm text-muted-foreground">Price/Unit: <span className="ml-1 text-base font-bold tabular-nums text-foreground">{cur} {money(modLine.price)}</span></p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className={lbl}>Quantity
+                        <input autoFocus value={f.qty} inputMode="decimal" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setForm({ qty: num(e.target.value) })} className={`${fieldCls} font-semibold tabular-nums`} />
+                      </label>
+                      <label className={lbl}>Unit
+                        <UnitSelect value={f.unit} onChange={(v) => setForm({ unit: v })} className={fieldCls} />
+                      </label>
+                    </div>
+                    {canDisc ? (
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+                        <label className={lbl}>Discount in %
+                          <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">%</span>
+                            <input value={pctShown} inputMode="decimal" placeholder="Discount in %" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setForm({ discBy: "pct", disc: num(e.target.value) })} className={`${fieldCls} pl-8 tabular-nums`} /></span>
+                        </label>
+                        <span className="pb-3 text-xs font-bold text-muted-foreground">OR</span>
+                        <label className={lbl}>Discount in {cur}
+                          <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{cur}</span>
+                            <input value={amtShown} inputMode="decimal" placeholder="Amount" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setForm({ discBy: "amt", disc: num(e.target.value) })} className={`${fieldCls} pl-10 tabular-nums`} /></span>
+                        </label>
+                      </div>
+                    ) : null}
+                    <label className={lbl}>New Price/Unit
+                      <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{cur}</span>
+                        <input value={f.price} inputMode="decimal" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setForm({ price: num(e.target.value) })} className={`${fieldCls} pl-10 font-semibold tabular-nums`} /></span>
+                    </label>
+                    <label className={lbl}>Free Quantity
+                      <input value={f.freeQty} inputMode="decimal" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setForm({ freeQty: num(e.target.value) })} className={`${fieldCls} tabular-nums`} />
+                    </label>
+                  </div>
+                  <label className="flex w-fit cursor-pointer items-center gap-3 text-sm text-muted-foreground">
+                    <input type="checkbox" checked={modify.permanent} onChange={(e) => setModify((m) => (m ? { ...m, permanent: e.target.checked } : m))} className="size-5 accent-primary" />
+                    Update Item Price Permanently
+                  </label>
+                  <p className="flex items-center justify-between border-t border-border pt-3 text-sm text-muted-foreground"><span>Item amount</span><span className="font-display text-lg font-bold tabular-nums text-foreground">{cur} {money(Math.max(0, gross - (amt ?? 0)))}</span></p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Button type="submit" className="h-12 text-base font-bold" disabled={modBusy}>{modBusy ? "Saving…" : "Save [Enter]"}</Button>
+                    <Button type="button" variant="outline" className="h-12 text-base" onClick={closeModify}>Cancel</Button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          );
+        })() : null}
 
         {breakup ? (
           <div className="app-popup fixed inset-0 z-50 grid place-items-center bg-foreground/40 p-4" role="dialog" aria-modal="true" aria-label="Full breakup" onClick={() => { setBreakup(false); focusSearch(); }}>
