@@ -1,17 +1,24 @@
 {
   "expo": {
-    "name": "HB WORKSPACE",
+    "name": "HB POS",
     "slug": "p988812f0d8564d9397c80a6c99308d58",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "p988812f0d8564d9397c80a6c99308d58",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
-      "bundleIdentifier": "app.hbworkspace.x7kdp8"
+      "bundleIdentifier": "app.hbworkspace.x7kdp8",
+      "infoPlist": {
+        "NSCameraUsageDescription": "HB POS uses the camera to scan item barcodes into bills and stock screens."
+      }
     },
     "web": {
       "bundler": "metro",
@@ -27,7 +34,10 @@
       "expo-font"
     ],
     "android": {
-      "package": "app.hbworkspace.x7kdp8"
+      "package": "app.hbworkspace.x7kdp8",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     }
   }
 }

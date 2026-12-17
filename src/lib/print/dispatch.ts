@@ -35,6 +35,9 @@ export function resolvePrinter(cfg: ResolvedCfg, kind: DocKind, format: PaperFor
 }
 
 function browserPrint(html: string) {
+  // Phone app: its embedded browser has no print dialog, so the app shell prints the page itself.
+  const native = (window as unknown as { hbNativePrint?: (html: string) => void }).hbNativePrint;
+  if (typeof native === "function") { native(html); return Promise.resolve(); }
   return new Promise<void>((resolve) => {
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
