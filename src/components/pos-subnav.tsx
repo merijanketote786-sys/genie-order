@@ -20,7 +20,7 @@ import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Noteb
 const ITEMS = [
   { to: "/pos-dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "view_pos" },
   { to: "/pos", label: "Billing", icon: ShoppingCart, perm: "view_pos" },
-  { to: "/quick-pos", label: "Quick POS (Alt+X)", icon: Zap, perm: "create_sale" },
+  { to: "/quick-pos", label: "Quick POS (Alt+X)", icon: Zap, perm: "quick_pos" },
   { to: "/returns", label: "Returns", icon: Undo2, perm: "create_sale" },
   { to: "/purchases", label: "Purchases", icon: Truck, perm: "manage_purchases" },
   { to: "/parties", label: "Parties", icon: Users, perm: "view_pos" },

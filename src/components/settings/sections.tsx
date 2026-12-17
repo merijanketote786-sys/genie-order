@@ -333,7 +333,7 @@ export function PrintersManager() {
 
 /* ------------------------------ Users & PIN ------------------------------ */
 export const PERM_LABEL: Record<string, string> = {
-  view_pos: "View POS", create_sale: "Create sale", edit_sale: "Edit sale (held/quotation)", return_sale: "Return sale", edit_price: "Edit price", apply_discount: "Apply discount",
+  view_pos: "View POS", create_sale: "Create sale", quick_pos: "Quick POS screen", edit_sale: "Edit sale (held/quotation)", return_sale: "Return sale", edit_price: "Edit price", apply_discount: "Apply discount",
   cancel_invoice: "Cancel sale", view_reports: "View reports", view_profit: "View profit", edit_stock: "Edit stock", edit_products: "Edit products", view_balances: "Customer balances",
    manage_customers: "Manage parties (sales)", manage_suppliers: "Manage parties (purchases)", manage_expenses: "Manage expenses", manage_purchases: "Manage purchases", manage_printers: "Manage printers",
   manage_users: "Manage users", settings: "Manage settings",
@@ -344,9 +344,9 @@ export const PERM_LABEL: Record<string, string> = {
 const ROLE_PERMS: Record<string, string[]> = {
   admin: Object.keys(PERM_LABEL),
   manager: Object.keys(PERM_LABEL).filter((p) => !["manage_users", "settings", "post_journal", "manage_accounts", "close_period"].includes(p)),
-  salesman: ["view_pos", "create_sale", "return_sale", "apply_discount", "view_balances", "manage_customers"],
-  cashier: ["view_pos", "create_sale", "return_sale", "view_balances", "manage_expenses", "manage_customers"],
-  staff: ["view_pos", "create_sale"],
+  salesman: ["view_pos", "create_sale", "quick_pos", "return_sale", "apply_discount", "view_balances", "manage_customers"],
+  cashier: ["view_pos", "create_sale", "quick_pos", "return_sale", "view_balances", "manage_expenses", "manage_customers"],
+  staff: ["view_pos", "create_sale", "quick_pos"],
 };
 const ROLE_NAME: Record<string, string> = { admin: "Admin", manager: "Manager", cashier: "Cashier", salesman: "Salesman", staff: "Staff" };
 

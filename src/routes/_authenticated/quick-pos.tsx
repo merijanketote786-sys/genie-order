@@ -511,6 +511,17 @@ function QuickPosPage() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // Staff feature access: the admin can switch this screen off per user.
+  if (!can("quick_pos") || !can("create_sale")) {
+    return (
+      <AppShell title="Quick POS" subtitle="Scan, pay and print with shortcut keys" active="/pos" wide>
+        <div className="mx-auto mt-10 max-w-md rounded-xl border border-border bg-card p-6 text-center">
+          <h2 className="font-display text-base font-bold text-foreground">Quick POS is switched off for you</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Ask your admin to turn on "Quick POS screen" in Feature access.</p>
+        </div>
+      </AppShell>
+    );
+  }
   const canDisc = pfOn("billing", "Item / bill discounts");
   const canCharges = pfOn("billing", "Custom invoice charges");
   const setLabel = (text: string, on: boolean) => <span>{text}{on ? <span className="ml-1 inline-block size-1.5 rounded-full bg-primary align-middle" aria-label="set" /> : null}</span>;

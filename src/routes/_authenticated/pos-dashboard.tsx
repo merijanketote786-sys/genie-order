@@ -103,7 +103,7 @@ function PosDashboardPage() {
   const groups = [
     G("Sales", [
       { label: "New Sale", icon: ShoppingCart, run: page("/pos", "New Sale"), nav: "/pos", show: can("view_pos") },
-      { label: "Quick POS", icon: Zap, run: page("/quick-pos", "Quick POS"), nav: "/quick-pos", show: can("create_sale") },
+      { label: "Quick POS", icon: Zap, run: page("/quick-pos", "Quick POS"), nav: "/quick-pos", show: can("create_sale") && can("quick_pos") },
       { label: "Sale Return", icon: Undo2, run: page("/returns", "Sale Return"), nav: "/returns", show: can("create_sale") },
       { label: "Invoices", icon: FileText, run: page("/pos-invoices", "Invoices"), nav: "/pos-invoices", show: can("view_pos") },
       { label: "Payment In", icon: ArrowDownLeft, run: () => { setPayDir("in"); setPayOpen(true); }, gate: pfOn("parties", "Payment In") },

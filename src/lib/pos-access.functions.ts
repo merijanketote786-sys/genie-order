@@ -9,7 +9,7 @@ type Sb = any;
 
 export const POS_ROLES = ["manager", "cashier", "salesman", "staff"] as const;
 export type PosPerm =
-  | "view_pos" | "create_sale" | "edit_price" | "apply_discount" | "cancel_invoice" | "view_reports" | "view_profit"
+  | "view_pos" | "create_sale" | "quick_pos" | "edit_price" | "apply_discount" | "cancel_invoice" | "view_reports" | "view_profit"
   | "edit_stock" | "edit_products" | "view_balances" | "manage_expenses" | "manage_purchases" | "manage_users" | "settings"
   | "edit_sale" | "return_sale" | "manage_customers" | "manage_suppliers" | "manage_printers"
   | "view_accounting" | "create_journal" | "post_journal" | "view_ledger" | "view_trial_balance" | "view_pnl"
@@ -122,15 +122,15 @@ export const setPosMemberStores = createServerFn({ method: "POST" })
 
 /** Default permissions per POS role (mirrors database pos_perms). */
 export const ROLE_PERMS: Record<string, PosPerm[]> = {
-  manager: ["view_pos","create_sale","edit_sale","return_sale","edit_price","apply_discount","cancel_invoice","view_reports","view_profit","edit_stock","edit_products","view_balances","manage_customers","manage_suppliers","manage_expenses","manage_purchases","manage_printers","view_accounting","create_journal","view_ledger","view_trial_balance","view_pnl","view_balance_sheet","view_ar_ap"],
-  salesman: ["view_pos","create_sale","return_sale","apply_discount","view_balances","manage_customers"],
-  cashier: ["view_pos","create_sale","return_sale","view_balances","manage_expenses","manage_customers"],
-  staff: ["view_pos","create_sale"],
+  manager: ["view_pos","create_sale","quick_pos","edit_sale","return_sale","edit_price","apply_discount","cancel_invoice","view_reports","view_profit","edit_stock","edit_products","view_balances","manage_customers","manage_suppliers","manage_expenses","manage_purchases","manage_printers","view_accounting","create_journal","view_ledger","view_trial_balance","view_pnl","view_balance_sheet","view_ar_ap"],
+  salesman: ["view_pos","create_sale","quick_pos","return_sale","apply_discount","view_balances","manage_customers"],
+  cashier: ["view_pos","create_sale","quick_pos","return_sale","view_balances","manage_expenses","manage_customers"],
+  staff: ["view_pos","create_sale","quick_pos"],
 };
 
 export const POS_PERM_GROUPS: { title: string; items: { key: PosPerm; label: string }[] }[] = [
   { title: "Billing", items: [
-    { key: "view_pos", label: "Open POS" }, { key: "create_sale", label: "Create sale / estimate" }, { key: "edit_sale", label: "Edit saved bills" },
+    { key: "view_pos", label: "Open POS" }, { key: "create_sale", label: "Create sale / estimate" }, { key: "quick_pos", label: "Quick POS screen" }, { key: "edit_sale", label: "Edit saved bills" },
     { key: "return_sale", label: "Sale returns" }, { key: "edit_price", label: "Change item price" }, { key: "apply_discount", label: "Give discount" },
     { key: "cancel_invoice", label: "Cancel invoices" },
   ] },

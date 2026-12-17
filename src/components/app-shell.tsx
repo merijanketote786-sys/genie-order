@@ -108,7 +108,7 @@ function AppShellInner({
   const goTo = useNavigate();
   const sideWork = useSideWork();
   const { can: posCan } = usePosAccess();
-  const quickOn = posCan("create_sale") && navAllowed(sub?.features_off, "/quick-pos");
+  const quickOn = posCan("create_sale") && posCan("quick_pos") && navAllowed(sub?.features_off, "/quick-pos");
   useEffect(() => {
     if (!quickOn) return;
     const onKey = (e: KeyboardEvent) => {
