@@ -73,7 +73,7 @@ const KEYS: [string, string][] = [
 ];
 
 const fieldCls = "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary";
-const actCls = "h-auto min-h-12 min-w-0 flex-col justify-center gap-0.5 whitespace-normal px-2 py-1.5 text-center text-xs font-semibold leading-tight";
+const actCls = "h-auto min-h-12 min-w-0 flex-col justify-center gap-0.5 whitespace-normal px-2 py-1.5 text-center text-xs font-semibold leading-tight short:min-h-9 short:gap-0 short:px-1 short:py-1 short:text-[11px]";
 
 function QuickPosPage() {
   const qc = useQueryClient();
@@ -527,7 +527,7 @@ function QuickPosPage() {
   const setLabel = (text: string, on: boolean) => <span>{text}{on ? <span className="ml-1 inline-block size-1.5 rounded-full bg-primary align-middle" aria-label="set" /> : null}</span>;
   return (
     <AppShell title="Quick POS" subtitle="Scan, pay and print with shortcut keys" active="/pos" wide>
-      <div ref={rootRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4 pt-3 lg:overflow-hidden">
+      <div ref={rootRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4 pt-3 md:overflow-hidden short:gap-2 short:pb-2 short:pt-2">
         {pinNode}
         {pc.node}
         {guardNode}
@@ -540,8 +540,8 @@ function QuickPosPage() {
           </div>
         </div>
 
-        <div className="grid shrink-0 gap-3 lg:min-h-0 lg:flex-1 lg:shrink lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[minmax(0,1fr)]">
-          <section className="flex min-h-[22rem] min-w-0 flex-col lg:min-h-0 border border-border bg-card" aria-label="Bill items">
+        <div className="grid shrink-0 gap-3 md:min-h-0 md:flex-1 md:shrink md:grid-cols-[minmax(0,1fr)_17rem] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_20rem] short:gap-2">
+          <section className="flex min-h-[22rem] min-w-0 flex-col md:min-h-0 border border-border bg-card" aria-label="Bill items">
             <div className="entry-bar relative p-2">
               <label className="sr-only" htmlFor="quick-pos-search">Scan or search item</label>
               <Search className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-primary" />
@@ -569,7 +569,7 @@ function QuickPosPage() {
               ) : null}
             </div>
 
-            <div className="min-h-40 flex-1 overflow-auto">
+            <div className="min-h-40 flex-1 overflow-auto md:min-h-16">
               <table className="w-full min-w-[34rem] border-collapse text-sm">
                 <thead className="sticky top-0 z-10 whitespace-nowrap bg-muted text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   <tr>
@@ -614,8 +614,8 @@ function QuickPosPage() {
             </div>
           </section>
 
-          <aside className="flex min-w-0 flex-col gap-2 lg:min-h-0" aria-label="Payment">
-            <div className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <aside className="flex min-w-0 flex-col gap-2 md:min-h-0" aria-label="Payment">
+            <div className="flex min-w-0 flex-col gap-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
             <div className="space-y-2 border border-border bg-card p-2.5">
               <p className="flex items-center justify-between text-xs text-muted-foreground"><span className="font-semibold uppercase tracking-wide">Customer [F8]</span><span>{new Date().toLocaleDateString("en-GB")}</span></p>
               <div ref={custRef} className="grid grid-cols-2 gap-2">
@@ -625,10 +625,10 @@ function QuickPosPage() {
               {balance?.found && balance.balance > 0 ? <p className="text-xs text-muted-foreground">Previous balance: <span className="font-semibold text-foreground">{cur} {money(balance.balance)}</span></p> : null}
             </div>
 
-            <button type="button" onClick={() => setBreakup(true)} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border border-border bg-card p-2.5 text-left">
-              <span className="grid size-11 place-items-center rounded-full bg-primary/15 text-primary"><ReceiptText className="size-5" /></span>
+            <button type="button" onClick={() => setBreakup(true)} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border border-border bg-card p-2.5 text-left lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+              <span className="grid size-11 place-items-center rounded-full bg-primary/15 text-primary max-lg:hidden"><ReceiptText className="size-5" /></span>
               <span className="min-w-0">
-                <span className="block truncate font-display text-xl font-bold text-foreground" aria-live="polite">Total {cur} {money(total)}</span>
+                <span className="block break-words font-display text-lg font-bold leading-tight text-foreground lg:text-xl" aria-live="polite">Total {cur} {money(total)}</span>
                 <span className="block text-xs text-muted-foreground">Items: {cart.length}, Quantity: {qtyTotal}</span>
               </span>
               <span className="text-right text-xs font-semibold text-primary">Full Breakup<br />[Ctrl+B]</span>
@@ -647,7 +647,7 @@ function QuickPosPage() {
                     placeholder={split ? money(pay.paid) : method === "Credit" ? "On credit" : money(total)} className={`${fieldCls} text-right font-semibold tabular-nums`} aria-label="Amount received" />
                 </label>
               </div>
-              <p className="text-xs text-muted-foreground lg:[@media(max-height:760px)]:hidden">{method === "Credit" ? "The whole bill goes on the customer's credit." : "Leave empty when the customer pays the exact total."}</p>
+              <p className="text-xs text-muted-foreground md:[@media(max-height:760px)]:hidden">{method === "Credit" ? "The whole bill goes on the customer's credit." : "Leave empty when the customer pays the exact total."}</p>
               {split ? <p className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs text-foreground"><span className="min-w-0 break-words">Split: <span className="font-semibold">{split.map((p) => `${p.method} ${money(p.amount)}`).join(", ")}</span></span><button type="button" className="shrink-0 font-semibold text-primary hover:underline" onClick={() => { setSplit(null); focusSearch(); }}>Clear</button></p> : null}
               {splitPay && "error" in splitPay ? <p className="text-xs font-semibold text-destructive">{splitPay.error}</p> : null}
               {pay.credit > 0 ? <p className="flex items-center justify-between text-sm font-semibold text-foreground"><span>On credit:</span><span className="tabular-nums">{cur} {money(pay.credit)}</span></p> : null}
@@ -658,7 +658,7 @@ function QuickPosPage() {
 
             <div className="mt-auto shrink-0 space-y-2">
               {last ? <p className="flex items-center justify-between gap-2 border border-border bg-card px-3 py-2 text-xs text-muted-foreground"><span className="min-w-0 truncate">Last: <span className="font-semibold text-foreground">{last.number}</span>{last.change > 0 ? ` · change ${cur} ${money(last.change)}` : ""}</span><Button size="sm" variant="ghost" onClick={reprint}><Printer /> Reprint [Alt+R]</Button></p> : null}
-              <Button className="entry-add h-12 w-full text-base font-bold" disabled={saving || !cart.length} onClick={() => void save(true)}><Printer /> {saving ? "Saving…" : "Save & Print Bill [Ctrl+P]"}</Button>
+              <Button className="entry-add h-12 w-full text-base font-bold short:h-10 short:text-sm" disabled={saving || !cart.length} onClick={() => void save(true)}><Printer /> {saving ? "Saving…" : "Save & Print Bill [Ctrl+P]"}</Button>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="secondary" className={actCls} disabled={saving || !cart.length} onClick={() => void save(false)}><span>Save without print</span><span className="font-mono text-[11px] opacity-80">[Ctrl+S]</span></Button>
                 <Button variant="outline" className={actCls} disabled={saving || !cart.length} onClick={openSplit}>{setLabel("Other/Credit Payments", !!split)}<span className="font-mono text-[11px] opacity-80">[Ctrl+M]</span></Button>

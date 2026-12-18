@@ -3,6 +3,8 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* Short windows (laptops with display scaling, landscape tablets): compact controls so nothing is cut off. */
+@custom-variant short (@media (max-height: 600px));
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);

@@ -1,5 +1,5 @@
 // HB POS desktop loads the published app: all secrets and server functions stay in Lovable Cloud.
-const { app, BrowserWindow, Menu, shell, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, dialog, screen } = require('electron');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
 const { setupUpdater } = require('./updater.cjs');
@@ -20,8 +20,11 @@ function trustedSender(event) {
   return event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame && sameSite(event.senderFrame.url);
 }
 function createWindow() {
+  // Never open larger than the screen: on small or scaled laptop displays the bottom of the POS would sit off-screen.
+  const area = screen?.getPrimaryDisplay?.().workAreaSize ?? { width: 1280, height: 860 };
   const win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 960, minHeight: 640,
+    width: Math.min(1280, area.width), height: Math.min(860, area.height),
+    minWidth: Math.min(960, area.width), minHeight: Math.min(640, area.height),
     backgroundColor: '#243B53', title: 'HB POS', icon: path.join(__dirname, 'icon.ico'),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
