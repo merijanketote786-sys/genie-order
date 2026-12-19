@@ -30,3 +30,4 @@
 - The manufacturing PIN unlock is a server record (pos_mfg_unlocks, written by pos_verify_mfg_pin, checked by the pos_recipes trigger and reported by pos_mfg_status); never gate recipe editing on browser storage.
 - Custom courier keys are bound to the host they were saved for: a new base-URL host requires re-entering every saved key, so stored keys are never sent to a new address.
 - Transfer-order open/close/stock lookup call pos_store_allowed; firm_root only resolves firms in the caller's own group.
+- Product search everywhere goes through productHas (product-search.ts) and tags are written only by pos_set_product_tags; one matcher keeps every search box finding the same items.
