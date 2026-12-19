@@ -1,3 +1,4 @@
+import { productHas } from "@/lib/product-search";
 import { usePlanOn } from "@/components/plan-gate";
 import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
@@ -94,7 +95,7 @@ function ReturnsPage() {
   const total = saleId ? lines.reduce((s, x) => s + x.q * x.i.unitRefund, 0) : freeLines.reduce((s, x) => s + x.qty * x.rate, 0);
   const stagedItem = items.find((i) => i.id === stagedId);
   const matchedItems = itemSearch.trim() && !stagedId ? items.filter((i) => i.qty - i.returned - Number(qty[i.id] || 0) > 0 && i.name.toLowerCase().includes(itemSearch.trim().toLowerCase())) : [];
-  const matchedProducts = itemSearch.trim() && !stagedId ? products.filter((p) => [p.name, p.sku, p.barcode, p.category].some((v) => v?.toLowerCase().includes(itemSearch.trim().toLowerCase()))).slice(0, 8) : [];
+  const matchedProducts = itemSearch.trim() && !stagedId ? products.filter((p) => productHas(p, itemSearch.trim().toLowerCase())).slice(0, 8) : [];
   const matches = pendingNew ? [] : saleId ? matchedItems : matchedProducts;
   const stagedProduct = !saleId ? products.find((p) => p.id === stagedId) : undefined;
   const stage = (id: string, name: string, unit: string, rate: number) => { setStagedId(id); setItemSearch(name); setEntryUnit(unit || "Piece"); setEntryRate(String(rate)); itemRef.current?.focus(); };

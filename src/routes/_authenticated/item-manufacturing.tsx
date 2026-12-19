@@ -1,3 +1,4 @@
+import { productHas } from "@/lib/product-search";
 import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { MfgGate } from "@/components/mfg-gate";
@@ -6,10 +7,11 @@ import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { StoreSwitcher, useActiveStore } from "@/components/store-switcher";
 import { Button } from "@/components/ui/button";
 import { listInventory, type InvProduct } from "@/lib/inventory.functions";
-import { deleteRecipe, listRecipes, manufactureProduct, saveRecipe } from "@/lib/manufacturing.functions";
+import { deleteRecipe, listRecipes, saveRecipe } from "@/lib/manufacturing.functions";
+import { ManufactureRun } from "@/components/manufacture-run";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, Factory, Plus, Save, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Factory, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -43,7 +45,7 @@ function ProductSearch({ products, value, onPick, placeholder, exclude }: { prod
   const listRef = useRef<HTMLUListElement>(null);
   const hits = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return products.filter((p) => p.id !== exclude && (!t || [p.name, p.sku, p.barcode, p.category].some((v) => v.toLowerCase().includes(t)))).slice(0, 50);
+    return products.filter((p) => p.id !== exclude && productHas(p, t)).slice(0, 50);
   }, [products, q, exclude]);
   useEffect(() => { listRef.current?.children[hi]?.scrollIntoView({ block: "nearest" }); }, [hi]);
   const pick = (id: string) => { onPick(id); setQ(""); setOpen(false); };
@@ -94,7 +96,7 @@ function ManufacturingPage() {
   const [outputQty, setOutputQty] = useState("1");
   const [mats, setMats] = useState<MatRow[]>([{ productId: "", qty: "", cost: "" }]);
   const [exps, setExps] = useState<ExpRow[]>([{ name: "", amount: "" }]);
-  const [makeQty, setMakeQty] = useState("");
+  const [outs, setOuts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { if (search.product) setProductId(search.product); }, [search.product]);
@@ -105,8 +107,8 @@ function ManufacturingPage() {
       setOutputQty(String(saved.outputQty));
       setMats(saved.materials.length ? saved.materials.map((m) => ({ productId: m.product_id, qty: String(m.qty), cost: m.cost != null ? String(m.cost) : "" })) : [{ productId: "", qty: "", cost: "" }]);
       setExps(saved.expenses.length ? saved.expenses.map((e) => ({ name: e.name, amount: String(e.amount) })) : [{ name: "", amount: "" }]);
-    } else { setOutputQty("1"); setMats([{ productId: "", qty: "", cost: "" }]); setExps([{ name: "", amount: "" }]); }
-    setMakeQty("");
+      setOuts(saved.outputs);
+    } else { setOutputQty("1"); setMats([{ productId: "", qty: "", cost: "" }]); setExps([{ name: "", amount: "" }]); setOuts([]); }
   }, [productId, saved]);
 
   const product = byId.get(productId);
@@ -117,7 +119,8 @@ function ManufacturingPage() {
   const total = matCost + expCost;
   const oq = num(outputQty);
   const unitCost = oq > 0 ? total / oq : 0;
-  const factor = oq > 0 ? num(makeQty) / oq : 0;
+  const lookup = useMemo(() => (id: string) => byId.get(id), [byId]);
+  const outChoices = useMemo(() => products.filter((p) => !outs.includes(p.id) && !mats.some((m) => m.productId === p.id)), [products, outs, mats]);
 
   const save = async () => {
     if (!productId) return toast.error("Select a product first");
@@ -127,7 +130,7 @@ function ManufacturingPage() {
     if (materials.some((m) => !(m.qty > 0))) return toast.error("Enter quantity for every raw material");
     const expenses = exps.filter((e) => e.name.trim() || num(e.amount)).map((e) => ({ name: e.name.trim() || "Expense", amount: num(e.amount) }));
     setBusy(true);
-    try { await saveRecipe({ data: { productId, outputQty: oq, materials, expenses } }); toast.success("Manufacturing setup saved"); qc.invalidateQueries({ queryKey: ["recipes"] }); }
+    try { await saveRecipe({ data: { productId, outputQty: oq, materials, expenses, outputs: outs.filter((id) => !materials.some((m) => m.product_id === id)) } }); toast.success("Manufacturing setup saved"); qc.invalidateQueries({ queryKey: ["recipes"] }); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Save failed"); } finally { setBusy(false); }
   };
   const remove = async () => {
@@ -135,19 +138,6 @@ function ManufacturingPage() {
     try { await deleteRecipe({ data: { productId } }); toast.success("Setup removed"); qc.invalidateQueries({ queryKey: ["recipes"] }); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); }
   };
-  const manufacture = async () => {
-    if (activeStore.isAllStores) return toast.error("Select a specific store before manufacturing");
-    if (!saved) return toast.error("Save the setup first");
-    const q = num(makeQty);
-    if (!(q > 0)) return toast.error("Enter quantity to manufacture");
-    setBusy(true);
-    try {
-      const r = await manufactureProduct({ data: { productId, qty: q, note: "" } });
-      toast.success(`Manufactured ${r.qty} — unit cost ${rs(r.unitCost)}`); setMakeQty("");
-      ["store-stock", "inventory", "stock-ledger", "products", "pos-products", "products-lite"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Manufacturing failed"); } finally { setBusy(false); }
-  };
-
   return (
     <AppShell title="Item Manufacturing" subtitle="Raw materials, expenses and cost" active="/pos" wide>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-10 pt-3">
@@ -215,6 +205,22 @@ function ManufacturingPage() {
               <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => setExps((x) => [...x, { name: "", amount: "" }])}><Plus /> Add expense</Button>
             </section>
 
+            <section className="space-y-2 rounded-xl border border-border bg-card p-3">
+              <p className="text-sm font-semibold text-foreground">Other products made from this batch</p>
+              <p className="text-xs text-muted-foreground">Add the products one batch can be divided into (for example a soap base that becomes Transparent, Goat Milk and Shea Butter soap base). Only these can be entered when you press Manufacture; their stock is added at the same cost per unit.</p>
+              {outs.length ? (
+                <ul className="flex flex-wrap gap-1.5" aria-label="Batch products">
+                  {outs.map((id) => (
+                    <li key={id} className="flex items-center gap-1 rounded-full border border-border bg-muted/40 py-1 pl-3 pr-1 text-xs text-foreground">
+                      <span>{byId.get(id)?.name ?? "Deleted product"}{byId.get(id) ? ` (${byId.get(id)!.unit})` : ""}</span>
+                      <button type="button" disabled={!canEdit} onClick={() => setOuts((x) => x.filter((y) => y !== id))} className="rounded-full p-1 hover:bg-muted" aria-label={`Remove ${byId.get(id)?.name ?? "product"} from batch products`}><X className="size-3" /></button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {canEdit ? <ProductSearch products={outChoices} value="" exclude={productId} placeholder="Add a product made from this batch" onPick={(id) => setOuts((x) => (x.includes(id) ? x : [...x, id]))} /> : null}
+            </section>
+
             <section className="space-y-3 rounded-xl border-2 border-primary/40 bg-card p-3">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <label className="text-xs text-muted-foreground">Total quantity produced ({product?.unit ?? "unit"})
@@ -233,18 +239,9 @@ function ManufacturingPage() {
 
             <section data-pf={pf("manufacturing", "Production")} className="space-y-2 rounded-xl border border-border bg-card p-3">
               <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Factory className="size-4 text-primary" /> Manufacture now</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <input className={`${posInput} w-40`} inputMode="decimal" placeholder={`Qty (${product?.unit ?? "unit"})`} value={makeQty} onChange={(e) => setMakeQty(e.target.value)} aria-label="Quantity to manufacture" />
-                <Button disabled={busy || !saved || !can("edit_stock")} onClick={manufacture}><Factory /> Manufacture</Button>
-              </div>
-              {factor > 0 && saved ? (
-                <ul className="space-y-0.5 text-xs text-muted-foreground">
-                  {saved.materials.map((m) => { const p = byId.get(m.product_id); const need = Math.round(m.qty * factor * 10000) / 10000; return (
-                    <li key={m.product_id} className={p && p.stock < need ? "text-destructive" : ""}>− {need} {p?.unit} {p?.name ?? "?"} (stock {p?.stock ?? 0})</li>
-                  ); })}
-                  <li>Estimated cost {rs(unitCost * num(makeQty))}</li>
-                </ul>
-              ) : null}
+              {saved ? <ManufactureRun key={productId} recipe={saved} items={lookup} disabled={!can("edit_stock")} />
+                : <p className="text-xs text-muted-foreground">Save the setup first, then manufacture here.</p>}
+              {saved && saved.outputs.join() !== outs.join() ? <p className="text-xs text-muted-foreground">Save the setup to use the changed batch products.</p> : null}
             </section>
           </>
         ) : null}

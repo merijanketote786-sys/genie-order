@@ -76,7 +76,7 @@ export function ProductPickerBody({
   const products = data?.products ?? [];
   const results = useMemo(() => {
     const q = term.trim().toLowerCase();
-    const list = q ? products.filter((p) => p.name.toLowerCase().includes(q)) : products;
+    const list = q ? products.filter((p) => p.name.toLowerCase().includes(q) || (p.tags ?? "").toLowerCase().includes(q)) : products;
     return list.slice(0, 30);
   }, [products, term]);
 

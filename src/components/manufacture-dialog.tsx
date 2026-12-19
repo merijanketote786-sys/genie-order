@@ -1,26 +1,22 @@
-import { pf } from "@/lib/plan-gate";
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Factory, Search } from "lucide-react";
-import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { StoreSwitcher, useActiveStore } from "@/components/store-switcher";
 import { listInventory } from "@/lib/inventory.functions";
-import { listRecipes, manufactureProduct } from "@/lib/manufacturing.functions";
-import { rs } from "@/components/pos-subnav";
+import { listRecipes } from "@/lib/manufacturing.functions";
+import { ManufactureRun, type MfgItem } from "@/components/manufacture-run";
+import { productHas } from "@/lib/product-search";
 import { MfgGate } from "@/components/mfg-gate";
 
 export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const qc = useQueryClient();
   const activeStore = useActiveStore();
   const { data: inv } = useQuery({ queryKey: ["inventory"], queryFn: () => listInventory(), enabled: open });
   const { data: rec } = useQuery({ queryKey: ["recipes"], queryFn: () => listRecipes(), enabled: open });
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
   const [pid, setPid] = useState<string | null>(null);
-  const [qty, setQty] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const items = useMemo(() => {
     const ids = new Set((rec?.recipes ?? []).map((r) => r.productId));
@@ -28,7 +24,7 @@ export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpe
   }, [inv, rec]);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return items.filter((p: any) => !s || p.name.toLowerCase().includes(s) || (p.sku ?? "").toLowerCase().includes(s)).slice(0, 50);
+    return items.filter((p: any) => productHas(p, s)).slice(0, 50);
   }, [items, q]);
   const sel = items.find((p: any) => p.id === pid);
   const recipe = rec?.recipes.find((r) => r.productId === pid);
@@ -37,23 +33,16 @@ export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpe
     return s?.byId?.[id] ?? null;
   };
 
-  const run = async () => {
-    if (activeStore.isAllStores) return toast.error("Select a specific store before manufacturing");
-    if (!pid) return toast.error("Select a product");
-    const n = Number(qty);
-    if (!(n > 0)) return toast.error("Enter quantity to manufacture");
-    setBusy(true);
-    try {
-      const r = await manufactureProduct({ data: { productId: pid, qty: n, note: "" } });
-      toast.success(r.hidden ? `Manufactured ${r.qty} ${sel?.name ?? ""}` : `Manufactured ${r.qty} ${sel?.name ?? ""} — unit cost ${rs(r.unitCost)}`);
-      ["store-stock", "inventory", "stock-ledger", "products", "pos-products", "products-lite", "pos-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      setQty(""); setPid(null); setQ(""); onOpenChange(false);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Manufacturing failed"); } finally { setBusy(false); }
-  };
+  const lookup = useMemo(() => {
+    const all: any[] = (inv as any)?.products ?? [];
+    const map = new Map<string, MfgItem>(all.map((p) => [p.id, { name: p.name, unit: p.unit, stock: storeStock(p.id) ?? p.stock }]));
+    return (id: string) => map.get(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inv, activeStore.stock]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Factory className="size-5" /> Manufacture product</DialogTitle>
           <DialogDescription>Only products with a manufacturing setup are listed. Stock is added to the selected store.</DialogDescription>
@@ -89,18 +78,11 @@ export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpe
             <div className="flex items-center justify-between rounded-md border border-border p-3">
               <div>
                 <p className="font-semibold">{sel.name}</p>
-                <p className="text-xs text-muted-foreground">Setup makes {recipe?.outputQty} {sel.unit}{recipe?.materials.length ? ` · ${recipe.materials.length} raw materials` : ""} · Stock {storeStock(sel.id) ?? sel.stock}</p>
+                <p className="text-xs text-muted-foreground">Setup makes {recipe?.outputQty} {sel.unit}{recipe?.materials.length ? ` · ${recipe.materials.length} raw materials` : ""}{recipe?.outputs.length ? ` · ${recipe.outputs.length} batch products` : ""} · Stock {storeStock(sel.id) ?? sel.stock}</p>
               </div>
               <Button variant="ghost" size="sm" onClick={() => setPid(null)}>Change</Button>
             </div>
-            <label className="block text-sm">
-              <span className="text-muted-foreground">Quantity to manufacture</span>
-              <input autoFocus inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))}
-                onKeyDown={(e) => { if (e.key === "Enter") run(); }} placeholder={`Qty (${sel.unit}) · Enter to manufacture`}
-                className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm" />
-            </label>
-            <Button data-pf={pf("manufacturing", "Production")} className="w-full" onClick={run} disabled={busy || activeStore.isAllStores}><Factory className="size-4" /> {busy ? "Manufacturing…" : "Manufacture"}</Button>
-            {activeStore.isAllStores ? <p className="text-xs text-destructive">Select a specific store before manufacturing.</p> : null}
+            {recipe ? <ManufactureRun key={recipe.productId} recipe={recipe} items={lookup} autoFocus onDone={() => { setPid(null); setQ(""); onOpenChange(false); }} /> : null}
           </div>
         )}
         </MfgGate>

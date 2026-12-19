@@ -168,7 +168,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       if (has("no_online_sale") && Number(p.onlineSalePrice ?? 0) > 0) return false;
       if (has("no_online_ws") && Number(p.onlineWholesalePrice ?? 0) > 0) return false;
       if (fCat && p.category !== fCat) return false;
-      return !t || [p.name, p.sku, p.barcode, p.category, p.brand, edits[p.id]?.sku ?? ""].some((v) => v.toLowerCase().includes(t));
+      return !t || [p.name, p.sku, p.barcode, p.category, p.brand, p.tags ?? "", edits[p.id]?.sku ?? ""].some((v) => v.toLowerCase().includes(t));
     });
   }, [pool, q, fKinds, fCat, edits]);
   const rowOf = (id: string): Row => { const r = { ...orig[id], ...edits[id] }; return { ...r, stock_value: edits[id]?.stock_value ?? val(r) }; };

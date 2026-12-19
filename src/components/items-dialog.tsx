@@ -51,7 +51,7 @@ export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   const list = useMemo(() => {
     const t = term.trim().toLowerCase();
     const all = q.data?.products ?? [];
-    return t ? all.filter((p) => `${p.name} ${p.sku} ${p.barcode} ${p.category}`.toLowerCase().includes(t)) : all;
+    return t ? all.filter((p) => `${p.name} ${p.sku} ${p.barcode} ${p.category} ${p.tags ?? ""}`.toLowerCase().includes(t)) : all;
   }, [q.data, term]);
   const stores = (storesQ.data?.stores ?? []).filter((s) => s.isActive);
   const storeName = isAll ? "All stores" : stores.find((s) => s.id === storeSel)?.name ?? "";

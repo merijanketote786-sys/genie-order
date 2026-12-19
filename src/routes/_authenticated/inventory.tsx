@@ -1,3 +1,4 @@
+import { productHas } from "@/lib/product-search";
 import { pf } from "@/lib/plan-gate";
 import { usePosAccess } from "@/components/pos-access";
 import { isLowStock } from "@/lib/low-stock";
@@ -38,8 +39,8 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 });
 
 const KIND: Record<string, string> = { opening: "Opening", sale: "Sale", sale_return: "Sale return", purchase: "Purchase", purchase_return: "Purchase return", adjust_in: "Stock in", adjust_out: "Stock out", damage: "Damage", transfer_in: "Transfer in", transfer_out: "Transfer out", cancel: "Cancel", manufacture_in: "Manufactured", manufacture_out: "Used in manufacturing" };
-type Edit = Record<"salePrice" | "sku" | "barcode" | "category" | "brand" | "purchasePrice" | "wholesalePrice" | "wholesaleMinQty" | "minSalePrice" | "minStock" | "taxPercent" | "onlineSalePrice" | "onlineWholesalePrice", string>;
-const toEdit = (p: InvProduct): Edit => ({ salePrice: String(p.salePrice ?? 0), sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, purchasePrice: p.purchasePrice?.toString() ?? "", wholesalePrice: p.wholesalePrice?.toString() ?? "", wholesaleMinQty: p.wholesaleMinQty?.toString() ?? "", minSalePrice: p.minSalePrice?.toString() ?? "", minStock: p.minStock?.toString() ?? "", taxPercent: p.taxPercent?.toString() ?? "", onlineSalePrice: p.onlineSalePrice?.toString() ?? "", onlineWholesalePrice: p.onlineWholesalePrice?.toString() ?? "" });
+type Edit = Record<"salePrice" | "sku" | "barcode" | "category" | "brand" | "tags" | "purchasePrice" | "wholesalePrice" | "wholesaleMinQty" | "minSalePrice" | "minStock" | "taxPercent" | "onlineSalePrice" | "onlineWholesalePrice", string>;
+const toEdit = (p: InvProduct): Edit => ({ salePrice: String(p.salePrice ?? 0), sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, tags: p.tags ?? "", purchasePrice: p.purchasePrice?.toString() ?? "", wholesalePrice: p.wholesalePrice?.toString() ?? "", wholesaleMinQty: p.wholesaleMinQty?.toString() ?? "", minSalePrice: p.minSalePrice?.toString() ?? "", minStock: p.minStock?.toString() ?? "", taxPercent: p.taxPercent?.toString() ?? "", onlineSalePrice: p.onlineSalePrice?.toString() ?? "", onlineWholesalePrice: p.onlineWholesalePrice?.toString() ?? "" });
 const n = (s: string) => (s.trim() === "" ? null : Number(s) || 0);
 
 function InventoryPage() {
@@ -76,7 +77,7 @@ function InventoryPage() {
   const isLow = (p: InvProduct) => isLowStock(p.stock, p.minStock, cfg.inventory.lowStockThreshold);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return all.filter((p) => (filter === "all" || (filter === "low" ? isLow(p) : p.stock <= 0)) && (!cat || p.category === cat) && (!t || [p.name, p.sku, p.barcode, p.category, p.brand].some((v) => v.toLowerCase().includes(t))));
+    return all.filter((p) => (filter === "all" || (filter === "low" ? isLow(p) : p.stock <= 0)) && (!cat || p.category === cat) && (!t || productHas(p, t)));
   }, [all, q, filter, cat]);
   const cur = all.find((p) => p.id === sel);
   const value = all.reduce((s, p) => s + Math.max(0, p.stock) * (p.purchasePrice ?? 0), 0);
@@ -86,7 +87,7 @@ function InventoryPage() {
   const saveEdit = async () => {
     if (!cur || !edit) return;
     try {
-      await updateProductDetails({ data: { id: cur.id, salePrice: n(edit.salePrice), sku: edit.sku, barcode: edit.barcode, category: edit.category, brand: edit.brand, purchasePrice: n(edit.purchasePrice), wholesalePrice: n(edit.wholesalePrice), wholesaleMinQty: n(edit.wholesaleMinQty), minSalePrice: n(edit.minSalePrice), minStock: n(edit.minStock), taxPercent: n(edit.taxPercent), onlineSalePrice: n(edit.onlineSalePrice), onlineWholesalePrice: n(edit.onlineWholesalePrice) } });
+      await updateProductDetails({ data: { id: cur.id, salePrice: n(edit.salePrice), sku: edit.sku, barcode: edit.barcode, category: edit.category, brand: edit.brand, tags: edit.tags, purchasePrice: n(edit.purchasePrice), wholesalePrice: n(edit.wholesalePrice), wholesaleMinQty: n(edit.wholesaleMinQty), minSalePrice: n(edit.minSalePrice), minStock: n(edit.minStock), taxPercent: n(edit.taxPercent), onlineSalePrice: n(edit.onlineSalePrice), onlineWholesalePrice: n(edit.onlineWholesalePrice) } });
       toast.success("Product saved"); refresh();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not complete"); }
   };
@@ -196,6 +197,7 @@ function InventoryPage() {
                   <F k="sku" label="Item code" /><label className="text-xs text-muted-foreground">Barcode<span className="flex gap-1"><ProductBarcodeInput value={edit.barcode} onChange={(code) => setEdit((x) => x ? setWithCodes(x, "barcode", code) : x)} /><ScanButton label="Scan barcode for this item" size="icon-sm" className="shrink-0" onCode={(code) => setEdit((x) => (x ? setWithCodes(x, "barcode", code) : x))} /></span></label><label className="text-xs text-muted-foreground">Category<CategoryInput className={posInput} value={edit?.category ?? ""} onChange={(v) => setEdit((x) => (x ? { ...x, category: v } : x))} /></label><F k="brand" label="Brand" />
                   <F k="salePrice" label="Sale price (POS rate)" dec /><F k="purchasePrice" label="Purchase price" dec /><F k="wholesalePrice" label="Wholesale price" dec /><F k="wholesaleMinQty" label="Min wholesale qty" dec /><F k="onlineSalePrice" label="Online sale price" dec /><F k="onlineWholesalePrice" label="Online wholesale price" dec /><F k="minSalePrice" label="Min sale price" dec />
                   <F k="minStock" label="Min stock (alert)" dec /><F k="taxPercent" label="Tax %" dec />
+                  <label className="col-span-2 text-xs text-muted-foreground sm:col-span-3">Search tags (other names, separated by commas)<input className={posInput} value={edit.tags} maxLength={200} placeholder="e.g. glycerol, glycerin" onChange={(e) => { const v = e.target.value; setEdit((x) => (x ? { ...x, tags: v } : x)); }} aria-label="Search tags" /></label>
                 </div>
                 <Button onClick={saveEdit}>Details save</Button>
                 {mfgAdmin ? <MfgGate mode="use"><div data-pf={pf("manufacturing", "Production")} id="mfg-box" className="space-y-2 rounded-lg border border-primary/40 p-2">

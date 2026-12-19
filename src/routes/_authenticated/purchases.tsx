@@ -128,7 +128,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   const pickParty = (p: (typeof partyOptions)[number]) => { setSelectedParty(p); setPartySearch(p.name); setPartyOpen(false); };
   const matches = useMemo(() => {
     const t = term.trim().toLowerCase();
-    return t && !staged ? products.filter((p) => p.name.toLowerCase().includes(t) || (p.sku ?? "").toLowerCase() === t || (p.barcode ?? "").toLowerCase() === t).slice(0, 8) : [];
+    return t && !staged ? products.filter((p) => p.name.toLowerCase().includes(t) || (p.tags ?? "").toLowerCase().includes(t) || (p.sku ?? "").toLowerCase() === t || (p.barcode ?? "").toLowerCase() === t).slice(0, 8) : [];
   }, [products, term, staged]);
 
   const lineTotal = (l: Line) => { const b = Math.max(0, num(l.qty) * num(l.rate) - num(l.discount)); return b + (b * num(l.tax)) / 100; };

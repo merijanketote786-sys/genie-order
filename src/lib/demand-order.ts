@@ -7,6 +7,7 @@ export type DemandItem = {
   barcode: string;
   stock: number;
   minStock: number | null;
+  tags?: string;
 };
 export type DemandFilter = "out" | "low" | "all";
 
@@ -16,7 +17,7 @@ export function demandItems<T extends DemandItem>(items: readonly T[], filter: D
     const out = item.stock <= 0;
     const low = isLowStock(item.stock, item.minStock, threshold);
     const matchesStock = filter === "out" ? out : filter === "low" ? low : includeAvailable || out || low;
-    return matchesStock && (!term || [item.name, item.sku, item.barcode].some((text) => text.toLowerCase().includes(term)));
+    return matchesStock && (!term || [item.name, item.sku, item.barcode, item.tags ?? ""].some((text) => text.toLowerCase().includes(term)));
   });
 }
 

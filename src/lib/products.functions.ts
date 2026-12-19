@@ -20,6 +20,8 @@ export type DbProduct = {
   barcode?: string;
   taxPercent?: number | null;
   category?: string;
+  /** Other names this item is searched by, comma separated */
+  tags?: string;
   /** Wholesale rate aur us par lagne wali kam az kam quantity */
   wholesale?: number | null;
   wholesaleMinQty?: number | null;
@@ -80,7 +82,7 @@ export const getProducts = createServerFn({ method: "GET" })
   const { data, error } = await supabase
     .from("products")
     .select(
-      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to",
+      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, tags, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to",
     )
     .eq("is_active", true)
     .eq("scope", input?.scope ?? "rates")
@@ -114,6 +116,7 @@ export const getProducts = createServerFn({ method: "GET" })
         barcode: r["barcode"] ? String(r["barcode"]) : undefined,
         taxPercent: num(r["tax_percent"]),
         category: r["category"] ? String(r["category"]) : undefined,
+        tags: r["tags"] ? String(r["tags"]) : undefined,
         wholesale: num(r["wholesale_price"]),
         wholesaleMinQty: num(r["wholesale_min_qty"]),
         minSalePrice: num(r["min_sale_price"]),

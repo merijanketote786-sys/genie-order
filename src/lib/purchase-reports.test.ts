@@ -17,6 +17,7 @@ function handlers(file: string) {
     if (id.includes("pos-store.server")) return { withStore: (q: unknown) => q };
     if (id === "./pos-errors") return { friendlyDbError: (_e: unknown, fallback: string) => fallback };
     if (id === "zod") return { z };
+    if (id.includes("product-search")) return { cleanTags: (text: string) => text };
     throw new Error(`Unexpected import ${id}`);
   };
   new Function("require", "exports", code)(requireStub, exports);

@@ -1,3 +1,4 @@
+import { productHas } from "@/lib/product-search";
 import { usePlanOn } from "@/components/plan-gate";
 import { pf } from "@/lib/plan-gate";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -164,7 +165,7 @@ function RequestTab({ onCreated, editing }: { onCreated: () => void; editing: Tr
     const all = inv?.products ?? [];
     const exact = all.filter((p) => p.barcode.toLowerCase() === t || p.sku.toLowerCase() === t);
     const words = t.split(/\s+/).filter(Boolean);
-    const rest = all.filter((p) => !exact.includes(p) && words.every((w) => [p.name, p.sku, p.barcode, p.category].some((v) => v.toLowerCase().includes(w))));
+    const rest = all.filter((p) => !exact.includes(p) && words.every((w) => productHas(p, w)));
     return [...exact, ...rest].slice(0, 24);
   }, [q, inv]);
   useEffect(() => setHi(0), [q]);

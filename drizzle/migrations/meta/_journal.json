@@ -813,6 +813,13 @@
       "when": 1797546437948,
       "tag": "0115_quick_pos_staff_permission",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1797669883884,
+      "tag": "0116_mfg_loss_batch_products_tags",
+      "breakpoints": true
     }
   ]
 }

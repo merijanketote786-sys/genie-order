@@ -1453,6 +1453,7 @@ export type Database = {
           id: string
           materials: NonNullable<Json>
           output_qty: number
+          outputs: NonNullable<Json>
           product_id: string
           updated_at: string
           updated_by: string | null
@@ -1464,6 +1465,7 @@ export type Database = {
           id?: string
           materials?: NonNullable<Json>
           output_qty?: number
+          outputs?: NonNullable<Json>
           product_id: string
           updated_at?: string
           updated_by?: string | null
@@ -1474,6 +1476,7 @@ export type Database = {
           id?: string
           materials?: NonNullable<Json>
           output_qty?: number
+          outputs?: NonNullable<Json>
           product_id?: string
           updated_at?: string
           updated_by?: string | null
@@ -2278,6 +2281,7 @@ export type Database = {
           sku: string | null
           stock: number
           store_id: string | null
+          tags: string | null
           tax_percent: number | null
           unit: string
           updated_at: string
@@ -2316,6 +2320,7 @@ export type Database = {
           sku?: string | null
           stock?: number
           store_id?: string | null
+          tags?: string | null
           tax_percent?: number | null
           unit: string
           updated_at?: string
@@ -2353,6 +2358,7 @@ export type Database = {
           sku?: string | null
           stock?: number
           store_id?: string | null
+          tags?: string | null
           tax_percent?: number | null
           unit?: string
           updated_at?: string
@@ -3105,6 +3111,16 @@ export type Database = {
         Args: { _note: string; _product: string; _qty: number }
         Returns: Json
       }
+      pos_manufacture_v2: {
+        Args: {
+          _loss: number
+          _note: string
+          _outputs: Json
+          _product: string
+          _qty: number
+        }
+        Returns: Json
+      }
       pos_mfg_status: { Args: Record<PropertyKey, never>; Returns: Json }
       pos_mfg_unlocked: { Args: Record<PropertyKey, never>; Returns: boolean }
       pos_move_stock: {
@@ -3231,6 +3247,10 @@ export type Database = {
       }
       pos_set_mfg_pin: { Args: { _pin: string }; Returns: undefined }
       pos_set_online_prices: { Args: { _rows: Json }; Returns: number }
+      pos_set_product_tags: {
+        Args: { _id: string; _tags: string }
+        Returns: undefined
+      }
       pos_store_allowed: { Args: { _store: string }; Returns: boolean }
       pos_switch_firm: {
         Args: { _id: string; _pin?: string }

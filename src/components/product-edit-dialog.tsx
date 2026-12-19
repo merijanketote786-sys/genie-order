@@ -32,7 +32,7 @@ const FIELDS: { k: string; label: string; num?: boolean }[] = [
 const s = (v: number | null | undefined) => (v == null ? "" : String(v));
 function toForm(p: InvProduct, stock: number): Form {
   return {
-    name: p.name, unit: p.unit || "Piece", sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand,
+    name: p.name, unit: p.unit || "Piece", sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, tags: p.tags ?? "",
     sale_price: s(p.salePrice), purchase_price: s(p.purchasePrice), wholesale_price: s(p.wholesalePrice),
     wholesale_min_qty: s(p.wholesaleMinQty), min_sale_price: s(p.minSalePrice), min_stock: s(p.minStock),
     tax_percent: s(p.taxPercent), stock: s(stock),
@@ -108,6 +108,9 @@ export function ProductEditDialog({ name, onClose, onSaved }: { name: string | n
             ))}
             <label className="block text-xs text-muted-foreground">Unit
               <div className="mt-1"><UnitSelect className={`${posInput} w-full`} value={f.unit} onChange={(v) => setF({ ...f, unit: v })} label="Unit" /></div>
+            </label>
+            <label className="col-span-2 block text-xs text-muted-foreground sm:col-span-3">Search tags (other names, separated by commas)
+              <input className={`${posInput} mt-1 w-full`} value={f.tags} maxLength={200} placeholder="e.g. glycerol, glycerin" onChange={(e) => setF({ ...f, tags: e.target.value })} aria-label="Search tags" />
             </label>
             <div className="col-span-2 flex justify-end gap-2 pt-2 sm:col-span-3">
               <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>

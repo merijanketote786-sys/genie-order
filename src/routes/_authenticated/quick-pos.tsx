@@ -1,3 +1,4 @@
+import { productHas } from "@/lib/product-search";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -145,7 +146,7 @@ function QuickPosPage() {
     const t = entry.term.toLowerCase();
     if (!t) return [];
     const exact = products.filter((p) => p.barcode?.toLowerCase() === t || p.sku?.toLowerCase() === t);
-    const rest = products.filter((p) => !exact.includes(p) && [p.name, p.sku, p.barcode, p.category].some((v) => v?.toLowerCase().includes(t)));
+    const rest = products.filter((p) => !exact.includes(p) && productHas(p, t));
     return [...exact, ...rest].slice(0, 8);
   }, [products, entry.term]);
   useEffect(() => { setHi(0); }, [entry.term]);

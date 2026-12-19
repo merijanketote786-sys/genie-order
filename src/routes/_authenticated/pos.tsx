@@ -1,3 +1,4 @@
+import { productHas } from "@/lib/product-search";
 import { usePlanOn } from "@/components/plan-gate";
 import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
@@ -369,7 +370,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     const t = term.trim().toLowerCase();
     if (!t) return products.slice(0, 24);
     const exact = products.filter((p) => p.barcode?.toLowerCase() === t || p.sku?.toLowerCase() === t);
-    const rest = products.filter((p) => !exact.includes(p) && [p.name, p.sku, p.barcode, p.category].some((v) => v?.toLowerCase().includes(t)));
+    const rest = products.filter((p) => !exact.includes(p) && productHas(p, t));
     return [...exact, ...rest].slice(0, 24);
   }, [products, term]);
 
