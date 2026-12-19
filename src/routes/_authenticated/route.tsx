@@ -18,8 +18,10 @@ export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
     if (typeof window === "undefined") return { user: null };
     const offline = typeof navigator !== "undefined" && !navigator.onLine;
-    // Internet nahi: is device par mehfooz login foran istemal karo; session refresh ka intezar screen ko der tak khali rakhta hai.
-    const saved = offline ? storedOfflineUser() : null;
+    // Is device par mehfooz login foran istemal karo (internet ho ya na ho): purana token refresh hone ka
+    // intezar screen ko kai second khali rakhta tha. Refresh peeche chalta hai; AuthGate usay jaanchta hai,
+    // aur har server call apni ijazat khud check karti hai.
+    const saved = storedOfflineUser();
     if (saved) return { user: saved as unknown as User };
     const { data, error } = await supabase.auth.getSession().catch(() => ({ data: { session: null }, error: true as const }));
     const user = !error ? data.session?.user ?? null : null;
@@ -47,6 +49,15 @@ function AuthGate() {
     });
     return () => data.subscription.unsubscribe();
   }, [navigate, router, queryClient]);
+  // The screen opened from the sign-in saved on this device; confirm it with the sign-in service in the background.
+  useEffect(() => {
+    if (!user || !navigator.onLine) return;
+    let ended = false;
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!ended && !error && !data.session && navigator.onLine) navigate({ to: "/auth", replace: true });
+    }).catch(() => { /* network trouble: keep the saved sign-in */ });
+    return () => { ended = true; };
+  }, [user, navigate]);
   useEffect(() => {
     if (!user) navigate({ to: "/auth", replace: true });
     else markKnownDevice(); // next time this browser opens the site, skip the public home page

@@ -33,7 +33,20 @@ export default defineConfig({
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          // Start the page request while the worker is still waking up, instead of after it.
+          navigationPreload: true,
           runtimeCaching: [
+            // Fonts are needed before the first paint; keep them on the device so a repeat open never waits on Google.
+            {
+              urlPattern: ({ url }) => url.origin === "https://fonts.googleapis.com",
+              handler: "StaleWhileRevalidate",
+              options: { cacheName: "hbpos-font-css", cacheableResponse: { statuses: [0, 200] } },
+            },
+            {
+              urlPattern: ({ url }) => url.origin === "https://fonts.gstatic.com",
+              handler: "CacheFirst",
+              options: { cacheName: "hbpos-font-files", cacheableResponse: { statuses: [0, 200] }, expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 } },
+            },
             {
               urlPattern: ({ request, url }) => request.mode === "navigate" && !url.pathname.startsWith("/~oauth"),
               handler: "NetworkFirst",
