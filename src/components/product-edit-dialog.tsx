@@ -109,8 +109,8 @@ export function ProductEditDialog({ name, onClose, onSaved }: { name: string | n
             <label className="block text-xs text-muted-foreground">Unit
               <div className="mt-1"><UnitSelect className={`${posInput} w-full`} value={f.unit} onChange={(v) => setF({ ...f, unit: v })} label="Unit" /></div>
             </label>
-            <label className="col-span-2 block text-xs text-muted-foreground sm:col-span-3">Search tags (other names, separated by commas)
-              <input className={`${posInput} mt-1 w-full`} value={f.tags} maxLength={200} placeholder="e.g. glycerol, glycerin" onChange={(e) => setF({ ...f, tags: e.target.value })} aria-label="Search tags" />
+            <label className="col-span-2 block text-xs text-muted-foreground sm:col-span-3">Search tags (other names, separated by commas — add as many as you like)
+              <input className={`${posInput} mt-1 w-full`} value={f.tags} maxLength={500} placeholder="e.g. glycerol,glycerine,vegetable glycerine" onChange={(e) => setF({ ...f, tags: e.target.value })} aria-label="Search tags" />
             </label>
             <div className="col-span-2 flex justify-end gap-2 pt-2 sm:col-span-3">
               <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>

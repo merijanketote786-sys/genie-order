@@ -7,7 +7,7 @@ export function productHas(p: SearchableProduct, term: string): boolean {
   return [p.name, p.sku, p.barcode, p.category, p.brand, p.tags].some((v) => !!v && v.toLowerCase().includes(term));
 }
 
-/** "Glycerol,  glycerin ; Glycerol" -> "Glycerol, glycerin" (trimmed, no repeats, at most 200 characters). */
+/** "Glycerol,  glycerin ; Glycerol" -> "Glycerol, glycerin" (trimmed, no repeats, at most 500 characters). */
 export function cleanTags(text: string): string {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -16,8 +16,13 @@ export function cleanTags(text: string): string {
     const key = tag.toLowerCase();
     if (!tag || seen.has(key)) continue;
     seen.add(key);
-    if ([...out, tag].join(", ").length > 200) break;
+    if ([...out, tag].join(", ").length > 500) break;
     out.push(tag);
   }
   return out.join(", ");
+}
+
+/** Adds new tags to the ones a product already has: ("glycerol", "glycerine,Glycerol") -> "glycerol, glycerine". */
+export function addTags(existing: string, more: string): string {
+  return cleanTags(`${existing},${more}`);
 }

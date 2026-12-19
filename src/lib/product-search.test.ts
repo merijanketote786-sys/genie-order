@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
-import { cleanTags, productHas } from "./product-search";
+import { addTags, cleanTags, productHas } from "./product-search";
 
 describe("product search tags", () => {
   const glycerine = { name: "Glycerine", sku: "GL-01", barcode: "GL-01", category: "Chemicals", tags: "glycerol, glycerin" };
@@ -16,5 +16,14 @@ describe("product search tags", () => {
   });
   test("tags are tidied and repeats dropped", () => {
     assert.equal(cleanTags(" Glycerol ,, glycerin ; GLYCEROL\n veg  oil "), "Glycerol, glycerin, veg oil");
+  });
+  test("several tags typed with commas are all kept and each one finds the product", () => {
+    const tags = cleanTags("glycerol,glycerine,vegetable glycerine");
+    assert.equal(tags, "glycerol, glycerine, vegetable glycerine");
+    assert.equal(productHas({ name: "Glycerin USP", tags }, "vegetable gly"), true);
+  });
+  test("bulk add keeps the tags a product already has", () => {
+    assert.equal(addTags("glycerol", "glycerine,Glycerol,vegetable glycerine"), "glycerol, glycerine, vegetable glycerine");
+    assert.equal(addTags("", "glycerol"), "glycerol");
   });
 });

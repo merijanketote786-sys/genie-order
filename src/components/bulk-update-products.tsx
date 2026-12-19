@@ -15,6 +15,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { BulkCsvImport, parseCsv, detectTable } from "@/components/bulk-csv-import";
 import { Switch } from "@/components/ui/switch";
 import { applyPctRates, priced } from "@/lib/bulk-pricing";
+import { addTags, cleanTags } from "@/lib/product-search";
 
 const TINTS = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--primary", "--success", "--warning"];
 const tint = (i: number, pct: number) => ({ backgroundColor: `color-mix(in oklab, var(${TINTS[i % TINTS.length]}) ${pct}%, var(--card))` });
@@ -26,6 +27,7 @@ const COLS: Col[] = [
   { k: "barcode", label: "Barcode", w: "w-32" },
   { k: "category", label: "Category", w: "w-32" },
   { k: "brand", label: "Brand", w: "w-28" },
+  { k: "tags", label: "Search tags", w: "w-64" },
   { k: "unit", label: "Unit", w: "w-36" },
   { k: "purchase_price", label: "Purchase price", w: "w-32", num: true },
   { k: "sale_price", label: "Sale price (retail)", w: "w-80", num: true },
@@ -46,7 +48,7 @@ const COLS: Col[] = [
 ];
 type Row = Record<string, string>;
 const base = (p: InvProduct): Row => ({
-  name: p.name, sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, unit: p.unit,
+  name: p.name, sku: p.sku, barcode: p.barcode, category: p.category, brand: p.brand, tags: p.tags ?? "", unit: p.unit,
   purchase_price: p.purchasePrice?.toString() ?? "", sale_price: String(p.salePrice ?? 0), wholesale_price: p.wholesalePrice?.toString() ?? "",
   wholesale_min_qty: p.wholesaleMinQty?.toString() ?? "",
   online_sale_price: p.onlineSalePrice?.toString() ?? "", online_wholesale_price: p.onlineWholesalePrice?.toString() ?? "",
@@ -264,7 +266,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       const out = { ...e }; n = 0;
       ids.forEach((id) => {
         const cur = { ...orig[id], ...e[id] };
-        let v = applyVal;
+        let v = applyCol === "tags" ? (applyMode === "set" ? cleanTags(applyVal) : addTags(cur.tags ?? "", applyVal)) : applyVal;
         if (col.num && applyMode !== "set") {
           const base0 = applyMode === "cost" ? Number(cur.purchase_price) || 0 : Number(cur[applyCol]) || 0, x = Number(applyVal) || 0;
           v = String(Math.round((applyMode === "add" ? base0 + x : base0 * (1 + x / 100)) * 100) / 100);
@@ -433,9 +435,10 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2 text-sm">
         <span className="text-xs text-muted-foreground">{picked.size ? `${picked.size} selected` : "All visible"} products:</span>
-        <select className={`${posInput} w-40`} value={applyCol} onChange={(e) => setApplyCol(e.target.value)} aria-label="Field">{COLS.filter((c) => !["name", "sku", "barcode", "stock_value", "is_active"].includes(c.k)).map((c) => <option key={c.k} value={c.k}>{c.label}</option>)}</select>
+        <select className={`${posInput} w-40`} value={applyCol} onChange={(e) => { const v = e.target.value; setApplyMode(v === "tags" ? "add" : applyCol === "tags" ? "set" : applyMode); setApplyCol(v); }} aria-label="Field">{COLS.filter((c) => !["name", "sku", "barcode", "stock_value", "is_active"].includes(c.k)).map((c) => <option key={c.k} value={c.k}>{c.label}</option>)}</select>
         {COLS.find((c) => c.k === applyCol)?.num ? <select className={`${posInput} w-32`} value={applyMode} onChange={(e) => setApplyMode(e.target.value as "set")} aria-label="Method"><option value="set">This value</option><option value="pct" disabled={!mk.pctOn}>% increase/decrease</option><option value="add">+/− amount</option>{applyCol === "sale_price" || applyCol === "wholesale_price" ? <option value="cost" disabled={!mk.pctOn}>% over purchase price</option> : null}</select> : null}
-        {applyCol === "unit" ? <UnitSelect className={`${posInput} w-40`} value={applyVal} onChange={setApplyVal} /> : <input type={COLS.find((c) => c.k === applyCol)?.date ? "date" : "text"} className={`${posInput} w-36`} value={applyVal} onChange={(e) => setApplyVal(e.target.value)} placeholder="Value" />}
+        {applyCol === "tags" ? <select className={`${posInput} w-44`} value={applyMode === "set" ? "set" : "add"} onChange={(e) => setApplyMode(e.target.value as "set")} aria-label="Tags method"><option value="add">Add to existing tags</option><option value="set">Replace tags</option></select> : null}
+        {applyCol === "unit" ? <UnitSelect className={`${posInput} w-40`} value={applyVal} onChange={setApplyVal} /> : <input type={COLS.find((c) => c.k === applyCol)?.date ? "date" : "text"} className={`${posInput} ${applyCol === "tags" ? "w-72" : "w-36"}`} value={applyVal} onChange={(e) => setApplyVal(e.target.value)} placeholder={applyCol === "tags" ? "glycerol,glycerine,vegetable glycerine" : "Value"} aria-label="Value" />}
         <Button variant="outline" onClick={applyAll}>Apply</Button>
         <label data-pf={pf("products", "CSV item / rate imports")} className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent"><Upload className="size-4" /> Upload Excel / CSV
           <input type="file" accept=".csv,text/csv,.xlsx,.xls" className="hidden" onChange={async (e) => {
@@ -533,7 +536,7 @@ export function BulkUpdateProducts({ products, inactiveProducts, onClose, onSave
                       : c.k === "sale_price" || c.k === "wholesale_price" ? <div className="flex items-center gap-2"><input type="checkbox" className="size-3.5 shrink-0" disabled={!mk.pctOn} title="Auto % from purchase price (untick for custom rate)" checked={autoOn(p.id, c.k === "sale_price" ? "sale" : "ws")} onChange={() => toggleRowMk(p.id, c.k === "sale_price" ? "sale" : "ws")} aria-label={`Auto ${c.label} ${p.name}`} /><span className="inline-flex shrink-0 items-center text-[11px] text-muted-foreground"><input className={`${posInput} h-9 w-14! px-1 text-right text-[11px]`} disabled={!mk.pctOn} value={rowPct[p.id]?.[c.k === "sale_price" ? "sale" : "ws"] ?? ""} placeholder={c.k === "sale_price" ? mk.salePct : mk.wsPct} inputMode="decimal" title="This product's % over purchase price" onChange={(e) => setRowPct(p.id, c.k === "sale_price" ? "sale" : "ws", e.target.value)} aria-label={`${c.label} percent ${p.name}`} />%</span><input className={`${posInput} h-10 w-auto! min-w-40 flex-1 px-3 text-right text-base! tabular-nums ${r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} inputMode="decimal" onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} /></div>
                       : c.k === "unit" ? <UnitSelect className={`${posInput} h-9 w-full px-1 ${r.unit !== orig[p.id].unit ? "border-primary" : ""}`} value={r.unit} onChange={(v) => set(p.id, "unit", v)} label={`Unit ${p.name}`} /> : c.date ? <input type="date" className={`${posInput} h-9 w-full px-2 ${r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} />
                       : <input className={`${posInput} h-9 w-full px-2 ${c.num ? "text-right" : ""} ${c.k !== "stock_value" && r[c.k] !== orig[p.id][c.k] ? "border-primary" : ""}`} value={r[c.k]} inputMode={c.num ? "decimal" : undefined}
-                      title={c.k === "stock_value" ? "Changing stock value will auto-calculate the purchase price" : undefined} onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} />}
+                      title={c.k === "stock_value" ? "Changing stock value will auto-calculate the purchase price" : c.k === "tags" ? "Other names for search, separated by commas" : undefined} placeholder={c.k === "tags" ? "glycerol,glycerine" : undefined} maxLength={c.k === "tags" ? 500 : undefined} onChange={(e) => set(p.id, c.k, e.target.value)} aria-label={`${c.label} ${p.name}`} />}
                   </td>
                 ))}
                 <td className="px-1 py-1 text-center"><Button data-pf={pf("products", "Smart item delete / inactivate")} variant="ghost" size="icon" onClick={() => del([p.id])} aria-label={`Delete ${p.name}`}><Trash2 className="text-destructive" /></Button></td>
