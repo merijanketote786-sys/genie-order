@@ -17,6 +17,10 @@ export function barcodePageOf(doc: { kind: string; title?: string }): BarcodePag
   if (doc.kind === "quotation" || doc.kind === "return" || doc.kind === "purchase" || doc.kind === "purchase_return") return doc.kind;
   return null;
 }
+/** D-O details that the two print switches can hide, and which switch hides each one. */
+export type DoField = "name" | "phone" | "address" | "city" | "courier" | "adda";
+export type DoRule = "customer" | "delivery" | "always";
+export const DEFAULT_DO_RULES: Record<DoField, DoRule> = { name: "customer", phone: "customer", address: "customer", city: "customer", courier: "delivery", adda: "delivery" };
 export type ColKey = "sku" | "barcode" | "unit" | "qty" | "rate" | "discount" | "tax";
 export type FieldKey =
   | "logo" | "businessName" | "address" | "phone" | "email" | "website" | "taxId"
@@ -87,6 +91,8 @@ export type PosConfig = {
     fields?: Partial<Record<FieldKey, boolean>>;
     /** Per-page "show product barcode" on print/PDF (set in POS Settings). */
     barcode?: Partial<Record<BarcodePage, boolean>>;
+    /** Which D-O switch hides each detail (set in POS Settings → Sales). */
+    doHide?: Partial<Record<DoField, DoRule>>;
     columns?: Partial<Record<ColKey, boolean>>;
     colWidths?: Partial<Record<"item" | ColKey | "total", number>>;
     layout?: {
@@ -165,6 +171,7 @@ export function resolveCfg(c: PosConfig = {}) {
       columns: { sku: false, barcode: false, unit: true, qty: true, rate: true, discount: true, tax: true, ...(pr.columns ?? {}) } as Record<ColKey, boolean>,
       colWidths: pr.colWidths ?? {},
       barcode: pr.barcode ?? {},
+      doHide: { ...DEFAULT_DO_RULES, ...(pr.doHide ?? {}) } as Record<DoField, DoRule>,
       layout: { marginTop: 12, marginBottom: 12, marginLeft: 12, marginRight: 12, fontPt: 10, tableFontPt: 9.5, headerPt: 18, footerPt: 8.5, logoMm: 18, logoAlign: "left" as const, lineHeight: 1.35, copies: 1, ...(pr.layout ?? {}) },
       a5: { orientation: "portrait" as const, marginMm: 7, fontPt: 8.5, logoMm: 12, footer: "", signature: false, ...(pr.a5 ?? {}), columns: { sku: false, barcode: false, unit: true, qty: true, rate: true, discount: false, tax: false, ...(pr.a5?.columns ?? {}) } as Record<ColKey, boolean> },
       thermal: { fontPt: 8.5, showQtyRate: true, boldTotal: true, showBarcode: false, showQr: false, showCustomer: true, footer: "", feedLines: 3, marginMm: 2, ...(pr.thermal ?? {}) },

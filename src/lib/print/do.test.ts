@@ -42,4 +42,19 @@ describe("D-O customer output choice", () => {
     assert.deepEqual(doc.meta, invoice.meta);
     assert.equal(output.lines?.[0].qty, 2);
   });
+  test("a detail set to always show stays when both switches are off", () => {
+    const output = doOutput(toChallan(invoice), false, false, { name: "always", adda: "always" });
+    assert.deepEqual(output.party, { label: "Deliver To", name: "Private customer" });
+    assert.deepEqual(output.meta, [["Goods adda", "Transport"]]);
+  });
+  test("a detail can be moved to the other switch", () => {
+    const rules = { address: "delivery", courier: "customer" } as const;
+    const noDelivery = doOutput(toChallan(invoice), true, false, rules);
+    assert.equal(noDelivery.party?.address, undefined);
+    assert.equal(noDelivery.party?.name, "Private customer");
+    assert.deepEqual(noDelivery.meta, [["City / Area", "Private city"], ["Courier service", "Courier"]]);
+    const noCustomer = doOutput(toChallan(invoice), false, true, rules);
+    assert.deepEqual(noCustomer.party, { label: "Deliver To", address: "Private address" });
+    assert.deepEqual(noCustomer.meta, [["Goods adda", "Transport"]]);
+  });
 });

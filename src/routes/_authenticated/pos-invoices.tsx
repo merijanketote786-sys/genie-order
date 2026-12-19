@@ -25,6 +25,7 @@ import { codFromInvoice } from "@/lib/shipment-rules";
 import { canPushDoc, useConfirmFlowPush } from "@/components/confirmflow-push";
 import { WaTemplateButton } from "@/components/wa-template-button";
 import { usePosAccess } from "@/components/pos-access";
+import { AnchoredMenu } from "@/components/anchored-menu";
 import { savedSaleToDoc as saleToDoc, savedSaleToReceipt as saleToReceipt, type SavedSaleRow as SaleRow } from "@/lib/pos-saved-invoice";
 
 export const Route = createFileRoute("/_authenticated/pos-invoices")({
@@ -96,6 +97,7 @@ function PosInvoicesPage() {
   const [estimates, setEstimates] = useState(false);
   const [range, setRange] = useState<DateRange>(ALL_DATES);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null);
   const [busy, setBusy] = useState(false);
   const [editSale, setEditSale] = useState<SaleRow | null>(null);
   const side = useSideWork();
@@ -276,15 +278,13 @@ function PosInvoicesPage() {
                   <button
                     title="Actions"
                     aria-label={`Actions for ${s.doc_number}`}
-                    onClick={() => setMenuFor(menuFor === s.id ? null : s.id)}
+                    onClick={(e) => { setMenuAnchor(e.currentTarget.getBoundingClientRect()); setMenuFor(menuFor === s.id ? null : s.id); }}
                     className="rounded-lg border border-border p-2 hover:bg-accent"
                   >
                     <MoreVertical className="size-4" />
                   </button>
-                  {menuFor === s.id ? (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setMenuFor(null)} />
-                      <div className="absolute right-0 z-50 mt-1 w-56 overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-xl">
+                  {menuFor === s.id && menuAnchor ? (
+                      <AnchoredMenu anchor={menuAnchor} onClose={() => setMenuFor(null)}>
                         {item(s, <ReceiptText className="size-4" />, "Preview", () => pc.preview(doc, true, cfOk ? cf.previewActions(s.id, s.doc_number, pushBook) : undefined))}
                         {item(s, <Printer className="size-4" />, "Reprint", () => pc.print(doc, { reprint: true }))}
                         {item(s, <Download className="size-4" />, "PDF", () => pc.pdf(doc), false, pf("documents", "PDF download"))}
@@ -297,8 +297,7 @@ function PosInvoicesPage() {
                         {item(s, <Truck className="size-4" />, "Convert to D-O", () => pc.preview(challanDoc(s), false), false, pf("documents", "D-O"))}
                         {!isEstimate ? item(s, <Ban className="size-4" />, "Cancel", () => void doCancel(s), true, pf("documents", "Edit / cancel invoice")) : null}
                         {isEstimate ? item(s, <Trash2 className="size-4" />, "Delete", () => void doDelete(s), true) : null}
-                      </div>
-                    </>
+                      </AnchoredMenu>
                   ) : null}
                 </div>
               </div>

@@ -93,7 +93,7 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
     return m;
   }, [inv]);
   const output = useMemo(() => {
-    const base = doOutput(doc, includeCustomer, includeDelivery);
+    const base = doOutput(doc, includeCustomer, includeDelivery, cfg.printing.doHide);
     if (!hasItems) return base;
     const find = (n: unknown) => codeByName.get(String(n ?? "").trim().toLowerCase());
     return {
@@ -102,7 +102,7 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
       lines: showBarcode ? base.lines?.map((l) => (l.barcode ? l : { ...l, barcode: find(l.name) ?? l.sku })) : base.lines,
       table: base.table && showBarcode ? { ...base.table, barcodes: base.table.rows.map((r) => find(r[0])) } : base.table,
     };
-  }, [doc, includeCustomer, includeDelivery, hasItems, showBarcode, codeByName]);
+  }, [doc, includeCustomer, includeDelivery, cfg.printing.doHide, hasItems, showBarcode, codeByName]);
   const boxRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(1);

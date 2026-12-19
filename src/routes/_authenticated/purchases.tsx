@@ -29,6 +29,7 @@ import { askReason } from "@/lib/ask-reason";
 import { purchaseSaveError } from "@/lib/purchase-save-guard";
 import { filterPurchaseHistory } from "@/lib/purchase-history";
 import { BillingItemList } from "@/components/billing-item-list";
+import { AnchoredMenu } from "@/components/anchored-menu";
 
 /** History menu actions and the plan switch each one belongs to. */
 const MENU_GATES: Record<string, string> = {
@@ -106,7 +107,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   const [savingNew, setSavingNew] = useState(false);
   const [editId, setEditId] = useState<{ id: string; number: string } | undefined>();
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
+  const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null);
   const [share, setShare] = useState<{ title: string; doc: PrintDoc } | null>(null);
   const [busy, setBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -531,11 +532,9 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
                     <td className="py-1.5 font-semibold">{p.doc_number}</td><td>{p.doc_type === "order" ? (p.status === "converted" ? "Order → Purchase" : "Order") : p.doc_type === "purchase" ? "Purchase" : "Return"}</td><td>{p.supplier_name}</td>
                     <td>{rs(p.grand_total)}</td><td>{rs(p.paid_total)}</td><td>{rs(p.balance)}</td><td className="text-xs">{new Date(p.created_at).toLocaleString("en-PK")}</td>
                     <td className="relative text-right">
-                      <button type="button" title="Actions" aria-label={`Actions for ${p.doc_number}`} disabled={busy} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); const h = 330; setMenuPos({ top: r.bottom + h > window.innerHeight ? Math.max(8, r.top - h) : r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) }); setMenuFor(menuFor === p.id ? null : p.id); }} className="rounded-lg border border-border p-1.5 hover:bg-accent disabled:opacity-50"><MoreVertical className="size-4" /></button>
-                      {menuFor === p.id ? (
-                        <>
-                          <div className="fixed inset-0 z-40" onClick={() => setMenuFor(null)} />
-                          <div style={{ top: menuPos.top, right: menuPos.right }} className="fixed z-50 w-52 overflow-hidden rounded-xl border border-border bg-popover py-1 text-left shadow-xl">
+                      <button type="button" title="Actions" aria-label={`Actions for ${p.doc_number}`} disabled={busy} onClick={(e) => { setMenuAnchor(e.currentTarget.getBoundingClientRect()); setMenuFor(menuFor === p.id ? null : p.id); }} className="rounded-lg border border-border p-1.5 hover:bg-accent disabled:opacity-50"><MoreVertical className="size-4" /></button>
+                      {menuFor === p.id && menuAnchor ? (
+                          <AnchoredMenu anchor={menuAnchor} onClose={() => setMenuFor(null)} className="w-52">
                             {([
                               [<ReceiptText key="a" className="size-4" />, "Preview", () => run(async () => pc.preview(await loadDoc(p), true))],
                               [<Printer key="b" className="size-4" />, "Reprint", () => run(async () => { await pc.print(await loadDoc(p), { reprint: true }); })],
@@ -548,8 +547,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
                             ] as [React.ReactNode, string, () => void, boolean?][]).map(([icon, label, fn, danger]) => (
                               <button key={label} data-pf={MENU_GATES[label]} type="button" onClick={() => { setMenuFor(null); fn(); }} className={`flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent ${danger ? "text-destructive" : "text-foreground"}`}>{icon} {label}</button>
                             ))}
-                          </div>
-                        </>
+                          </AnchoredMenu>
                       ) : null}
                     </td>
                   </tr>

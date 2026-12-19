@@ -25,6 +25,8 @@ export const SECTIONS: { id: SectionId; label: string; keywords: string; group?:
   { id: "advanced", label: "Advanced", keywords: "advanced decimal precision timezone date format time currency formatting api session", group: "System", hint: "Date, time, decimals and technical status" },
 ];
 
+const DO_RULE_OPTIONS = [{ v: "customer", l: "Print customer details switch" }, { v: "delivery", l: "Print delivery method switch" }, { v: "always", l: "Never hidden (always prints)" }];
+
 export type Field = {
   s: SectionId;
   path: string;
@@ -52,6 +54,12 @@ export const FIELDS: Field[] = [
   { s: "sales", path: "printing.barcode.quotation", label: "Show product barcode on estimate print/PDF", type: "bool", def: false },
   { s: "sales", path: "printing.barcode.return", label: "Show product barcode on sales return print/PDF", type: "bool", def: false },
   { s: "sales", path: "printing.barcode.do", label: "Show product barcode on D-O print/PDF", type: "bool", def: false },
+  { s: "sales", path: "printing.doHide.name", label: "D-O: customer name is hidden by", type: "select", options: DO_RULE_OPTIONS, def: "customer", help: "Choose which switch in the D-O popup hides this detail" },
+  { s: "sales", path: "printing.doHide.phone", label: "D-O: customer phone is hidden by", type: "select", options: DO_RULE_OPTIONS, def: "customer", help: "Choose which switch in the D-O popup hides this detail" },
+  { s: "sales", path: "printing.doHide.address", label: "D-O: customer address is hidden by", type: "select", options: DO_RULE_OPTIONS, def: "customer", help: "Choose which switch in the D-O popup hides this detail" },
+  { s: "sales", path: "printing.doHide.city", label: "D-O: city / area is hidden by", type: "select", options: DO_RULE_OPTIONS, def: "customer", help: "Choose which switch in the D-O popup hides this detail" },
+  { s: "sales", path: "printing.doHide.courier", label: "D-O: courier service is hidden by", type: "select", options: DO_RULE_OPTIONS, def: "delivery", help: "Choose which switch in the D-O popup hides this detail" },
+  { s: "sales", path: "printing.doHide.adda", label: "D-O: goods adda is hidden by", type: "select", options: DO_RULE_OPTIONS, def: "delivery", help: "Choose which switch in the D-O popup hides this detail" },
   { s: "purchases", path: "printing.barcode.purchase", label: "Show product barcode on purchase / purchase order print/PDF", type: "bool", def: false },
   { s: "purchases", path: "printing.barcode.purchase_return", label: "Show product barcode on purchase return print/PDF", type: "bool", def: false },
   { s: "inventory", path: "printing.barcode.transfer", label: "Show product barcode on stock transfer print/PDF", type: "bool", def: false },
