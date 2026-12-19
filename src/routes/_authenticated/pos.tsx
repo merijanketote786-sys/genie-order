@@ -1162,6 +1162,10 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 .slice(0, 8)
                 .map((x) => x.name);
             }}
+            searchInventory={(t) => {
+              const q = t.trim().toLowerCase();
+              return q ? products.filter((x) => productHas(x, q)).slice(0, 20).map((x) => x.name) : [];
+            }}
             onPickSimilar={(name, it) => {
               const p = products.find((x) => x.name === name);
               if (p) add(p, undefined, { qty: it.qty, price: it.price, unit: it.unit });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ListPlus, PackagePlus, X } from "lucide-react";
+import { ListPlus, PackagePlus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -44,14 +44,20 @@ type Props = {
   findSimilar: (name: string) => string[];
   /** Add an existing inventory product to the bill in place of the new item. */
   onPickSimilar: (name: string, item: PastedItem) => void;
+  /** Inventory names matching what the user typed (name, item code, barcode, tags…). */
+  searchInventory: (term: string) => string[];
 };
 
-export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickSimilar }: Props) {
+export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickSimilar, searchInventory }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [unknowns, setUnknowns] = useState<PastedItem[]>([]);
   const [skipped, setSkipped] = useState<Record<string, string[]>>({});
+  /** The pasted item whose "search inventory" box is open, and what is typed in it. */
+  const [searchFor, setSearchFor] = useState<PastedItem | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const found = searchFor && searchTerm.trim() ? searchInventory(searchTerm) : [];
 
   const apply = async () => {
     const items = parseItemsText(text);
@@ -76,6 +82,8 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
   const closeDialog = (clearText: boolean) => {
     setUnknowns([]);
     setSkipped({});
+    setSearchFor(null);
+    setSearchTerm("");
     if (clearText) setText("");
   };
 
@@ -100,6 +108,8 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
   const pickSimilar = (name: string, it: PastedItem) => {
     onPickSimilar(name, it);
     setUnknowns((u) => u.filter((x) => x !== it));
+    setSearchFor(null);
+    setSearchTerm("");
     toast.success(`${name} added to bill`);
   };
 
@@ -141,7 +151,16 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
           <div className="space-y-3">
             {unknowns.map((it) => (
               <div key={it.name} className="rounded-lg border border-border p-3">
-                <p className="text-sm font-semibold text-foreground">{it.name}</p>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <p className="min-w-0 break-words text-sm font-semibold text-foreground">{it.name}</p>
+                  <Button
+                    type="button" size="icon-sm" variant={searchFor === it ? "secondary" : "outline"} className="size-8 shrink-0"
+                    aria-label={`Search inventory to replace ${it.name}`} title="Search inventory and replace this item"
+                    onClick={() => { setSearchFor(searchFor === it ? null : it); setSearchTerm(""); }}
+                  >
+                    <Search />
+                  </Button>
+                </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Qty {it.qty}{it.unit ? ` ${it.unit}` : ""}{it.price != null ? ` · Rs ${it.price}` : " · no rate"}
                 </p>
@@ -154,6 +173,34 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
                     <X /> Cancel
                   </Button>
                 </div>
+                {searchFor === it ? (
+                  <div className="mt-2 border-t border-border pt-2">
+                    <input
+                      autoFocus
+                      aria-label={`Search inventory for ${it.name}`}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                      placeholder="Search inventory item to use instead"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter" && found[0]) { e.preventDefault(); pickSimilar(found[0], it); } }}
+                    />
+                    {searchTerm.trim() ? (
+                      found.length ? (
+                        <div className="mt-1 max-h-48 space-y-1 overflow-y-auto">
+                          {found.map((name) => (
+                            <button
+                              key={name} type="button"
+                              className="block w-full truncate rounded-md bg-muted/50 px-2 py-2 text-left text-xs text-foreground hover:bg-muted"
+                              onClick={() => pickSimilar(name, it)}
+                            >
+                              {name}
+                            </button>
+                          ))}
+                        </div>
+                      ) : <p className="mt-1 text-xs text-muted-foreground">No inventory item found.</p>
+                    ) : <p className="mt-1 text-[11px] text-muted-foreground">Pick an item to add it to the bill with qty {it.qty}{it.unit ? ` ${it.unit}` : ""} in place of this one.</p>}
+                  </div>
+                ) : null}
                 {skipped[it.name] ? (
                   <div className="mt-2 border-t border-border pt-2">
                     {skipped[it.name].length ? (
