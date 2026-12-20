@@ -195,13 +195,13 @@ function InventoryPage() {
           </div>
         </div>
         {activeStore.isAllStores ? <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Combined stock of all stores — select one store to add items or change stock.</p> : null}
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className={`grid grid-cols-2 gap-2 lg:grid-cols-4 ${bulk && section === "inventory" ? "hidden" : ""}`}>
           {chip("all", "All items", all.length, "text-foreground")}
           {chip("low", "Low stock", stats.low, "text-foreground", pf("products", "Low-stock / out-of-stock lists"))}
           {chip("out", "Out of stock", stats.out, "text-destructive", pf("products", "Low-stock / out-of-stock lists"))}
           <div className="rounded-lg border border-border bg-card px-3 py-2"><p className="text-xs text-muted-foreground">Stock value (purchase)</p><p className="truncate text-lg font-bold leading-tight tabular-nums text-foreground">{rs(stats.value)}</p></div>
         </div>
-        {stats.noCost ? <p className="text-xs text-muted-foreground">{stats.noCost} products have no purchase price — open a product and enter it for an accurate stock value and profit (it also fills in automatically on purchase).</p> : null}
+        {stats.noCost && !(bulk && section === "inventory") ? <p className="text-xs text-muted-foreground">{stats.noCost} products have no purchase price — open a product and enter it for an accurate stock value and profit (it also fills in automatically on purchase).</p> : null}
         <div className={section === "demand" ? "" : "hidden"}>
           <DemandOrder key={activeStore.isAllStores ? "all" : activeStore.store?.id ?? "loading"} products={all} threshold={cfg.inventory.lowStockThreshold} storeName={activeStore.isAllStores ? "All stores" : activeStore.store?.name ?? ""} ready={!!data && !!activeStore.stock} canOrder={can("manage_purchases") && !activeStore.isAllStores} refresh={refresh} />
         </div>
