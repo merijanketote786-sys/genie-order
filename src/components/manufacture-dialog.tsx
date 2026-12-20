@@ -40,6 +40,11 @@ export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inv, activeStore.stock]);
 
+  const searchAll = useMemo(() => {
+    const all: any[] = (inv as any)?.products ?? [];
+    return (term: string) => { const t = term.trim().toLowerCase(); return all.filter((p) => productHas(p, t)).slice(0, 30).map((p) => ({ id: p.id as string, name: p.name as string, unit: p.unit as string })); };
+  }, [inv]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
@@ -82,7 +87,7 @@ export function ManufactureDialog({ open, onOpenChange }: { open: boolean; onOpe
               </div>
               <Button variant="ghost" size="sm" onClick={() => setPid(null)}>Change</Button>
             </div>
-            {recipe ? <ManufactureRun key={recipe.productId} recipe={recipe} items={lookup} autoFocus onDone={() => { setPid(null); setQ(""); onOpenChange(false); }} /> : null}
+            {recipe ? <ManufactureRun key={recipe.productId} recipe={recipe} items={lookup} search={searchAll} autoFocus onDone={() => { setPid(null); setQ(""); onOpenChange(false); }} /> : null}
           </div>
         )}
         </MfgGate>
