@@ -50,3 +50,4 @@
 - Bill and estimate saves copy the typed customer name/city/address/courier/goods adda onto the customer record via pos_apply_bill_customer (non-empty values only), so the next bill for that phone fills them automatically.
 - Print/PDF product barcode is a per-page setting (printing.barcode, barcodePageOf).
 - Manual serial numbers: pos_doc_counters via pos_doc_number in save functions (auto fallback); admin sets via pos_set_doc_counter.
+- Super Admin (/super-admin, own SuperShell, is_platform_owner only) and the shop Admin panel (/admin, AppShell, any business admin via has_role) are separate routes sharing src/components/admin; platform-wide actions live only in Super Admin and admin.functions.ts scopes every other action to the caller's business and locks the owner login to the owner, so opening /admin to shop admins cannot reach other businesses.

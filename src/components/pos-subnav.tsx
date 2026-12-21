@@ -15,7 +15,7 @@ import { getMyAccess } from "@/lib/admin.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import type { PosPerm } from "@/lib/pos-access.functions";
-import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, ArrowRightLeft, Calculator, Zap } from "lucide-react";
+import { LayoutDashboard, Landmark, Settings2, BarChart3, Boxes, BookOpen, Notebook, Receipt, Truck, Undo2, ShoppingCart, Users, FileCheck2, ArrowLeft, Package, CalendarCheck, ClipboardList, GripVertical, Search, ChevronDown, QrCode, CircleHelp, Shield, Crown, ArrowRightLeft, Calculator, Zap } from "lucide-react";
 
 const ITEMS = [
   { to: "/pos-dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "view_pos" },
@@ -42,7 +42,8 @@ const ITEMS = [
 
 const KEYWORDS: Record<string, string> = {
   "/pos-guide": "guide help faq question answer app support madad sawal jawab",
-  "/admin": "admin users access permissions",
+  "/admin": "admin panel team users roles access permissions business details export",
+  "/super-admin": "super admin platform owner businesses subscriptions plans features accounts signups",
   "/shifts": "shift cash drawer z report float opening closing cash in out counter",
   "/pos-dashboard": "home quick actions overview summary units categories cash in hand",
   "/pos": "sale bill billing new sale invoice counter checkout",
@@ -131,7 +132,7 @@ const ORDER_KEY = "pos-sidebar-order";
 const OPEN_KEY = "pos-sidebar-open-groups";
 /** Side menu groups: related screens sit together in one dropdown. */
 const GROUPS: { title: string; keys: string[] }[] = [
-  { title: "Home", keys: ["/pos-dashboard", "/pos-guide", "/admin"] },
+  { title: "Home", keys: ["/pos-dashboard", "/pos-guide", "/admin", "/super-admin"] },
   { title: "Sales", keys: ["/pos", "/quick-pos", "/pos-invoices", "/returns", "/shifts", "/shipments", "/courier-calculator"] },
   { title: "Purchases & Stock", keys: ["/purchases", "/inventory", "items", "stock-transfer", "/pos-labels", "/fixed-assets"] },
   { title: "Parties & Money", keys: ["/parties", "/ledger", "/expenses", "/daybook", "/accounting"] },
@@ -139,7 +140,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: "Reports", keys: ["/reports"] },
   { title: "Settings", keys: ["/pos-settings"] },
 ];
-const ALL_KEYS = [...ITEMS.map((i) => i.to as string), "items", "stock-transfer", "attendance-mark", "/pos-guide", "/admin"];
+const ALL_KEYS = [...ITEMS.map((i) => i.to as string), "items", "stock-transfer", "attendance-mark", "/pos-guide", "/admin", "/super-admin"];
 
 function sortByOrder(keys: string[], order: string[]) {
   const pos = (k: string) => { const i = order.indexOf(k); return i < 0 ? 1000 + ALL_KEYS.indexOf(k) : i; };
@@ -179,13 +180,14 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   const visible = [
     "/pos-guide",
-    ...(adminAccess?.isOwner === true ? ["/admin"] : []),
+    ...(adminAccess?.isAdmin === true ? ["/admin"] : []),
+    ...(adminAccess?.isOwner === true ? ["/super-admin"] : []),
     ...ITEMS.filter((i) => can(i.perm) && (i.to !== "/attendance" || attOn)).map((i) => i.to as string),
     ...(can("view_pos") ? ["items"] : []),
     ...(can("edit_stock") ? ["stock-transfer"] : []),
     ...(attOn && can("manage_expenses") ? ["attendance-mark"] : []),
   ].filter((k) => navAllowed(subscription?.features_off, k));
-  const label = (k: string) => k === "/pos-guide" ? "Guide" : k === "/admin" ? "Admin" : LABELS[k] ?? ITEMS.find((x) => x.to === k)?.label ?? k;
+  const label = (k: string) => k === "/pos-guide" ? "Guide" : k === "/admin" ? "Admin panel" : k === "/super-admin" ? "Super Admin" : LABELS[k] ?? ITEMS.find((x) => x.to === k)?.label ?? k;
   const ql = q.trim().toLowerCase();
   const keys = sortByOrder(visible, order).filter((k) => !ql || `${label(k)} ${KEYWORDS[k] ?? ""}`.toLowerCase().includes(ql));
   const words = ql.split(/\s+/).filter(Boolean);
@@ -197,6 +199,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
     else if (k === "stock-transfer") { setTransferOpen(true); }
     else if (k === "attendance-mark") setAttOpen(true);
     else if (k === "/admin") { void navigate({ to: "/admin", search: { from: "pos" } }); onNavigate?.(); }
+    else if (k === "/super-admin") { void navigate({ to: "/super-admin" }); onNavigate?.(); }
     else if (side?.open(k)) onNavigate?.();
     else { void navigate({ to: k }); onNavigate?.(); }
   };
@@ -229,7 +232,11 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   const renderRow = (k: string) => {
           let body: React.ReactNode;
-          if (k === "/admin" || k === "/pos-guide") {
+          if (k === "/super-admin") {
+            body = <Button asChild variant="ghost" className={`${rowCls} ${idle} justify-start`}>
+              <Link to="/super-admin" onClick={() => { setQ(""); onNavigate?.(); }}><Crown className="size-4 shrink-0 text-sidebar-primary" />{label(k)}</Link>
+            </Button>;
+          } else if (k === "/admin" || k === "/pos-guide") {
             const Icon = k === "/admin" ? Shield : CircleHelp;
             body = <Button asChild variant="ghost" className={`${rowCls} ${pathname === k ? "bg-sidebar-accent text-sidebar-accent-foreground" : idle} justify-start`}>
               <Link to={k} search={k === "/admin" ? { from: "pos" } : {}} onClick={(e) => { if (k !== "/admin" && side?.open(k)) e.preventDefault(); setQ(""); onNavigate?.(); }} aria-current={pathname === k ? "page" : undefined}><Icon className="size-4 shrink-0" />{label(k)}</Link>

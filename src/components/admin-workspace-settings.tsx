@@ -15,7 +15,8 @@ import { Building2, Loader2, Save, SlidersHorizontal, Trash2, UserPlus } from "l
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: () => void; usersOnly?: boolean } = {}) {
+/** usersOnly = only roles & access; detailsOnly = only the business details form. Lists the admin's own business only. */
+export function AdminWorkspaceSettings({ onAddUser, usersOnly, detailsOnly }: { onAddUser?: () => void; usersOnly?: boolean; detailsOnly?: boolean } = {}) {
   const qc = useQueryClient();
   const ws = useQuery({ queryKey: ["workspace-settings"], queryFn: () => getWorkspaceSettings() });
   const users = useQuery({ queryKey: ["admin-users"], queryFn: () => listAppUsers() });
@@ -189,7 +190,7 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
         </Button>
       </div>
 
-      <div className="glass-panel space-y-3 rounded-2xl p-4">
+      <div className={detailsOnly ? "hidden" : "glass-panel space-y-3 rounded-2xl p-4"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="size-4 text-primary" />
@@ -212,7 +213,7 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly }: { onAddUser?: (
           </p>
         ) : (
           <div className="space-y-3">
-            {(users.data?.users ?? []).map((u) => {
+            {(users.data?.users ?? []).filter((u) => !u.separate).map((u) => {
               const posRole = posRoleOf(u.id);
               return (
                 <div key={u.id} className="rounded-xl border border-border bg-card p-3">

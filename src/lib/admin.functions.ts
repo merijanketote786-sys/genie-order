@@ -25,6 +25,8 @@ export type AdminUserRow = {
   separate: boolean;
   /** mobile signup waiting for owner approval */
   pending: boolean;
+  /** business (workspace) the account belongs to */
+  workspaceId: string | null;
 };
 
 type RpcClient = { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => PromiseLike<{ data: unknown }> };
@@ -72,6 +74,15 @@ async function canManageUser(supabase: unknown, callerId: string, targetId: stri
   ]);
   return Boolean(me?.workspace_id && target?.workspace_id && me.workspace_id === target.workspace_id);
 }
+
+/** The platform owner's login may only be changed by the platform owner, never by another admin of the same business. */
+async function ownerAccountLocked(supabase: unknown, targetId: string) {
+  if (await isPlatformOwner(supabase)) return false;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.auth.admin.getUserById(targetId);
+  return (data?.user?.email ?? "").toLowerCase() === OWNER_EMAIL;
+}
+const OWNER_LOCKED = "The owner account can only be changed by the owner.";
 
 export const getMyAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -143,6 +154,7 @@ export const listAppUsers = createServerFn({ method: "GET" })
         confirmed: Boolean(u.email_confirmed_at),
         separate: Boolean(p && myWs && p.workspace_id !== myWs),
         pending: pendingIds.has(u.id),
+        workspaceId: p?.workspace_id ?? null,
       };
     });
 
@@ -172,6 +184,7 @@ export const updateUserAccess = createServerFn({ method: "POST" })
     if (!(await canManageUser(context.supabase, context.userId, data.userId))) {
       return { ok: false as const, message: "User not found in your workspace." };
     }
+    if (await ownerAccountLocked(context.supabase, data.userId)) return { ok: false as const, message: OWNER_LOCKED };
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
@@ -364,6 +377,7 @@ export const setUserPassword = createServerFn({ method: "POST" })
     if (!(await canManageUser(context.supabase, context.userId, data.userId))) {
       return { ok: false as const, message: "User not found in your workspace." };
     }
+    if (await ownerAccountLocked(context.supabase, data.userId)) return { ok: false as const, message: OWNER_LOCKED };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.auth.admin.updateUserById(data.userId, {
       password: data.password,
@@ -385,6 +399,7 @@ export const sendPasswordReset = createServerFn({ method: "POST" })
     if (!(await canManageUser(context.supabase, context.userId, data.userId))) {
       return { ok: false as const, message: "User not found in your workspace." };
     }
+    if (await ownerAccountLocked(context.supabase, data.userId)) return { ok: false as const, message: OWNER_LOCKED };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: target } = await supabaseAdmin.auth.admin.getUserById(data.userId);
     const email = target?.user?.email;

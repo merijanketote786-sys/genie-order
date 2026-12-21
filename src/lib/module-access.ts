@@ -1,9 +1,9 @@
 export type ModuleAccess = { pos?: boolean; workspace?: boolean };
 
-/** Workspace has been removed: every app page belongs to POS except the shared Admin panel. */
+/** Workspace has been removed: every app page belongs to POS except the Admin and Super Admin panels. */
 export function routeModule(pathname: string): "pos" | "workspace" | "shared" {
   const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === "/admin") return "shared";
+  if (path === "/admin" || path === "/super-admin") return "shared";
   return "pos";
 }
 

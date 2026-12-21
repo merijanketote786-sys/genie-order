@@ -1,611 +1,176 @@
-import { AppShell } from "@/components/app-shell";
+import { EmptyRow, LoadingRow, PanelCard, Pill, StatTile } from "@/components/admin/parts";
+import { CreateUserDialog } from "@/components/admin/user-dialogs";
+import { UsersList } from "@/components/admin/users-list";
 import { AdminWorkspaceSettings } from "@/components/admin-workspace-settings";
-import { SubscriptionManager } from "@/components/subscription";
+import { AppShell } from "@/components/app-shell";
 import { MfgPinSettings } from "@/components/mfg-pin-settings";
-import { Settings2, Crown } from "lucide-react";
-import { PlansManager } from "@/components/plans-manager";
-import { WorkspaceHeader } from "@/components/workspace-header";
 import { Button } from "@/components/ui/button";
-import {
-  createAppUser,
-  deleteAppUser,
-  adoptAppUser,
-  approveSignup,
-  confirmUserEmail,
-  detachAppUser,
-  exportRecordsCsv,
-  getAdminStats,
-  getMyAccess,
-  listAppUsers,
-  sendPasswordReset,
-  setUserPassword,
-  updateUserAccess,
-  type AdminUserRow,
-} from "@/lib/admin.functions";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import {
-  BarChart3,
-  Download,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Loader2,
-  Mail,
-  MailCheck,
-  Search,
-  ShieldCheck,
-  ShieldOff,
-  Trash2,
-  UserCheck,
-  UserPlus,
-  UserX,
-  Users,
-} from "lucide-react";
+import { exportRecordsCsv, getAdminStats, getMyAccess } from "@/lib/admin.functions";
+import { getMySettings } from "@/lib/settings.functions";
+import { cn } from "@/lib/utils";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { BarChart3, Building2, Crown, Download, FileText, LayoutGrid, Package, ReceiptText, Settings2, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, UserX, Users, Wallet } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
+const TABS = ["overview", "team", "access", "business", "export"] as const;
+type Tab = (typeof TABS)[number];
+
 export const Route = createFileRoute("/_authenticated/admin")({
-  validateSearch: (search: Record<string, unknown>): { from?: "pos" } => ({ from: search.from === "pos" ? "pos" : undefined }),
+  validateSearch: (search: Record<string, unknown>): { from?: "pos"; tab?: Tab } => {
+    const tab = TABS.find((t) => t === search["tab"]);
+    return { ...(search["from"] === "pos" ? { from: "pos" as const } : {}), ...(tab && tab !== "overview" ? { tab } : {}) };
+  },
   head: () => ({
     meta: [
-      { title: "Super Admin — HBPOS" },
-      {
-        name: "description",
-        content: "Manage users, plans and POS access — owner only.",
-      },
+      { title: "Admin Panel — HBPOS" },
+      { name: "description", content: "Your shop's admin panel: team, roles and access, business details and data export." },
+      { name: "robots", content: "noindex" },
       { property: "og:title", content: "Admin Panel — HBPOS" },
-      {
-        property: "og:description",
-        content: "Team accounts, POS stats, plans and data export in one place.",
-      },
+      { property: "og:description", content: "Team accounts, roles, business details and data export for your shop." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: AdminPage,
 });
 
+const SECTIONS: { key: Tab; label: string; hint: string; icon: typeof Users }[] = [
+  { key: "overview", label: "Overview", hint: "Your shop at a glance", icon: LayoutGrid },
+  { key: "team", label: "Team", hint: "Add, block or remove users", icon: Users },
+  { key: "access", label: "Roles & access", hint: "What each user can do", icon: SlidersHorizontal },
+  { key: "business", label: "Business & security", hint: "Shop details and PIN lock", icon: Building2 },
+  { key: "export", label: "Data export", hint: "Download your records", icon: Download },
+];
+
 function AdminPage() {
-  const { from } = Route.useSearch();
-  const access = useQuery({ queryKey: ["my-access"], queryFn: () => getMyAccess() });
+  const { from, tab = "overview" } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const access = useQuery({ queryKey: ["my-access"], queryFn: () => getMyAccess(), staleTime: 5 * 60 * 1000 });
+  const mine = useQuery({ queryKey: ["my-settings"], queryFn: () => getMySettings(), staleTime: 5 * 60 * 1000 });
+  const isAdmin = access.data?.isAdmin === true;
   const isOwner = access.data?.isOwner === true;
-  const [section, setSection] = useState<
-    "dashboard" | "users" | "plans" | "settings" | "export"
-  >("dashboard");
-  const sections = [
-    { key: "dashboard" as const, label: "Overview", icon: BarChart3 },
-    { key: "users" as const, label: "Users", icon: Users },
-    { key: "plans" as const, label: "Plans", icon: Crown },
-    { key: "settings" as const, label: "Settings", icon: Settings2 },
-    { key: "export" as const, label: "Export", icon: Download },
-  ];
+  const go = (t: Tab) => void navigate({ to: ".", search: (prev) => ({ ...(prev.from ? { from: prev.from } : {}), ...(t === "overview" ? {} : { tab: t }) }) });
+  const brand = mine.data?.workspace.businessName?.trim() || "Your shop";
 
   return (
-    <AppShell title="Super Admin" subtitle="Owner-only control: users, plans and access" active="/admin" posContext={from === "pos"} wide>
-      <div className="shrink-0 pt-3 sm:pt-4">
-        <WorkspaceHeader
-          icon={Users}
-          eyebrow="Control center"
-          title="Team, plans and data"
-          description="Create accounts, set roles, manage plans and export POS data from here."
-        />
-      </div>
-
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-8 pt-3">
-        {access.isLoading ? (
-          <div className="glass-panel flex items-center gap-2 rounded-2xl px-4 py-6 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Checking access…
-          </div>
-        ) : !isOwner ? (
-          <div className="glass-panel rounded-2xl px-4 py-8 text-center">
-            <ShieldOff className="mx-auto size-8 text-muted-foreground" />
-            <h2 className="mt-3 font-display text-base font-bold">No Access</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              This panel is only for the owner account.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-5 gap-1 rounded-xl border border-border bg-card p-1">
-              {sections.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Button key={item.key} variant={section === item.key ? "default" : "ghost"} onClick={() => setSection(item.key)} className="h-14 min-w-0 flex-col gap-1 px-1 text-[10px]">
-                    <Icon className="size-4" />
-                    <span className="max-w-full truncate">{item.label}</span>
-                  </Button>
-                );
-              })}
+    <AppShell title="Admin panel" subtitle="Team, access and business settings for your shop" active="/admin" posContext={from === "pos"} wide>
+      <div className="space-y-4 pb-8 pt-3 sm:pt-4">
+        {access.isLoading ? <LoadingRow>Checking access…</LoadingRow>
+          : !isAdmin ? (
+            <div className="glass-panel rounded-2xl px-4 py-10 text-center">
+              <ShieldOff className="mx-auto size-8 text-muted-foreground" />
+              <h2 className="mt-3 font-display text-base font-bold">No access</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Only an admin of this shop can open the Admin panel.</p>
             </div>
-            {section === "dashboard" ? <StatsSection /> : null}
-            {section === "users" ? <UsersSection /> : null}
-            {section === "plans" ? <PlansManager /> : null}
-            {section === "settings" ? <SettingsSection /> : null}
-            {section === "export" ? <ExportSection /> : null}
-          </>
-        )}
+          ) : (
+            <>
+              <section className="glass-panel grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border-l-4 border-l-primary p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground"><ShieldCheck className="size-5" /></span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase text-muted-foreground">Admin panel</p>
+                    <h2 className="truncate font-display text-lg font-bold text-foreground sm:text-xl">{brand}</h2>
+                    <p className="truncate text-xs text-muted-foreground">{access.data?.fullName || access.data?.email}</p>
+                  </div>
+                </div>
+                {isOwner ? (
+                  <Button asChild variant="secondary" size="sm" className="shrink-0 gap-1.5"><Link to="/super-admin"><Crown className="size-4" /> <span className="hidden sm:inline">Super Admin</span></Link></Button>
+                ) : <Pill tone="primary">Admin</Pill>}
+              </section>
+
+              <div className="grid gap-4 lg:grid-cols-[232px_minmax(0,1fr)] lg:items-start">
+                <nav aria-label="Admin sections" className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:glass-panel lg:sticky lg:top-3 lg:mx-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:rounded-2xl lg:p-2">
+                  {SECTIONS.map((s) => (
+                    <button key={s.key} type="button" onClick={() => go(s.key)} aria-current={tab === s.key ? "page" : undefined}
+                      className={cn("flex h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-left text-sm font-semibold transition-colors lg:h-auto lg:min-h-12 lg:border-transparent lg:py-1.5",
+                        tab === s.key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground lg:bg-transparent lg:hover:bg-muted")}>
+                      <s.icon className="size-4 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block truncate">{s.label}</span>
+                        <span className={cn("hidden truncate text-[11px] font-normal lg:block", tab === s.key ? "text-primary-foreground/80" : "text-muted-foreground")}>{s.hint}</span>
+                      </span>
+                    </button>
+                  ))}
+                </nav>
+
+                <div className="min-w-0 space-y-4">
+                  {tab === "overview" ? <OverviewSection go={go} /> : null}
+                  {tab === "team" ? (
+                    <PanelCard title="Team" description="Everyone who can sign in to your shop" icon={Users}><UsersList scope="business" /></PanelCard>
+                  ) : null}
+                  {tab === "access" ? <AccessSection /> : null}
+                  {tab === "business" ? (
+                    <>
+                      <AdminWorkspaceSettings detailsOnly />
+                      <MfgPinSettings />
+                      <PanelCard title="More settings" description="Printing, taxes, numbering, commission and backup live in POS Settings" icon={Settings2}>
+                        <Button asChild variant="outline"><Link to="/pos-settings">Open POS Settings</Link></Button>
+                      </PanelCard>
+                    </>
+                  ) : null}
+                  {tab === "export" ? <ExportSection /> : null}
+                </div>
+              </div>
+            </>
+          )}
       </div>
     </AppShell>
   );
 }
 
-/* ------------------------------- stats ---------------------------------- */
+/* ------------------------------ overview -------------------------------- */
 
-function StatsSection() {
+function OverviewSection({ go }: { go: (t: Tab) => void }) {
   const stats = useQuery({ queryKey: ["admin-stats"], queryFn: () => getAdminStats() });
   const s = stats.data?.ok ? stats.data.stats : null;
-
-  if (stats.isLoading) {
-    return (
-      <div className="glass-panel flex items-center gap-2 rounded-2xl px-4 py-6 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Dashboard loading…
-      </div>
-    );
-  }
-  if (!s) return null;
-
-  return (
-    <section className="space-y-2">
-      <SectionTitle>Dashboard</SectionTitle>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        <StatCard label="Team users" value={s.users} hint={`${s.activeUsers} active · ${s.blockedUsers} blocked`} />
-        <StatCard label="POS invoices" value={s.invoices} hint={`Today ${s.invoicesToday}`} />
-        <StatCard label="Credit invoices" value={s.unpaidInvoices} hint="With balance due" />
-        <StatCard label="Unpaid amount" value={Math.round(s.unpaidAmount)} hint="Rs" />
-        <StatCard label="Customers" value={s.customers} />
-        <StatCard label="Products" value={s.products} />
-        <StatCard label="Admins" value={s.admins} />
-      </div>
-    </section>
-  );
-}
-
-/* -------------------------------- users --------------------------------- */
-
-function UsersSection() {
-  const users = useQuery({ queryKey: ["admin-users"], queryFn: () => listAppUsers() });
-  const access = useQuery({ queryKey: ["my-access"], queryFn: () => getMyAccess() });
-  const isOwner = access.data?.isOwner === true;
-  const [pwUser, setPwUser] = useState<AdminUserRow | null>(null);
-  const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
-  const qc = useQueryClient();
-
-  const mutate = useMutation({
-    mutationFn: (input: { userId: string; role?: "admin" | "staff"; isActive?: boolean }) =>
-      updateUserAccess({ data: input }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Update failed. Please try again."),
-  });
-
-  const remove = useMutation({
-    mutationFn: (userId: string) => deleteAppUser({ data: { userId } }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-        void qc.invalidateQueries({ queryKey: ["admin-stats"] });
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not delete user."),
-  });
-
-  const adopt = useMutation({
-    mutationFn: (userId: string) => adoptAppUser({ data: { userId } }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-        void qc.invalidateQueries({ queryKey: ["pos-members"] });
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not move user."),
-  });
-
-  const approve = useMutation({
-    mutationFn: (userId: string) => approveSignup({ data: { userId } }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not approve signup."),
-  });
-
-  const confirmEmail = useMutation({
-    mutationFn: (userId: string) => confirmUserEmail({ data: { userId } }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not confirm email."),
-  });
-
-  const unconfirmedCount = users.data?.ok ? users.data.users.filter((u) => !u.confirmed).length : 0;
-
-  const detach = useMutation({
-    mutationFn: (userId: string) => detachAppUser({ data: { userId } }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-        void qc.invalidateQueries({ queryKey: ["sub-list"] });
-        void qc.invalidateQueries({ queryKey: ["pos-members"] });
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not move user."),
-  });
-
-  const rows = useMemo(() => {
-    const list = users.data?.ok ? users.data.users : [];
-    const q = search.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
-      (u) => u.email.toLowerCase().includes(q) || u.fullName.toLowerCase().includes(q),
-    );
-  }, [users.data, search]);
-
-  return (
-    <section className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle>Users</SectionTitle>
-        <Button size="sm" className="h-9 gap-1.5 text-xs" onClick={() => setShowCreate(true)}>
-          <UserPlus className="size-3.5" /> New user
-        </Button>
-      </div>
-
-      {unconfirmedCount > 0 && (
-        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-semibold text-foreground">
-          {unconfirmedCount} new signup{unconfirmedCount > 1 ? "s" : ""} waiting for email confirmation. Use “Confirm email” to let them sign in.
-        </div>
-      )}
-
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by email or name"
-          className="h-11 pl-9"
-        />
-      </div>
-
-      {users.isLoading ? (
-        <div className="glass-panel flex items-center gap-2 rounded-2xl px-4 py-6 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Loading users…
-        </div>
-      ) : !users.data?.ok ? (
-        <div className="glass-panel rounded-2xl px-4 py-6 text-sm text-destructive">
-          Could not load users. {users.data?.message}
-        </div>
-      ) : (
-        <div className="glass-panel overflow-hidden rounded-2xl">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-[11px] uppercase text-muted-foreground">
-                  <th className="px-4 py-3 font-bold">User</th>
-                  <th className="px-4 py-3 font-bold">Role</th>
-                  <th className="px-4 py-3 font-bold">Access</th>
-                  <th className="px-4 py-3 font-bold">Last login</th>
-                  <th className="px-4 py-3 text-right font-bold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((u) => (
-                  <tr key={u.id} className="border-b border-border/60 last:border-0">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-foreground">{u.fullName || "—"}</p>
-                      <p className="text-xs text-muted-foreground">{u.email}</p>
-                      {u.pending && <p className="text-[11px] font-bold text-destructive">Signup pending approval</p>}
-                      {!u.confirmed && <p className="text-[11px] font-bold text-destructive">Email not confirmed — cannot sign in yet</p>}
-                      {u.separate && <p className="text-[11px] font-semibold text-muted-foreground">Own separate account</p>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={u.role === "admin" ? "primary" : "muted"}>
-                        {u.role === "admin" ? "Admin" : "Staff"}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={u.isActive ? "success" : "danger"}>
-                        {u.isActive ? "Active" : "Blocked"}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {u.lastSignInAt ? new Date(u.lastSignInAt).toLocaleString() : "Never"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap justify-end gap-2">
-                        {!u.confirmed && (
-                          <Button
-                            size="sm"
-                            disabled={confirmEmail.isPending}
-                            onClick={() => {
-                              if (window.confirm(`Confirm ${u.email} without the email link? They will be able to sign in right away.`)) confirmEmail.mutate(u.id);
-                            }}
-                            className="h-9 gap-1.5 text-xs"
-                          >
-                            <MailCheck className="size-3.5" /> Confirm email
-                          </Button>
-                        )}
-                        {u.pending && isOwner && (
-                          <Button
-                            size="sm"
-                            disabled={approve.isPending}
-                            onClick={() => approve.mutate(u.id)}
-                            className="h-9 gap-1.5 text-xs"
-                          >
-                            <UserCheck className="size-3.5" /> Approve signup
-                          </Button>
-                        )}
-                        {u.separate && (
-                          <Button
-                            size="sm"
-                            disabled={adopt.isPending}
-                            onClick={() => {
-                              if (window.confirm(`Move ${u.email} into your business as staff? Their admin rights and their own separate account will end.`)) adopt.mutate(u.id);
-                            }}
-                            className="h-9 gap-1.5 text-xs"
-                          >
-                            <UserPlus className="size-3.5" /> Make my staff
-                          </Button>
-                        )}
-                        {!u.separate && isOwner && u.email !== access.data?.email && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={detach.isPending}
-                            onClick={() => {
-                              if (window.confirm(`Move ${u.email} to their own separate account? They will become admin of a new empty POS account and lose access to your data. Activate it later in Subscriptions.`)) detach.mutate(u.id);
-                            }}
-                            className="h-9 gap-1.5 text-xs"
-                          >
-                            <UserX className="size-3.5" /> Separate account
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={mutate.isPending}
-                          onClick={() =>
-                            mutate.mutate({
-                              userId: u.id,
-                              role: u.role === "admin" ? "staff" : "admin",
-                            })
-                          }
-                          className="h-9 gap-1.5 text-xs"
-                        >
-                          <ShieldCheck className="size-3.5" />
-                          {u.role === "admin" ? "Remove admin" : "Make admin"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={u.isActive ? "outline" : "default"}
-                          disabled={mutate.isPending}
-                          onClick={() => mutate.mutate({ userId: u.id, isActive: !u.isActive })}
-                          className="h-9 gap-1.5 text-xs"
-                        >
-                          {u.isActive ? <UserX className="size-3.5" /> : <UserCheck className="size-3.5" />}
-                          {u.isActive ? "Block" : "Unblock"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setPwUser(u)}
-                          className="h-9 gap-1.5 text-xs"
-                        >
-                          <KeyRound className="size-3.5" />
-                          Password
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Delete account for ${u.email}?`)) {
-                              remove.mutate(u.id);
-                            }
-                          }}
-                          className="h-9 gap-1.5 text-xs text-destructive"
-                        >
-                          <Trash2 className="size-3.5" />
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <p className="px-1 text-xs text-muted-foreground">
-        The old password is not visible to anyone (it is encrypted and secure) — set a new password
-        or send a reset link. Blocked users cannot see any data in the app.
-      </p>
-
-      <PasswordDialog user={pwUser} onClose={() => setPwUser(null)} />
-      <CreateUserDialog open={showCreate} onClose={() => setShowCreate(false)} />
-    </section>
-  );
-}
-
-function SettingsSection() {
-  const [open, setOpen] = useState(false);
+  if (stats.isLoading) return <LoadingRow>Loading your shop…</LoadingRow>;
+  if (!s) return <EmptyRow>Could not load the shop summary. Please try again.</EmptyRow>;
   return (
     <>
-      <SubscriptionManager />
-      <MfgPinSettings />
-      <AdminWorkspaceSettings onAddUser={() => setOpen(true)} />
-      <CreateUserDialog open={open} onClose={() => setOpen(false)} />
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+        <StatTile icon={Users} label="Team users" value={s.users} hint={`${s.activeUsers} active`} onClick={() => go("team")} />
+        <StatTile icon={ShieldCheck} label="Admins" value={s.admins} tone="primary" onClick={() => go("team")} />
+        <StatTile icon={UserX} label="Blocked" value={s.blockedUsers} tone={s.blockedUsers ? "danger" : "muted"} onClick={() => go("team")} />
+        <StatTile icon={ReceiptText} label="Invoices today" value={s.invoicesToday.toLocaleString()} tone="success" />
+        <StatTile icon={FileText} label="All invoices" value={s.invoices.toLocaleString()} />
+        <StatTile icon={Wallet} label="Unpaid amount" value={`Rs ${Math.round(s.unpaidAmount).toLocaleString()}`} hint={`${s.unpaidInvoices} credit invoices`} tone={s.unpaidInvoices ? "warning" : "muted"} />
+        <StatTile icon={Users} label="Customers" value={s.customers.toLocaleString()} />
+        <StatTile icon={Package} label="Products" value={s.products.toLocaleString()} />
+      </div>
+      <PanelCard title="Quick actions" description="The jobs admins do most" icon={BarChart3}>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SECTIONS.filter((x) => x.key !== "overview").map((x) => (
+            <button key={x.key} type="button" onClick={() => go(x.key)} className="flex min-h-14 items-center gap-3 rounded-xl border border-border bg-background px-3 text-left transition-colors hover:border-primary">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-foreground"><x.icon className="size-4" /></span>
+              <span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground">{x.label}</span><span className="block truncate text-xs text-muted-foreground">{x.hint}</span></span>
+            </button>
+          ))}
+        </div>
+      </PanelCard>
     </>
   );
 }
 
-function CreateUserDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [email, setEmail] = useState("");
-  const [usePhone, setUsePhone] = useState(false);
-  const [fullName, setFullName] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"admin" | "staff">("staff");
-  const qc = useQueryClient();
+/* --------------------------- roles and access --------------------------- */
 
-  const create = useMutation({
-    mutationFn: (invite: boolean) =>
-      createAppUser({
-        data: {
-          email: usePhone ? undefined : email,
-          phone: usePhone ? email : undefined,
-          fullName,
-          role,
-          invite,
-          password: invite ? undefined : password,
-          redirectTo: `${window.location.origin}/reset-password`,
-        },
-      }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        setEmail("");
-        setFullName("");
-        setPassword("");
-        void qc.invalidateQueries({ queryKey: ["admin-users"] });
-        void qc.invalidateQueries({ queryKey: ["admin-stats"] });
-        onClose();
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not create user."),
-  });
-
+function AccessSection() {
+  const [open, setOpen] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={(v) => (!v ? onClose() : null)}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="font-display">Create new user</DialogTitle>
-          <DialogDescription>
-            Set the password yourself, or send an invite email so the user can create their own password.
-            Staff without an email can be added with a mobile number — they will sign in with that number and password.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3">
-          <div className="flex gap-2">
-            {(["Email", "Mobile number"] as const).map((m) => (
-              <Button
-                key={m}
-                type="button"
-                variant={(m === "Mobile number") === usePhone ? "default" : "outline"}
-                className="h-9 flex-1 text-xs"
-                onClick={() => setUsePhone(m === "Mobile number")}
-              >
-                {m}
-              </Button>
-            ))}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="nu-email">{usePhone ? "Mobile number" : "Email"}</Label>
-            <Input
-              id="nu-email"
-              type={usePhone ? "tel" : "email"}
-              inputMode={usePhone ? "tel" : undefined}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={usePhone ? "03001234567" : "user@example.com"}
-              className="h-11"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="nu-name">Full name</Label>
-            <Input
-              id="nu-name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Name"
-              className="h-11"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="nu-pw">
-              {usePhone ? "Password (required)" : "Password (leave blank to send an invite)"}
-            </Label>
-            <Input
-              id="nu-pw"
-              type="text"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              className="h-11"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Role</Label>
-            <div className="flex gap-2">
-              {(["staff", "admin"] as const).map((r) => (
-                <Button
-                  key={r}
-                  type="button"
-                  variant={role === r ? "default" : "outline"}
-                  className="h-10 flex-1 text-xs capitalize"
-                  onClick={() => setRole(r)}
-                >
-                  {r}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button
-            className="h-11 flex-1 gap-2"
-            disabled={create.isPending || !email || password.length < 8}
-            onClick={() => create.mutate(false)}
-          >
-            {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4" />}
-            Create user
-          </Button>
-          {!usePhone && (
-            <Button
-              variant="outline"
-              className="h-11 flex-1 gap-2"
-              disabled={create.isPending || !email}
-              onClick={() => create.mutate(true)}
-            >
-              <Mail className="size-4" /> Send invite
-            </Button>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      <AdminWorkspaceSettings usersOnly onAddUser={() => setOpen(true)} />
+      <CreateUserDialog open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
 /* ------------------------------- export --------------------------------- */
 
 const EXPORTS = [
-  { kind: "pos_sales", label: "POS invoices" },
-  { kind: "customers", label: "Customers" },
-  { kind: "products", label: "Products" },
+  { kind: "pos_sales", label: "POS invoices", hint: "Numbers, customers, totals and balances", icon: ReceiptText },
+  { kind: "customers", label: "Customers", hint: "Names, phones, cities and addresses", icon: Users },
+  { kind: "products", label: "Products", hint: "Names, units, prices and stock", icon: Package },
 ] as const;
 
 function ExportSection() {
@@ -625,144 +190,20 @@ function ExportSection() {
     },
     onError: () => toast.error("Export failed."),
   });
-
   return (
-    <section className="space-y-2">
-      <SectionTitle>Data export</SectionTitle>
-      <div className="glass-panel flex flex-wrap gap-2 rounded-2xl p-3">
+    <PanelCard title="Data export" description="Download your shop's records as CSV files (opens in Excel). Up to 5,000 rows per file." icon={Download}>
+      <div className="grid gap-2 sm:grid-cols-3">
         {EXPORTS.map((e) => (
-          <Button
-            key={e.kind}
-            variant="outline"
-            size="sm"
-            disabled={download.isPending}
-            onClick={() => download.mutate(e.kind)}
-            className="h-10 gap-1.5 text-xs"
-          >
-            <Download className="size-3.5" /> {e.label} CSV
-          </Button>
+          <div key={e.kind} className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3">
+            <span className="grid size-9 place-items-center rounded-lg bg-primary/15 text-foreground"><e.icon className="size-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-foreground">{e.label}</p>
+              <p className="text-xs text-muted-foreground">{e.hint}</p>
+            </div>
+            <Button variant="outline" size="sm" className="gap-1.5" disabled={download.isPending} onClick={() => download.mutate(e.kind)}><Download className="size-3.5" /> Download CSV</Button>
+          </div>
         ))}
       </div>
-    </section>
-  );
-}
-
-/* ------------------------------- shared --------------------------------- */
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="px-1 font-display text-sm font-bold text-foreground">{children}</h2>;
-}
-
-function StatCard({ label, value, hint }: { label: string; value: number; hint?: string }) {
-  return (
-    <div className="glass-panel rounded-2xl px-3 py-3 sm:px-4">
-      <p className="text-[10px] font-bold uppercase text-muted-foreground">{label}</p>
-      <p className="font-display text-2xl font-bold text-foreground">{value.toLocaleString()}</p>
-      {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
-    </div>
-  );
-}
-
-function Badge({
-  tone,
-  children,
-}: {
-  tone: "primary" | "muted" | "success" | "danger";
-  children: React.ReactNode;
-}) {
-  const tones = {
-    primary: "border-primary/30 bg-primary/10 text-primary",
-    muted: "border-border bg-muted text-muted-foreground",
-    success: "border-success/30 bg-success/10 text-success",
-    danger: "border-destructive/30 bg-destructive/10 text-destructive",
-  } as const;
-  return (
-    <span
-      className={`inline-flex items-center rounded-md border px-2 py-1 text-[11px] font-semibold ${tones[tone]}`}
-    >
-      {children}
-    </span>
-  );
-}
-
-function PasswordDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () => void }) {
-  const [password, setPassword] = useState("");
-  const [show, setShow] = useState(false);
-
-  const save = useMutation({
-    mutationFn: (input: { userId: string; password: string }) => setUserPassword({ data: input }),
-    onSuccess: (res) => {
-      if (res.ok) {
-        toast.success(res.message);
-        setPassword("");
-        onClose();
-      } else toast.error(res.message);
-    },
-    onError: () => toast.error("Could not set password."),
-  });
-
-  const reset = useMutation({
-    mutationFn: (userId: string) =>
-      sendPasswordReset({
-        data: { userId, redirectTo: `${window.location.origin}/reset-password` },
-      }),
-    onSuccess: (res) => (res.ok ? toast.success(res.message) : toast.error(res.message)),
-    onError: () => toast.error("Could not send email."),
-  });
-
-  return (
-    <Dialog open={user !== null} onOpenChange={(open) => (!open ? onClose() : null)}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="font-display">Manage password</DialogTitle>
-          <DialogDescription>
-            {user?.email} — the old password is not visible to anyone, it is encrypted and secure.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-2">
-          <Label htmlFor="new-pw">New password</Label>
-          <div className="relative">
-            <Input
-              id="new-pw"
-              type={show ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
-              className="h-11 pr-11"
-              autoComplete="new-password"
-            />
-            <button
-              type="button"
-              onClick={() => setShow((v) => !v)}
-              aria-label={show ? "Hide password" : "Show password"}
-              className="absolute inset-y-0 right-0 grid w-11 place-items-center text-muted-foreground hover:text-foreground"
-            >
-              {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button
-            className="h-11 flex-1 gap-2"
-            disabled={password.length < 8 || save.isPending || !user}
-            onClick={() => user && save.mutate({ userId: user.id, password })}
-          >
-            {save.isPending ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
-            Set password
-          </Button>
-          <Button
-            variant="outline"
-            className="h-11 flex-1 gap-2"
-            disabled={reset.isPending || !user?.email}
-            onClick={() => user?.email && reset.mutate(user.id)}
-          >
-            {reset.isPending ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
-            Send reset link
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    </PanelCard>
   );
 }

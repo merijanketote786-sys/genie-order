@@ -6,6 +6,7 @@ describe("POS-only app access", () => {
   test("every page belongs to POS; Admin is shared", () => {
     for (const path of ["/", "/pos", "/pos-dashboard", "/reports", "/settings", "/labels"]) assert.equal(routeModule(path), "pos", path);
     assert.equal(routeModule("/admin"), "shared");
+    assert.equal(routeModule("/super-admin"), "shared");
   });
   test("Workspace access no longer matters; POS revocation blocks pages", () => {
     assert.equal(moduleEntryAllowed("/pos", { pos: true, workspace: false }), true);
