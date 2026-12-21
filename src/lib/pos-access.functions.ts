@@ -192,6 +192,30 @@ export const setPosMemberCommission = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Pay a salesman's commission for a period: the payment and its expense are saved together, once per clientRef. */
+export const payCommission = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({
+    salesmanId: z.string().uuid(), amount: z.number().positive().max(1e9),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    method: z.string().trim().min(1).max(30), note: z.string().max(300).optional(), clientRef: z.string().uuid(), storeId: z.string().uuid().optional(),
+  }).refine((v) => v.from <= v.to, "From date must not follow To date").parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: res, error } = await (context.supabase as Sb).rpc("pos_pay_commission", { _p: {
+      salesman_id: data.salesmanId, amount: data.amount, period_from: data.from, period_to: data.to, pay_date: data.date,
+      method: data.method, note: data.note ?? "", client_ref: data.clientRef, store_id: data.storeId ?? "",
+    } });
+    if (error) {
+      const m = error.message || "";
+      if (m.includes("Ijazat") || m.includes("ijazat")) throw new Error("You need permission to see profit and to manage expenses to pay commission.");
+      if (m.toLowerCase().includes("subscription")) throw new Error("Subscription inactive — renew it to record payments.");
+      if (m.includes("not in workspace")) throw new Error("This salesman is not a staff member of this business.");
+      if (m.includes("Store not found")) throw new Error("Store not found in this business.");
+      throw new Error("Could not save the commission payment. Please retry.");
+    }
+    return { ok: true, duplicate: !!(res as { duplicate?: boolean } | null)?.duplicate };
+  });
+
 /** Staff names for the billing Salesman box; `enabled` is true once any commission % is set. Never returns percentages. */
 export const listSalesmen = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

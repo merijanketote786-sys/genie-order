@@ -993,6 +993,66 @@ export type Database = {
         }
         Relationships: []
       }
+      pos_commission_payouts: {
+        Row: {
+          amount: number
+          client_ref: string
+          created_at: string
+          created_by: string | null
+          expense_id: string | null
+          id: string
+          method: string
+          note: string | null
+          pay_date: string
+          period_from: string
+          period_to: string
+          salesman_id: string
+          salesman_name: string | null
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          client_ref: string
+          created_at?: string
+          created_by?: string | null
+          expense_id?: string | null
+          id?: string
+          method?: string
+          note?: string | null
+          pay_date?: string
+          period_from: string
+          period_to: string
+          salesman_id: string
+          salesman_name?: string | null
+          workspace_id: string
+        }
+        Update: {
+          amount?: number
+          client_ref?: string
+          created_at?: string
+          created_by?: string | null
+          expense_id?: string | null
+          id?: string
+          method?: string
+          note?: string | null
+          pay_date?: string
+          period_from?: string
+          period_to?: string
+          salesman_id?: string
+          salesman_name?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_commission_payouts_expense_id_fkey"
+            columns: ["expense_id"]
+            isOneToOne: false
+            referencedRelation: "expenses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pos_confirmflow_pushes: {
         Row: {
           account_id: string | null
@@ -3107,6 +3167,10 @@ export type Database = {
         Args: { _id: string; _reason: string; _ref: string }
         Returns: undefined
       }
+      pos_commission_payouts_list: {
+        Args: { _from: string; _to: string }
+        Returns: Json
+      }
       pos_commission_rates: { Args: Record<PropertyKey, never>; Returns: Json }
       pos_convert_purchase_order: { Args: { _p: Json }; Returns: Json }
       pos_courier_has_plaintext: { Args: { _c: Json }; Returns: boolean }
@@ -3211,6 +3275,7 @@ export type Database = {
         }
         Returns: string
       }
+      pos_pay_commission: { Args: { _p: Json }; Returns: Json }
       pos_perms: { Args: { _role: string }; Returns: string[] }
       pos_receive_sale_payment: {
         Args: {

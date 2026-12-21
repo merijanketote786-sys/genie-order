@@ -102,3 +102,34 @@ test("a bill goes to the chosen salesman with the percentage of that moment; oth
     assert.equal(seen[own.id], undefined);
   } finally { await db.close(); }
 });
+
+test("paying commission saves the payment and its expense once, and a cancelled expense no longer counts as paid", async () => {
+  const { db, as } = await setup();
+  try {
+    await db.exec(`
+      CREATE TABLE public.expenses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, category text NOT NULL, amount numeric NOT NULL, expense_date date NOT NULL, method text NOT NULL, description text, status text NOT NULL DEFAULT 'completed', created_by uuid, client_ref uuid, store_id uuid);
+    `);
+    await db.exec(readFileSync(new URL("../../drizzle/migrations/0119_salesman_commission_payouts.sql", import.meta.url), "utf8"));
+    const body = JSON.stringify({ salesman_id: ALI, amount: 500, period_from: "2026-12-01", period_to: "2026-12-31", pay_date: "2026-12-31", method: "Cash", client_ref: "00000000-0000-0000-0000-0000000000c1" });
+    await as(CASHIER, "view_pos manage_expenses");
+    await assert.rejects(db.query("SELECT public.pos_pay_commission($1::jsonb)", [body]), /Ijazat/);
+    await as(CASHIER, "view_profit");
+    await assert.rejects(db.query("SELECT public.pos_pay_commission($1::jsonb)", [body]), /Ijazat/);
+    await as(CASHIER, "view_profit manage_expenses");
+    await assert.rejects(db.query("SELECT public.pos_pay_commission($1::jsonb)", [JSON.stringify({ ...JSON.parse(body), amount: 0 })]), /bad payout/);
+    await db.query("SELECT public.pos_pay_commission($1::jsonb)", [body]);
+    await db.query("SELECT public.pos_pay_commission($1::jsonb)", [body]);
+    const exp = (await db.query<{ id: string; category: string; amount: string; description: string }>("SELECT id, category, amount, description FROM public.expenses")).rows;
+    assert.equal(exp.length, 1);
+    assert.equal(exp[0]!.category, "Salesman commission");
+    assert.equal(Number(exp[0]!.amount), 500);
+    assert.match(exp[0]!.description, /Ali/);
+    const list = async (from: string, to: string) => (await db.query<{ r: { salesman_id: string; amount: number }[] }>("SELECT public.pos_commission_payouts_list($1::date, $2::date) AS r", [from, to])).rows[0]!.r;
+    assert.deepEqual((await list("2026-12-01", "2026-12-31")).map((p) => [p.salesman_id, p.amount]), [[ALI, 500]]);
+    assert.equal((await list("2026-11-01", "2026-11-30")).length, 0);
+    await db.exec(`UPDATE public.expenses SET status = 'cancelled'`);
+    assert.equal((await list("2026-12-01", "2026-12-31")).length, 0);
+    await as(CASHIER, "view_pos");
+    await assert.rejects(list("2026-12-01", "2026-12-31"), /Ijazat/);
+  } finally { await db.close(); }
+});

@@ -5,13 +5,15 @@ import { usePrintCenter } from "@/components/print-center";
 import { useStores } from "@/components/store-switcher";
 import { posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
+import { CommissionPayDialog } from "@/components/commission-pay-dialog";
+import { pf } from "@/lib/plan-gate";
 import { csvSafe } from "@/lib/csv-safe";
 import { REPORT_GROUPS, reportTitle, reportPermission, type ReportId } from "@/lib/report-catalog";
 import { getDetailedReport } from "@/lib/reports.functions";
 import type { PosPerm } from "@/lib/pos-access.functions";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, ArrowUpDown, ChevronRight, Download, FileSpreadsheet, Loader2, Printer, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpDown, ChevronRight, Download, FileSpreadsheet, Loader2, Printer, RefreshCw, Search, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -54,6 +56,7 @@ export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>v
   const [[from,to],setDates]=useState<[string,string]>(()=>ranking ? ["1900-01-01",localDate(new Date())] : dates("month"));
   const [storeId,setStore]=useState(""); const [party,setParty]=useState(initialParty); const [productId,setProduct]=useState(""); const [category,setCategory]=useState(""); const [method,setMethod]=useState(""); const [salesman,setSalesman]=useState("");
   const [top,setTop]=useState(0); const [returnsOnly,setReturnsOnly]=useState(false);
+  const {can}=usePosAccess(); const qc=useQueryClient(); const [paying,setPaying]=useState<{id:string;name:string;balance:number}|null>(null);
   const [search,setSearch]=useState(""); const [page,setPage]=useState(0); const [sort,setSort]=useState<{key:string;desc:boolean}|null>({key:ranking ? "qty":"date",desc:true});
   const {data:stores}=useStores(); const pc=usePrintCenter(); const accounting=["bank","balance-sheet"].includes(id); const orders=["orders","order-items"].includes(id);
   const valid=!!from && !!to && from <= to;
@@ -78,6 +81,8 @@ export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>v
     }catch{toast.error("Export could not be created. Please retry.");}
   }
   const filters=()=>{setPage(0);};
+  // Commission still owed for the dates on screen; paying needs the expenses permission as well as profit.
+  const due=id === "salesman-commission" && can("manage_expenses") ? (data?.rows ?? []).filter(r=>Number(r.balance) > 0.009 && typeof r.salesmanId === "string" && r.salesmanId).map(r=>({id:String(r.salesmanId),name:String(r.salesman),balance:Number(r.balance)})):[];
   return <div className="space-y-4">
     {pc.node}
     <div className="flex items-start gap-2"><Button variant="ghost" size="icon" aria-label="Back to reports" onClick={onBack}><ArrowLeft/></Button><h1 className="min-w-0 pt-1 text-xl font-bold">{reportTitle(id)}</h1></div>
@@ -104,6 +109,12 @@ export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>v
     {data && valid && <>
       {totals.length>0 && <div className="flex flex-wrap gap-x-8 gap-y-3 border-y border-border py-3">{totals.map(t=><div key={t.label}><p className="text-xs text-muted-foreground">{t.label}</p><p className="text-lg font-bold tabular-nums">{rs(t.value)}</p></div>)}</div>}
       {data.notes.length>0 && <div className="space-y-1 border-l-2 border-border pl-3 text-xs text-muted-foreground">{data.notes.map(n=><p key={n}>{n}</p>)}</div>}
+      {due.length>0 && <section data-pf={pf("access","Salesman commission")} aria-label="Pay commission" className="rounded-lg border border-border bg-card p-3">
+        <h2 className="text-sm font-bold">Pay commission <span className="font-normal text-muted-foreground">for {from} to {to}</span></h2>
+        <p className="mb-2 text-xs text-muted-foreground">Each payment is saved in Expenses as "Salesman commission".</p>
+        <div className="flex flex-wrap gap-2">{due.map(d=><Button key={d.id} size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1.5 text-left" onClick={()=>setPaying(d)}><Wallet/>Pay {d.name} · {rs(d.balance)}</Button>)}</div>
+      </section>}
+      {paying && <CommissionPayDialog salesman={paying} from={from} to={to} storeId={storeId || undefined} onClose={()=>setPaying(null)} onDone={()=>{setPaying(null);void query.refetch();void qc.invalidateQueries({queryKey:["expenses"]});void qc.invalidateQueries({queryKey:["pos-dashboard"]});}}/>}
       <div className="max-w-full overflow-x-auto border-y border-border"><table className="w-full text-sm"><thead><tr className="bg-muted">{data.columns.map(c=><th key={c.key} className={`whitespace-nowrap px-3 py-2 ${c.numeric ? "text-right":"text-left"}`}><Button variant="ghost" size="sm" className="px-0" onClick={()=>{setSort({key:c.key,desc:sort?.key===c.key ? !sort.desc:false});setPage(0);}}>{c.label}<ArrowUpDown className="size-3"/></Button></th>)}</tr></thead><tbody>{rows.slice(current*size,(current+1)*size).map((r,i)=><tr key={i} className="border-t border-border hover:bg-muted/50">{data.columns.map(c=><td key={c.key} className={`px-3 py-2 ${c.numeric ? "whitespace-nowrap text-right tabular-nums":"min-w-28"}`}>{typeof r[c.key] === "number" ? Number(r[c.key]).toLocaleString("en-PK",{maximumFractionDigits:3}):r[c.key]}</td>)}</tr>)}</tbody></table>{!rows.length && <p className="p-8 text-center text-sm text-muted-foreground">{id === "serials" ? "Serial tracking is not available in recorded POS data.":"No records for these filters."}</p>}</div>
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{rows.length.toLocaleString()} records · Page {current+1} of {pages}</span><div className="flex gap-2"><Button size="sm" variant="outline" disabled={current===0} onClick={()=>setPage(current-1)}>Previous</Button><Button size="sm" variant="outline" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>Next</Button></div></div>
     </>}

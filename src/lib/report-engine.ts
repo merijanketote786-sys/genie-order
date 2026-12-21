@@ -2,7 +2,7 @@ import type { ReportId, ReportResult, ReportRow } from "./report-catalog";
 
 // Database rows stay on the server; this pure calculator is also tested independently.
 export type SourceRow = Record<string, any>;
-export type ReportSources = { sales: SourceRow[]; purchases: SourceRow[]; saleItems: SourceRow[]; purchaseItems: SourceRow[]; products: SourceRow[]; moves: SourceRow[]; stocks: SourceRow[]; stores: SourceRow[]; payments: SourceRow[]; expenses: SourceRow[]; cash: SourceRow[]; customers: SourceRow[]; suppliers: SourceRow[]; accounts: SourceRow[]; journals: SourceRow[]; journalLines: SourceRow[]; /** Staff with their current commission % ({ id, name, pct }). */ salesmen?: SourceRow[] };
+export type ReportSources = { sales: SourceRow[]; purchases: SourceRow[]; saleItems: SourceRow[]; purchaseItems: SourceRow[]; products: SourceRow[]; moves: SourceRow[]; stocks: SourceRow[]; stores: SourceRow[]; payments: SourceRow[]; expenses: SourceRow[]; cash: SourceRow[]; customers: SourceRow[]; suppliers: SourceRow[]; accounts: SourceRow[]; journals: SourceRow[]; journalLines: SourceRow[]; /** Staff with their current commission % ({ id, name, pct }). */ salesmen?: SourceRow[]; /** Commission already paid for the period ({ salesman_id, amount }). */ payouts?: SourceRow[] };
 export type ReportFilter = { from: string; to: string; tzOffsetMin: number; storeId?: string; party?: string; productId?: string; category?: string; method?: string; salesman?: string };
 export const round = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -88,15 +88,21 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
       return { salesmanId, salesman: String(person?.name || d.salesman_name || "Unassigned"), date: r.date, document: r.document, type: r.type, party: r.party, revenue: r.revenue, profit: r.profit, rate, commission: round(r.profit * rate / 100), bills: d.doc_type === "return" ? 0 : 1, returns: d.doc_type === "return" ? 1 : 0 };
     }).filter(r => !f.salesman || r.salesmanId === f.salesman);
     notes.push("Commission = bill profit (sale excluding tax minus saved cost) x the salesman's percentage saved with the bill; bills saved before a percentage was set use today's percentage. Returns and loss-making bills reduce commission. Cancelled bills and estimates are excluded.");
-    const labels: Record<string, string> = { revenue: "Sale (excl. tax)", rate: "Commission %", bills: "Bills", returns: "Returns" };
-    const relabel = (out: ReportResult) => ({ ...out, columns: out.columns.map(c => ({ ...c, label: labels[c.key] ?? c.label })), totals: out.totals.map(t => ({ ...t, label: t.label === "Revenue" ? "Sale (excl. tax)" : t.label })) });
+    const labels: Record<string, string> = { revenue: "Sale (excl. tax)", rate: "Commission %", bills: "Bills", returns: "Returns", paid: "Paid", balance: "Balance to pay" };
+    const relabel = (out: ReportResult) => ({ ...out, columns: out.columns.map(c => ({ ...c, label: labels[c.key] ?? c.label })), totals: out.totals.map(t => ({ ...t, label: t.label === "Revenue" ? "Sale (excl. tax)" : t.label === "Balance" ? "Balance to pay" : t.label })) });
     if (id === "salesman-commission-bills") return relabel(result(bills.map(({ salesmanId: _s, bills: _b, returns: _r, ...r }) => r), ["date", "document", "type", "party", "salesman", "revenue", "profit", "rate", "commission"], ["revenue", "profit", "commission"]));
-    const rows = group(bills, ["salesmanId", "salesman"], ["bills", "returns", "revenue", "profit", "commission"]).map(({ salesmanId, ...r }): ReportRow => {
-      const rates = [...new Set(bills.filter(b => b.salesmanId === salesmanId).map(b => b.rate))];
+    const paid = new Map<string, number>();
+    for (const p of s.payouts ?? []) { const k = String(p.salesman_id ?? ""); if (!f.salesman || k === f.salesman) paid.set(k, (paid.get(k) ?? 0) + num(p.amount)); }
+    const grouped = group(bills, ["salesmanId", "salesman"], ["bills", "returns", "revenue", "profit", "commission"]);
+    // Someone paid for this period without bills in it still shows, so no payment is hidden.
+    for (const k of paid.keys()) if (!grouped.some(r => r.salesmanId === k)) grouped.push({ salesmanId: k, salesman: String(people.get(k)?.name || "Unassigned"), bills: 0, returns: 0, revenue: 0, profit: 0, commission: 0 });
+    const rows = grouped.map((r): ReportRow => {
+      const rates = [...new Set(bills.filter(b => b.salesmanId === r.salesmanId).map(b => b.rate))];
+      const done = round(paid.get(String(r.salesmanId)) ?? 0);
       // One percentage on every bill shows as it is; mixed percentages show the effective one.
-      return { ...r, rate: rates.length === 1 ? rates[0] ?? 0 : num(r.profit) ? round(num(r.commission) / num(r.profit) * 100) : 0 };
+      return { ...r, rate: rates.length === 1 ? rates[0] ?? 0 : num(r.profit) ? round(num(r.commission) / num(r.profit) * 100) : 0, paid: done, balance: round(num(r.commission) - done) };
     }).sort((a, b) => num(b.commission) - num(a.commission));
-    return relabel(result(rows, ["salesman", "bills", "returns", "revenue", "profit", "rate", "commission"], ["revenue", "profit", "commission"]));
+    return relabel(result(rows, ["salesman", "bills", "returns", "revenue", "profit", "rate", "commission", "paid", "balance"], ["revenue", "profit", "commission", "paid", "balance"]));
   }
   if (id === "tax") return result([...docRows(sales,"Sale"),...docRows(purchases,"Purchase")], ["date","document","type","party","revenue","tax","amount"], ["tax"]);
   const expenseRows = s.expenses.filter(e => e.status === "completed" && inPeriod(e.expense_date) && (!f.storeId || e.store_id === f.storeId) && (!f.category || e.category === f.category) && (!f.method || e.method === f.method)).map(e => ({ date: e.expense_date, category: e.category, item: e.description || e.category, method: e.method, store: stores.get(e.store_id) || "Unassigned", amount: num(e.amount) }));

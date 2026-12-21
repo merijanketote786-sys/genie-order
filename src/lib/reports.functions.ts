@@ -71,6 +71,11 @@ export const getDetailedReport = createServerFn({method:"GET"})
       if(savedError) throw new Error("Salesman commission could not be loaded. Please retry.");
       const pct=(saved && typeof saved === "object" ? saved : {}) as Record<string,number>;
       s.sales=s.sales.map(d=>({...d,commission_pct:pct[d.id] ?? null}));
+      if(data.id === "salesman-commission") {
+        const {data:paid,error:paidError}=await (sb as any).rpc("pos_commission_payouts_list",{_from:data.from,_to:data.to});
+        if(paidError) throw new Error("Commission payments could not be loaded. Please retry.");
+        s.payouts=Array.isArray(paid) ? paid as SourceRow[] : [];
+      }
     }
     if(data.storeId && !s.stores.some(x=>x.id===data.storeId)) throw new Error("Store not found in this business.");
     const output=buildReport(data.id as ReportId,s,data);
