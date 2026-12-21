@@ -18,16 +18,20 @@ async function setup() {
     CREATE TABLE public.profiles (id uuid PRIMARY KEY, full_name text, is_active boolean NOT NULL DEFAULT true, workspace_id uuid NOT NULL);
     CREATE TABLE public.user_roles (user_id uuid NOT NULL, workspace_id uuid NOT NULL, role text NOT NULL);
     CREATE TABLE public.audit_log (workspace_id uuid, action text, entity text, entity_id uuid, details jsonb, created_by uuid);
-    CREATE TABLE public.pos_sales (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, doc_type text NOT NULL, ref_sale_id uuid, payload jsonb, created_by uuid);
+    CREATE TABLE public.pos_sales (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, doc_type text NOT NULL, ref_sale_id uuid, payload jsonb, created_by uuid, created_at timestamptz NOT NULL DEFAULT now());
     CREATE FUNCTION public.current_workspace() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '${WS}'::uuid $$;
     CREATE FUNCTION public.pos_can(_perm text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT position(_perm in coalesce(current_setting('test.perms', true), '')) > 0 $$;
     INSERT INTO public.profiles VALUES ('${ALI}', 'Ali', true, '${WS}'), ('${CASHIER}', 'Cashier', true, '${WS}'), ('${GONE}', 'Gone', false, '${WS}');
     INSERT INTO public.user_roles VALUES ('${ALI}', '${WS}', 'staff'), ('${CASHIER}', '${WS}', 'staff'), ('${GONE}', '${WS}', 'staff');
   `);
-  await db.exec(readFileSync(new URL("../../drizzle/migrations/0117_salesman_commission.sql", import.meta.url), "utf8"));
+  for (const file of ["0117_salesman_commission.sql", "0118_salesman_commission_private_pct.sql"]) await db.exec(readFileSync(new URL(`../../drizzle/migrations/${file}`, import.meta.url), "utf8"));
   const as = (uid: string, perms: string) => db.exec(`SET test.uid = '${uid}'; SET test.perms = '${perms}'`);
-  const sale = async (extra: string, values: string) => (await db.query<{ id: string; salesman_id: string | null; salesman_name: string | null; commission_pct: string | null }>(
-    `INSERT INTO public.pos_sales (workspace_id, doc_type, created_by${extra}) VALUES ('${WS}', ${values}) RETURNING id, salesman_id, salesman_name, commission_pct`)).rows[0]!;
+  const sale = async (extra: string, values: string) => {
+    const row = (await db.query<{ id: string; salesman_id: string | null; salesman_name: string | null; open_pct: string | null }>(
+      `INSERT INTO public.pos_sales (workspace_id, doc_type, created_by${extra}) VALUES ('${WS}', ${values}) RETURNING id, salesman_id, salesman_name, commission_pct AS open_pct`)).rows[0]!;
+    const kept = (await db.query<{ pct: string }>(`SELECT pct FROM public.pos_sale_commission WHERE sale_id = '${row.id}'`)).rows[0];
+    return { ...row, commission_pct: kept ? kept.pct : null };
+  };
   return { db, as, sale };
 }
 
@@ -86,6 +90,15 @@ test("a bill goes to the chosen salesman with the percentage of that moment; oth
     const ret = await sale(", ref_sale_id", `'return', '${CASHIER}', '${picked.id}'`);
     assert.equal(ret.salesman_id, ALI);
     assert.equal(Number(ret.commission_pct), 10);
-    assert.equal(Number((await db.query<{ commission_pct: string }>(`SELECT commission_pct FROM public.pos_sales WHERE id = '${picked.id}'`)).rows[0]!.commission_pct), 10);
+    assert.equal(Number((await db.query<{ pct: string }>(`SELECT pct FROM public.pos_sale_commission WHERE sale_id = '${picked.id}'`)).rows[0]!.pct), 10);
+    // The percentage never sits on the bill row that every staff member can read.
+    assert.equal(picked.open_pct, null);
+    assert.equal(ret.open_pct, null);
+    await assert.rejects(db.query("SELECT public.pos_sale_commissions('2000-01-01', '2100-01-01')"), /Ijazat/);
+    await as(ALI, "view_profit");
+    const seen = (await db.query<{ r: Record<string, number> }>("SELECT public.pos_sale_commissions('2000-01-01', '2100-01-01') AS r")).rows[0]!.r;
+    assert.equal(seen[picked.id], 10);
+    assert.equal(seen[ret.id], 10);
+    assert.equal(seen[own.id], undefined);
   } finally { await db.close(); }
 });

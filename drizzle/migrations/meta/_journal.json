@@ -827,6 +827,13 @@
       "when": 1797877979716,
       "tag": "0117_salesman_commission",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797878469730,
+      "tag": "0118_salesman_commission_private_pct",
+      "breakpoints": true
     }
   ]
 }

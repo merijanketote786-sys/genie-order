@@ -47,7 +47,7 @@ export const getDetailedReport = createServerFn({method:"GET"})
         load("moves","stock_movements","id,product_id,store_id,kind,qty,note,created_at,ref_id");
         if(stock) load("stocks","pos_store_stock","product_id,store_id,qty");
         else {
-          load("sales","pos_sales","id,doc_type,doc_number,status,customer_id,customer_name,created_at,grand_total,paid_total,balance,subtotal,discount_total,tax_total,cost_total,created_by,salesman_id,salesman_name,commission_pct",q=>q.lt("created_at",end));
+          load("sales","pos_sales","id,doc_type,doc_number,status,customer_id,customer_name,created_at,grand_total,paid_total,balance,subtotal,discount_total,tax_total,cost_total,created_by,salesman_id,salesman_name",q=>q.lt("created_at",end));
           load("purchases","purchases","id,doc_type,doc_number,status,supplier_id,supplier_name,created_at,grand_total,paid_total,balance,subtotal,discount_total,tax_total",q=>q.lt("created_at",end));
           load("saleItems","pos_sale_items","id,sale_id,product_id,name,unit,qty,stock_qty,rate,cost,discount,tax_amount,tax_percent,line_total");
           load("purchaseItems","purchase_items","id,purchase_id,product_id,name,unit,qty,rate,discount,tax_amount,tax_percent,line_total,batch,expiry");
@@ -65,6 +65,12 @@ export const getDetailedReport = createServerFn({method:"GET"})
       const {data:people,error}=await (sb as any).rpc("pos_commission_rates");
       if(error) throw new Error("Salesman commission could not be loaded. Please retry.");
       s.salesmen=Array.isArray(people) ? people as SourceRow[] : [];
+      // The percentage saved with each bill is kept away from the bill rows staff can read.
+      const start=new Date(Date.parse(`${data.from}T00:00:00Z`)+data.tzOffsetMin*60000).toISOString();
+      const {data:saved,error:savedError}=await (sb as any).rpc("pos_sale_commissions",{_from:start,_to:end});
+      if(savedError) throw new Error("Salesman commission could not be loaded. Please retry.");
+      const pct=(saved && typeof saved === "object" ? saved : {}) as Record<string,number>;
+      s.sales=s.sales.map(d=>({...d,commission_pct:pct[d.id] ?? null}));
     }
     if(data.storeId && !s.stores.some(x=>x.id===data.storeId)) throw new Error("Store not found in this business.");
     const output=buildReport(data.id as ReportId,s,data);

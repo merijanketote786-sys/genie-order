@@ -1492,6 +1492,33 @@ export type Database = {
           },
         ]
       }
+      pos_sale_commission: {
+        Row: {
+          pct: number
+          sale_id: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          pct: number
+          sale_id: string
+          workspace_id: string
+        }
+        Update: {
+          pct?: number
+          sale_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_sale_commission_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "pos_sales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pos_sale_items: {
         Row: {
           cost: number
@@ -3231,6 +3258,10 @@ export type Database = {
         Returns: number
       }
       pos_role: { Args: { _uid: string }; Returns: string }
+      pos_sale_commissions: {
+        Args: { _from: string; _to: string }
+        Returns: Json
+      }
       pos_save_cash_count: {
         Args: {
           _counted: number
