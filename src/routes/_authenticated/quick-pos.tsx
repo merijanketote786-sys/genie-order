@@ -18,6 +18,7 @@ import { bulkUpdateProducts, listInventory } from "@/lib/inventory.functions";
 import { SHELL_UA } from "@/lib/pos-entry";
 import { connectScale, scaleSupported, type ScaleReading } from "@/lib/weighing-scale";
 import { getMySettings } from "@/lib/settings.functions";
+import { listSalesmen } from "@/lib/pos-access.functions";
 import { getCustomerBalance, type savePosDoc } from "@/lib/pos.functions";
 import { isQueued, runOrQueue } from "@/lib/offline-sync";
 import { applyRateMode } from "@/lib/rate-mode";
@@ -86,6 +87,14 @@ function QuickPosPage() {
   const activeStore = useActiveStore();
   const [pinNode, askPin] = usePinPrompt();
   const [unlocked, setUnlocked] = useState(false);
+  // Salesman on the bill, same rules as the billing page: the admin's switch shows the box; empty = the person saving.
+  const { data: salesmen } = useQuery({ queryKey: ["pos-salesmen"], queryFn: () => listSalesmen(), staleTime: 5 * 60_000 });
+  const [salesman, setSalesman] = useState("");
+  const salesmanShown = !!salesmen?.enabled && salesmen.members.length > 0 && pfOn("access", "Salesman commission");
+  // An admin or manager may type a one-bill commission % (empty = the salesman's usual %).
+  const customPctShown = salesmanShown && !!salesmen?.canCustom;
+  const [customPct, setCustomPct] = useState("");
+  const customPctBad = customPct.trim() !== "" && !(/^\d{1,3}(\.\d{1,2})?$/.test(customPct.trim()) && Number(customPct) <= 100);
 
   const promoOn = pfOn("billing", "Dated promotional sale prices");
   const minSaleOn = pfOn("billing", "Minimum sale price");
@@ -379,6 +388,7 @@ function QuickPosPage() {
     setCart([]); setSel(null); setTerm(""); setReceived(""); setAsk(null); setModify(null); setUnlocked(false);
     setBillDisc(""); setChargesText(""); setRemarks(""); setSplit(null); setSplitForm(null);
     setMethod(cfg.defaultPay as PayMethod);
+    setSalesman(""); setCustomPct("");
     if (!cfg.sales.keepCustomerAfterSale) { setCustomerName(""); setCustomerPhone(""); }
     focusSearch();
   };
@@ -394,6 +404,7 @@ function QuickPosPage() {
       return;
     }
     if (cart.some((l) => !(l.qty > 0))) { toast.error("Every item's quantity must be greater than 0"); return; }
+    if (customPctShown && customPctBad) { toast.error("Custom commission % must be between 0 and 100"); return; }
     if (cfg.sales.confirmBeforeSave && !window.confirm(`Save bill? Total ${cur} ${money(total)}`)) return;
     submitLock.current = true;
     setSaving(true);
@@ -421,7 +432,7 @@ function QuickPosPage() {
         customFields: charges,
         currency: cur,
       } as ReceiptInput;
-      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name, billDiscount, charges, notes: remarks });
+      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name, billDiscount, charges, notes: remarks, ...(salesmanShown && salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct } : {}) });
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", data as unknown as Record<string, unknown>, { label: "Sale", numberField: "docNumber" });
       const queued = isQueued(out);
       const number = queued ? out.number : out.invoiceNumber;
@@ -624,6 +635,22 @@ function QuickPosPage() {
                 <PosCustomerSearch field="phone" value={customerPhone} onChange={setCustomerPhone} onPick={(c) => { setCustomerName(c.name ?? ""); setCustomerPhone(c.phone ?? ""); }} placeholder="Phone number" className={fieldCls} />
               </div>
               {balance?.found && balance.balance > 0 ? <p className="text-xs text-muted-foreground">Previous balance: <span className="font-semibold text-foreground">{cur} {money(balance.balance)}</span></p> : null}
+              {salesmanShown ? (
+                <div className={`grid gap-2 ${customPctShown ? "grid-cols-[minmax(0,1fr)_5.5rem]" : ""}`}>
+                  <label className="min-w-0 space-y-1 text-xs font-semibold text-muted-foreground" title="Who made this sale — their commission is counted on this bill's profit">Salesman
+                    <select aria-label="Salesman" className={fieldCls} value={salesman || salesmen?.me || ""} onChange={(e) => { setSalesman(e.target.value); focusSearch(); }}>
+                      {salesmen?.members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === salesmen.me ? " (me)" : ""}</option>)}
+                    </select>
+                  </label>
+                  {customPctShown ? (
+                    <label className="min-w-0 space-y-1 text-xs font-semibold text-muted-foreground" title="Custom commission % for this bill only. Leave empty to use the salesman's usual percentage.">Custom %
+                      <input aria-label="Custom commission percent for this bill" inputMode="decimal" maxLength={6} placeholder="Auto" value={customPct} aria-invalid={customPctBad}
+                        onChange={(e) => setCustomPct(e.target.value.replace(/[^0-9.]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusSearch(); } }}
+                        className={`${fieldCls} text-right tabular-nums ${customPctBad ? "border-destructive" : ""}`} />
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             <button type="button" onClick={() => setBreakup(true)} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border border-border bg-card p-2.5 text-left lg:grid-cols-[auto_minmax(0,1fr)_auto]">

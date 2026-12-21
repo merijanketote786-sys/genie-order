@@ -78,6 +78,19 @@ describe("quick POS payment", () => {
     assert.deepEqual(d.items.map((i) => [i.name, i.qty, i.rate, i.lineTotal]), [["Sugar", 2, 100, 200]]);
     assert.deepEqual(d.payments, [{ method: "Cash", amount: 200 }]);
     assert.equal(d.clientRef, "ref-1");
+    assert.ok(!("salesmanId" in d.ui) && !("commissionPct" in d.ui));
+  });
+
+  test("the saved bill carries the chosen salesman and the one-bill commission %", () => {
+    const cart = addQuickLine([], product(), 2, rules)?.cart ?? [];
+    const pay = quickPayment(200, "", "Cash");
+    const base = { cart, subtotal: 200, taxTotal: 0, itemDiscount: 0, total: 200, customerName: "", customerPhone: "", pay, method: "Cash" as const, currency: "Rs", invoiceText: "x", clientRef: "r", creditTaxName: "Credit tax" };
+    const custom = quickSaleData({ ...base, salesmanId: "u-1", commissionPct: " 12.5 " }).ui as Record<string, unknown>;
+    assert.equal(custom["salesmanId"], "u-1");
+    assert.equal(custom["commissionPct"], "12.5");
+    // Empty custom % = the salesman's usual percentage; a cashier's bill sends no percentage at all.
+    assert.equal((quickSaleData({ ...base, salesmanId: "u-1", commissionPct: "" }).ui as Record<string, unknown>)["commissionPct"], "");
+    assert.ok(!("commissionPct" in quickSaleData({ ...base, salesmanId: "u-1" }).ui));
   });
 });
 

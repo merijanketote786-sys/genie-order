@@ -157,6 +157,8 @@ export function quickSaleData(o: {
   customerName: string; customerPhone: string; pay: QuickPayment; method: PayMethod;
   currency: string; invoiceText: string; clientRef: string; creditTaxName: string;
   billDiscount?: { amount: number; ui: { billDiscount: string; discType: "amt" | "pct" } }; charges?: InvoiceCustomField[]; notes?: string;
+  /** Salesman picked on the bill (empty = the person saving); commissionPct is sent only by an admin/manager, "" = the usual %. */
+  salesmanId?: string; commissionPct?: string;
 }) {
   const notes = (o.notes ?? "").trim();
   const paidParts = o.pay.payments.filter((p) => p.method !== "Credit");
@@ -187,6 +189,7 @@ export function quickSaleData(o: {
         : [{ method: o.pay.paid > 0 ? (paidParts[0]?.method ?? o.method) : ("Cash" as PayMethod), amount: String(o.pay.paid) }],
       creditTax: { enabled: false, percent: 0, name: o.creditTaxName },
       customerName: name, customerPhone: phone, customerAddress: "", customerCityArea: "", courierServiceName: "", goodsAddaName: "",
+      ...(o.salesmanId ? { salesmanId: o.salesmanId } : {}), ...(o.commissionPct != null ? { commissionPct: o.commissionPct.trim() } : {}),
       currency: o.currency, customFields: o.charges ?? [],
     },
     clientRef: o.clientRef,
