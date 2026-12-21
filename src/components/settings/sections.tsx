@@ -2,7 +2,8 @@ import { Button } from "@/components/ui/button";
 import { csvSafe } from "@/lib/csv-safe";
 import { usePinPrompt, usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
-import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setPosMemberRole } from "@/lib/pos-access.functions";
+import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
+import { pf } from "@/lib/plan-gate";
 import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole } from "@/lib/pos-config";
 import { exportData, getSyncOverview, listAuditLog, savePrinters } from "@/lib/print-admin.functions";
 import { printBridge, type BridgePrinter } from "@/lib/print/dispatch";
@@ -350,6 +351,29 @@ const ROLE_PERMS: Record<string, string[]> = {
 };
 const ROLE_NAME: Record<string, string> = { admin: "Admin", manager: "Manager", cashier: "Cashier", salesman: "Salesman", staff: "Staff" };
 
+/** Commission % box for one staff member: saves when the user leaves the box or presses Enter. */
+function CommissionBox({ userId, name, value, onSaved }: { userId: string; name: string; value: number; onSaved: () => void }) {
+  const [text, setText] = useState(value ? String(value) : "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setText(value ? String(value) : ""); }, [value]);
+  const save = async () => {
+    const pct = text.trim() === "" ? 0 : Number(text);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) { toast.error("Commission must be between 0 and 100"); setText(value ? String(value) : ""); return; }
+    if (Math.round(pct * 100) === Math.round(value * 100)) return;
+    setBusy(true);
+    try { await setPosMemberCommission({ data: { userId, pct: Math.round(pct * 100) / 100 } }); toast.success(pct ? `${name}: ${Math.round(pct * 100) / 100}% commission saved` : `${name}: commission removed`); onSaved(); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Could not save commission"); setText(value ? String(value) : ""); }
+    finally { setBusy(false); }
+  };
+  return (
+    <span className="inline-flex items-center gap-1">
+      <input className={`${inp} w-20 text-right tabular-nums`} inputMode="decimal" maxLength={6} placeholder="0" disabled={busy} value={text} aria-label={`${name} commission percent`}
+        onChange={(e) => setText(e.target.value.replace(/[^\d.]/g, ""))} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+      <span className="text-xs text-muted-foreground">%</span>
+    </span>
+  );
+}
+
 export function UsersSection() {
   const qc = useQueryClient();
   const { access, can } = usePosAccess();
@@ -365,7 +389,7 @@ export function UsersSection() {
       {can("manage_users") ? (
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm">
-            <thead><tr className="bg-muted/50 text-left text-xs text-muted-foreground"><th className="p-2">User</th><th className="p-2">Role</th><th className="p-2">Permissions</th></tr></thead>
+            <thead><tr className="bg-muted/50 text-left text-xs text-muted-foreground"><th className="p-2">User</th><th className="p-2">Role</th><th className="p-2 whitespace-nowrap" data-pf={pf("access", "Salesman commission")}>Commission on profit</th><th className="p-2">Permissions</th></tr></thead>
             <tbody>{(mem?.members ?? []).map((m) => (
               <tr key={m.id} className="border-t border-border align-top">
                 <td className="p-2">{m.name}{!m.active ? <span className="ml-1 text-xs text-destructive">(inactive)</span> : null}</td>
@@ -374,10 +398,12 @@ export function UsersSection() {
                     try { await setPosMemberRole({ data: { userId: m.id, role: e.target.value as (typeof POS_ROLES)[number] } }); toast.success("Role saved"); qc.invalidateQueries({ queryKey: ["pos-members"] }); } catch (er) { const r = permissionAwareError(er, "Could not save role"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
                   }}>{POS_ROLES.map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}</select>
                 )}</td>
+                <td className="p-2" data-pf={pf("access", "Salesman commission")}><CommissionBox userId={m.id} name={m.name} value={m.commissionPct ?? 0} onSaved={() => { qc.invalidateQueries({ queryKey: ["pos-members"] }); qc.invalidateQueries({ queryKey: ["pos-salesmen"] }); }} /></td>
                 <td className="p-2 text-xs text-muted-foreground">{(ROLE_PERMS[m.role] ?? []).map((p) => PERM_LABEL[p]).join(", ")}</td>
               </tr>
             ))}</tbody>
           </table>
+          <p data-pf={pf("access", "Salesman commission")} className="border-t border-border p-2 text-xs text-muted-foreground"><b>Commission on profit:</b> the share of each bill's profit this person earns as salesman. Once any percentage is set, a Salesman box appears on the billing screen, and Reports show Salesman Commission. Leave empty for no commission.</p>
         </div>
       ) : (
         <div className="space-y-2 rounded-lg border border-border p-3">

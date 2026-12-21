@@ -1572,6 +1572,7 @@ export type Database = {
         Row: {
           balance: number
           client_ref: string | null
+          commission_pct: number | null
           cost_total: number
           created_at: string
           created_by: string | null
@@ -1590,6 +1591,8 @@ export type Database = {
           payload: Json | null
           payment_status: string
           ref_sale_id: string | null
+          salesman_id: string | null
+          salesman_name: string | null
           status: string
           subtotal: number
           tax_total: number
@@ -1600,6 +1603,7 @@ export type Database = {
         Insert: {
           balance?: number
           client_ref?: string | null
+          commission_pct?: number | null
           cost_total?: number
           created_at?: string
           created_by?: string | null
@@ -1618,6 +1622,8 @@ export type Database = {
           payload?: Json | null
           payment_status?: string
           ref_sale_id?: string | null
+          salesman_id?: string | null
+          salesman_name?: string | null
           status?: string
           subtotal?: number
           tax_total?: number
@@ -1627,6 +1633,7 @@ export type Database = {
         Update: {
           balance?: number
           client_ref?: string | null
+          commission_pct?: number | null
           cost_total?: number
           created_at?: string
           created_by?: string | null
@@ -1645,6 +1652,8 @@ export type Database = {
           payload?: Json | null
           payment_status?: string
           ref_sale_id?: string | null
+          salesman_id?: string | null
+          salesman_name?: string | null
           status?: string
           subtotal?: number
           tax_total?: number
@@ -1674,6 +1683,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      pos_salesman_commission: {
+        Row: {
+          pct: number
+          updated_at: string
+          updated_by: string | null
+          user_id: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          pct?: number
+          updated_at?: string
+          updated_by?: string | null
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          pct?: number
+          updated_at?: string
+          updated_by?: string | null
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: []
       }
       pos_settings: {
         Row: {
@@ -3046,6 +3080,7 @@ export type Database = {
         Args: { _id: string; _reason: string; _ref: string }
         Returns: undefined
       }
+      pos_commission_rates: { Args: Record<PropertyKey, never>; Returns: Json }
       pos_convert_purchase_order: { Args: { _p: Json }; Returns: Json }
       pos_courier_has_plaintext: { Args: { _c: Json }; Returns: boolean }
       pos_create_firm: { Args: { _name: string }; Returns: string }
@@ -3093,6 +3128,7 @@ export type Database = {
       pos_list_firm_stores: { Args: { _firm: string }; Returns: Json }
       pos_list_firms: { Args: Record<PropertyKey, never>; Returns: Json }
       pos_list_firms_for: { Args: { _uid: string }; Returns: Json }
+      pos_list_salesmen: { Args: Record<PropertyKey, never>; Returns: Json }
       pos_list_stores: { Args: Record<PropertyKey, never>; Returns: Json }
       pos_list_transfer_orders: {
         Args: Record<PropertyKey, never>
@@ -3249,6 +3285,10 @@ export type Database = {
       pos_set_online_prices: { Args: { _rows: Json }; Returns: number }
       pos_set_product_tags: {
         Args: { _id: string; _tags: string }
+        Returns: undefined
+      }
+      pos_set_salesman_commission: {
+        Args: { _pct: number; _user: string }
         Returns: undefined
       }
       pos_store_allowed: { Args: { _store: string }; Returns: boolean }

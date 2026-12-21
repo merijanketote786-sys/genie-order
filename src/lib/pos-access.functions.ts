@@ -65,12 +65,15 @@ export const listPosMembers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: profs }, { data: roles }, { data: admins }, { data: stores }] = await Promise.all([
+    const [{ data: profs }, { data: roles }, { data: admins }, { data: stores }, { data: rates }] = await Promise.all([
       sb.from("profiles").select("id, full_name, is_active"),
       sb.from("pos_member_roles").select("user_id, role, perms, store_ids, default_store_id"),
       sb.from("user_roles").select("user_id, role").eq("role", "admin"),
       sb.from("pos_stores").select("id, name, kind, is_active, is_default").order("is_default", { ascending: false }).order("name").limit(500),
+      // Commission percentages come only through the permission-checked database function.
+      sb.rpc("pos_commission_rates"),
     ]);
+    const pct = new Map<string, number>((Array.isArray(rates) ? (rates as any[]) : []).map((r) => [String(r.id), Number(r.pct) || 0]));
     const rm = new Map<string, any>(((roles ?? []) as any[]).map((r) => [r.user_id, r]));
     const am = new Set(((admins ?? []) as any[]).map((r) => r.user_id));
     return {
@@ -85,6 +88,8 @@ export const listPosMembers = createServerFn({ method: "GET" })
           /** null = every store (also new ones). */
           storeIds: (admin ? null : (r?.store_ids ?? null)) as string[] | null,
           defaultStoreId: (admin ? null : (r?.default_store_id ?? null)) as string | null,
+          /** Share of bill profit this person earns as salesman (0 = none). */
+          commissionPct: pct.get(p.id) ?? 0,
         };
       }),
     };
@@ -169,6 +174,31 @@ export const setPosMemberRole = createServerFn({ method: "POST" })
       throw new Error("Could not save role: " + m);
     }
     return { ok: true };
+  });
+
+/** Salesman commission: percentage of bill profit, set by whoever manages users. */
+export const setPosMemberCommission = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ userId: z.string().uuid(), pct: z.number().min(0).max(100) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await (context.supabase as Sb).rpc("pos_set_salesman_commission", { _user: data.userId, _pct: data.pct });
+    if (error) {
+      const m = error.message || "";
+      if (m.includes("Ijazat")) throw new Error("You do not have permission to set commission.");
+      if (m.includes("not in workspace")) throw new Error("This user is not a staff member of this business.");
+      if (m.includes("bad percent")) throw new Error("Commission must be between 0 and 100.");
+      throw new Error("Could not save commission");
+    }
+    return { ok: true };
+  });
+
+/** Staff names for the billing Salesman box; `enabled` is true once any commission % is set. Never returns percentages. */
+export const listSalesmen = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await (context.supabase as Sb).rpc("pos_list_salesmen");
+    const r = (error ? {} : (data ?? {})) as { me?: string; enabled?: boolean; members?: { id: string; name: string }[] };
+    return { me: r.me ?? "", enabled: !!r.enabled, members: (r.members ?? []).map((m) => ({ id: String(m.id), name: String(m.name) })) };
   });
 
 export const cancelWithPin = createServerFn({ method: "POST" })

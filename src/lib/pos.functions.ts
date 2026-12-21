@@ -55,6 +55,14 @@ export const savePosDoc = createServerFn({ method: "POST" })
     const names = [...new Set(data.items.map((s) => s.name))];
     const { data: prods } = names.length ? await supabase.from("products").select("id, name").eq("scope", "pos").in("name", names) : { data: [] };
     const idOf = new Map<string, string>((prods ?? []).map((p: { id: string; name: string }) => [p.name, p.id]));
+    // Re-saving a bill keeps its salesman unless one was chosen again, so an edit by someone else never moves the commission.
+    let ui = data.ui ?? null;
+    const picked = ui && typeof ui === "object" ? (ui as Record<string, unknown>)["salesmanId"] : undefined;
+    if (data.convertFromId && (typeof picked !== "string" || !picked) && (ui === null || (typeof ui === "object" && !Array.isArray(ui)))) {
+      const { data: src } = await supabase.from("pos_sales").select("salesman_id, created_by").eq("id", data.convertFromId).maybeSingle();
+      const keep = src?.salesman_id ?? src?.created_by;
+      if (keep) ui = { ...((ui as Record<string, unknown> | null) ?? {}), salesmanId: keep };
+    }
 
     const { data: res, error } = await withStore(supabase.rpc("pos_save_doc_v3", {
       _p: {
@@ -75,7 +83,7 @@ export const savePosDoc = createServerFn({ method: "POST" })
         method_label: data.methodLabel ?? "Cash",
         invoice_text: data.invoiceText ?? "",
         payments: data.payments,
-        ui: data.ui ?? null,
+        ui,
         items: data.items.map((i) => ({
           product_id: idOf.get(i.name) ?? null,
           name: i.name,
@@ -108,13 +116,13 @@ export const listPosDocs = createServerFn({ method: "GET" })
     const supabase = context.supabase as any;
     const q = supabase
       .from("pos_sales")
-      .select("id, doc_number, customer_name, customer_phone, grand_total, created_at, payload, status")
+      .select("id, doc_number, customer_name, customer_phone, grand_total, created_at, payload, status, salesman_id, created_by")
       .eq("doc_type", data.docType)
       .order("created_at", { ascending: false })
       .limit(50);
     const { data: rows, error } = data.docType === "sale" ? await q : await q.in("status", ["draft", "completed"]);
     if (error) throw new Error("Failed to load the list");
-    type Row = { id: string; doc_number: string; customer_name: string | null; customer_phone: string | null; grand_total: number; created_at: string; payload: unknown; status: string };
+    type Row = { id: string; doc_number: string; customer_name: string | null; customer_phone: string | null; grand_total: number; created_at: string; payload: unknown; status: string; salesman_id: string | null; created_by: string | null };
     return { docs: ((rows ?? []) as Row[]).map((r) => ({ ...r, grand_total: Number(r.grand_total), payload: r.payload == null ? null : JSON.stringify(r.payload) })) };
   });
 
@@ -126,7 +134,7 @@ export const listPosSales = createServerFn({ method: "GET" })
     const supabase = context.supabase as any;
     let q = supabase
       .from("pos_sales")
-      .select("id, doc_number, doc_type, status, payment_status, customer_name, customer_phone, subtotal, discount_total, tax_total, delivery, grand_total, paid_total, balance, notes, created_at, payload")
+      .select("id, doc_number, doc_type, status, payment_status, customer_name, customer_phone, subtotal, discount_total, tax_total, delivery, grand_total, paid_total, balance, notes, created_at, payload, salesman_id, created_by")
       .in("doc_type", data.estimates ? ["quotation"] : ["sale", "return"])
       .order("created_at", { ascending: false })
       .limit(200);

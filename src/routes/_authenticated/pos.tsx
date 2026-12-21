@@ -28,6 +28,7 @@ import { Switch } from "@/components/ui/switch";
 import { isLowStock } from "@/lib/low-stock";
 import { getMySettings } from "@/lib/settings.functions";
 import { closePosDoc, getCustomerBalance, listPosDocs, savePosDoc } from "@/lib/pos.functions";
+import { listSalesmen } from "@/lib/pos-access.functions";
 import { isOnline, isQueued, runOrQueue, useOutboxStatus } from "@/lib/offline-sync";
 import { pendingDocs } from "@/lib/offline-pending";
 import { saveParty } from "@/lib/records.functions";
@@ -65,7 +66,7 @@ import { BarcodeScannerDialog } from "@/components/barcode-scanner";
 import { BillingItemList } from "@/components/billing-item-list";
 import { Minus, Plus, Printer, ScanBarcode, Trash2, MessageCircle, LayoutGrid, ReceiptText, Save, StickyNote, Pause, FileText, FolderOpen, RotateCcw, Download, Share2, X, UserPlus, Keyboard, Zap, Pencil, Send } from "lucide-react";
 
-type PosDocRow = { id: string; doc_number: string; customer_name: string | null; customer_phone: string | null; grand_total: number; created_at: string; payload: string | null; status: string };
+type PosDocRow = { id: string; doc_number: string; customer_name: string | null; customer_phone: string | null; grand_total: number; created_at: string; payload: string | null; status: string; salesman_id?: string | null; created_by?: string | null };
 
 function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClose: () => void; onOpen: (d: PosDocRow, asInvoice: boolean) => void }) {
   const qc = useQueryClient();
@@ -173,6 +174,10 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const cf = useConfirmFlowPush();
   // Plan switches: a feature the business plan turned off is hidden and its rule is skipped.
   const pfOn = usePlanOn();
+  // Salesman on the bill: the box appears only once a commission % is set for someone; empty = the person saving.
+  const { data: salesmen } = useQuery({ queryKey: ["pos-salesmen"], queryFn: () => listSalesmen(), staleTime: 5 * 60_000 });
+  const [salesman, setSalesman] = useState("");
+  const salesmanShown = !!salesmen?.enabled && salesmen.members.length > 1 && pfOn("access", "Salesman commission");
   const [lastDoc, setLastDoc] = useState<PrintDoc | null>(null);
   // Saved copy of the last bill, so it can be reopened for editing straight from the "Last:" strip.
   const [lastRow, setLastRow] = useState<(PosDocRow & { doc_type: string }) | null>(null);
@@ -741,6 +746,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     setCreditTaxEnabled(savedCreditTax.current.enabled);
     setCreditTaxName(savedCreditTax.current.name);
     setCustomerRef("");
+    setSalesman("");
     if (!cfg.sales.keepCustomerAfterSale) {
       setCustomerName("");
       setCustomerPhone("");
@@ -814,7 +820,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             lineTotal: lineTotal(l),
             note: [l.note, l.weight?.trim() ? `Wt: ${l.weight.trim()}` : "", l.size?.trim() ? `Size: ${l.size.trim()}` : ""].filter(Boolean).join(" · ") || undefined,
           })),
-           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), currency: r.currency, customFields: r.customFields },
+           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), ...(salesman ? { salesmanId: salesman } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
       };
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", posData as unknown as Record<string, unknown>, { label: kind === "quotation" ? "Estimate" : kind === "held" ? "Held bill" : "Sale", numberField: "docNumber" });
@@ -875,6 +881,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       setCustomerAddress(ui.customerAddress ?? "");
       setCustomerCityArea(ui.customerCityArea ?? "");
       setCustomerRef(ui.customerRef ?? "");
+      // A reopened bill keeps the salesman it was saved with.
+      setSalesman((ui as { salesmanId?: string }).salesmanId ?? d.salesman_id ?? d.created_by ?? "");
       setCourierServiceName(ui.courierServiceName ?? "");
       setGoodsAddaName(ui.goodsAddaName ?? "");
       setCustomFieldValues(Object.fromEntries(cfg.printing.customFields.map((field, index) => {
@@ -1025,6 +1033,13 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
               {onlineShown ? <label data-pf={pf("billing", "Online sale / wholesale rates")} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
                 <Switch checked={onlineRates} onCheckedChange={setOnlineRates} aria-label="Online rates" />
                 Online rates
+              </label> : null}
+              {salesmanShown ? <label data-pf={pf("access", "Salesman commission")} className="inline-flex items-center gap-1.5 font-medium" title="Who made this sale — their commission is counted on this bill's profit">
+                Salesman
+                <select aria-label="Salesman" className="h-8 max-w-40 rounded-md border border-input bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring" value={salesman || salesmen?.me || ""} onChange={(e) => setSalesman(e.target.value)}>
+                  {salesman && !salesmen?.members.some((m) => m.id === salesman) ? <option value={salesman}>Former staff</option> : null}
+                  {salesmen?.members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === salesmen.me ? " (me)" : ""}</option>)}
+                </select>
               </label> : null}
               <StoreSwitcher />
             </div>

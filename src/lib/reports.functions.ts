@@ -5,7 +5,7 @@ import { REPORT_IDS, reportPermission, type ReportId } from "./report-catalog";
 import { buildReport, type ReportSources, type SourceRow } from "./report-engine";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v, "Invalid date");
-export const reportInput = z.object({ id: z.string().refine(v => REPORT_IDS.includes(v as ReportId)), from: date, to: date, tzOffsetMin:z.number().int().min(-840).max(840), storeId:z.string().uuid().optional(), party:z.string().max(160).optional(), productId:z.string().uuid().optional(), category:z.string().max(120).optional(), method:z.string().max(120).optional() }).refine(v=>v.from <= v.to,"From date must not follow To date");
+export const reportInput = z.object({ id: z.string().refine(v => REPORT_IDS.includes(v as ReportId)), from: date, to: date, tzOffsetMin:z.number().int().min(-840).max(840), storeId:z.string().uuid().optional(), party:z.string().max(160).optional(), productId:z.string().uuid().optional(), category:z.string().max(120).optional(), method:z.string().max(120).optional(), salesman:z.string().uuid().optional() }).refine(v=>v.from <= v.to,"From date must not follow To date");
 
 export const getDetailedReport = createServerFn({method:"GET"})
   .middleware([requireSupabaseAuth])
@@ -47,7 +47,7 @@ export const getDetailedReport = createServerFn({method:"GET"})
         load("moves","stock_movements","id,product_id,store_id,kind,qty,note,created_at,ref_id");
         if(stock) load("stocks","pos_store_stock","product_id,store_id,qty");
         else {
-          load("sales","pos_sales","id,doc_type,doc_number,status,customer_id,customer_name,created_at,grand_total,paid_total,balance,subtotal,discount_total,tax_total,cost_total",q=>q.lt("created_at",end));
+          load("sales","pos_sales","id,doc_type,doc_number,status,customer_id,customer_name,created_at,grand_total,paid_total,balance,subtotal,discount_total,tax_total,cost_total,created_by,salesman_id,salesman_name,commission_pct",q=>q.lt("created_at",end));
           load("purchases","purchases","id,doc_type,doc_number,status,supplier_id,supplier_name,created_at,grand_total,paid_total,balance,subtotal,discount_total,tax_total",q=>q.lt("created_at",end));
           load("saleItems","pos_sale_items","id,sale_id,product_id,name,unit,qty,stock_qty,rate,cost,discount,tax_amount,tax_percent,line_total");
           load("purchaseItems","purchase_items","id,purchase_id,product_id,name,unit,qty,rate,discount,tax_amount,tax_percent,line_total,batch,expiry");
@@ -60,6 +60,12 @@ export const getDetailedReport = createServerFn({method:"GET"})
       load("suppliers","suppliers","id,name,phone,opening_balance");
       await Promise.all(jobs);
     }
+    if(data.id.includes("commission")) {
+      // Percentages are private: the database hands them only to people allowed to see profit.
+      const {data:people,error}=await (sb as any).rpc("pos_commission_rates");
+      if(error) throw new Error("Salesman commission could not be loaded. Please retry.");
+      s.salesmen=Array.isArray(people) ? people as SourceRow[] : [];
+    }
     if(data.storeId && !s.stores.some(x=>x.id===data.storeId)) throw new Error("Store not found in this business.");
     const output=buildReport(data.id as ReportId,s,data);
     // Ordinary report viewers must not receive purchase costs, inventory valuation or margins.
@@ -70,5 +76,5 @@ export const getDetailedReport = createServerFn({method:"GET"})
       output.rows=output.rows.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!privateKeys.has(k))));
       output.totals=output.totals.filter(t=>!["Cost","Profit","Cost value","Sale value"].includes(t.label));
     }
-    return {...output,options:{products:s.products.map(p=>({id:p.id,name:p.name})),parties:[...s.customers.map(p=>({id:`c:${p.id}`,name:`${p.name || p.phone} (Customer)`})),...s.suppliers.map(p=>({id:`s:${p.id}`,name:`${p.name} (Supplier)`}))],accounts:s.accounts.filter(a=>a.system_key === "bank" || a.is_payment).map(a=>({id:a.id,name:a.name})),categories:[...new Set(s.products.map(p=>p.category || "Uncategorized"))].sort(),methods:[...new Set([...s.payments,...s.expenses,...s.cash].map(p=>p.method))].sort()}};
+    return {...output,options:{products:s.products.map(p=>({id:p.id,name:p.name})),parties:[...s.customers.map(p=>({id:`c:${p.id}`,name:`${p.name || p.phone} (Customer)`})),...s.suppliers.map(p=>({id:`s:${p.id}`,name:`${p.name} (Supplier)`}))],accounts:s.accounts.filter(a=>a.system_key === "bank" || a.is_payment).map(a=>({id:a.id,name:a.name})),categories:[...new Set(s.products.map(p=>p.category || "Uncategorized"))].sort(),methods:[...new Set([...s.payments,...s.expenses,...s.cash].map(p=>p.method))].sort(),salesmen:(s.salesmen ?? []).map(p=>({id:String(p.id),name:String(p.name)}))}};
   });
