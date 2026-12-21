@@ -28,7 +28,7 @@ import { Switch } from "@/components/ui/switch";
 import { isLowStock } from "@/lib/low-stock";
 import { getMySettings } from "@/lib/settings.functions";
 import { closePosDoc, getCustomerBalance, listPosDocs, savePosDoc } from "@/lib/pos.functions";
-import { listSalesmen } from "@/lib/pos-access.functions";
+import { getSaleCustomCommission, listSalesmen } from "@/lib/pos-access.functions";
 import { isOnline, isQueued, runOrQueue, useOutboxStatus } from "@/lib/offline-sync";
 import { pendingDocs } from "@/lib/offline-pending";
 import { saveParty } from "@/lib/records.functions";
@@ -177,7 +177,11 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   // Salesman on the bill: the box appears only once a commission % is set for someone; empty = the person saving.
   const { data: salesmen } = useQuery({ queryKey: ["pos-salesmen"], queryFn: () => listSalesmen(), staleTime: 5 * 60_000 });
   const [salesman, setSalesman] = useState("");
-  const salesmanShown = !!salesmen?.enabled && salesmen.members.length > 1 && pfOn("access", "Salesman commission");
+  // On/off is the admin's switch; an admin or manager may also type a one-bill commission % (empty = the salesman's usual %).
+  const salesmanShown = !!salesmen?.enabled && salesmen.members.length > 0 && pfOn("access", "Salesman commission");
+  const customPctShown = salesmanShown && !!salesmen?.canCustom;
+  const [customPct, setCustomPct] = useState("");
+  const customPctBad = customPct.trim() !== "" && !(/^\d{1,3}(\.\d{1,2})?$/.test(customPct.trim()) && Number(customPct) <= 100);
   const [lastDoc, setLastDoc] = useState<PrintDoc | null>(null);
   // Saved copy of the last bill, so it can be reopened for editing straight from the "Last:" strip.
   const [lastRow, setLastRow] = useState<(PosDocRow & { doc_type: string }) | null>(null);
@@ -747,6 +751,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     setCreditTaxName(savedCreditTax.current.name);
     setCustomerRef("");
     setSalesman("");
+    setCustomPct("");
     if (!cfg.sales.keepCustomerAfterSale) {
       setCustomerName("");
       setCustomerPhone("");
@@ -768,6 +773,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     if (kind === "quotation" && !editing && !pfOn("billing", "Estimate / quotation")) return;
     if (!cart.length || saving || submitLock.current) return;
     if (activeStore.isAllStores) return toast.error("Select a specific store before saving this bill");
+    if (customPctShown && customPctBad) return toast.error("Custom commission % must be between 0 and 100");
     if (kind === "sale" && pays.every((p) => !p.amount.trim())) {
       toast.error("Enter paid amount and select payment method before saving");
       return;
@@ -820,7 +826,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             lineTotal: lineTotal(l),
             note: [l.note, l.weight?.trim() ? `Wt: ${l.weight.trim()}` : "", l.size?.trim() ? `Size: ${l.size.trim()}` : ""].filter(Boolean).join(" · ") || undefined,
           })),
-           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), ...(salesman ? { salesmanId: salesman } : {}), currency: r.currency, customFields: r.customFields },
+           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), ...(salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct.trim() } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
       };
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", posData as unknown as Record<string, unknown>, { label: kind === "quotation" ? "Estimate" : kind === "held" ? "Held bill" : "Sale", numberField: "docNumber" });
@@ -883,6 +889,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       setCustomerRef(ui.customerRef ?? "");
       // A reopened bill keeps the salesman it was saved with.
       setSalesman((ui as { salesmanId?: string }).salesmanId ?? d.salesman_id ?? d.created_by ?? "");
+      setCustomPct("");
+      if (customPctShown) void getSaleCustomCommission({ data: { id: d.id } }).then((r) => { if (r.pct != null) setCustomPct(String(r.pct)); }).catch(() => {});
       setCourierServiceName(ui.courierServiceName ?? "");
       setGoodsAddaName(ui.goodsAddaName ?? "");
       setCustomFieldValues(Object.fromEntries(cfg.printing.customFields.map((field, index) => {
@@ -1040,6 +1048,11 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                   {salesman && !salesmen?.members.some((m) => m.id === salesman) ? <option value={salesman}>Former staff</option> : null}
                   {salesmen?.members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === salesmen.me ? " (me)" : ""}</option>)}
                 </select>
+              </label> : null}
+              {customPctShown ? <label data-pf={pf("access", "Salesman commission")} className="inline-flex items-center gap-1.5 font-medium" title="Custom commission % for this bill only. Leave empty to use the salesman's usual percentage.">
+                Custom %
+                <input aria-label="Custom commission percent for this bill" inputMode="decimal" maxLength={6} placeholder="Auto" value={customPct} onChange={(e) => setCustomPct(e.target.value.replace(/[^0-9.]/g, ""))} aria-invalid={customPctBad}
+                  className={`h-8 w-16 rounded-md border bg-background px-2 text-right text-xs tabular-nums text-foreground focus:outline-none focus:ring-1 focus:ring-ring ${customPctBad ? "border-destructive" : "border-input"}`} />
               </label> : null}
               <StoreSwitcher />
             </div>

@@ -19,7 +19,9 @@ export async function listPosMembers() { return { members: [] as { id: string; n
 export async function setPosMemberRole(_a: unknown) { throw new Error("Staff roles are not available in the offline app"); }
 export async function setPosMemberCommission(_a: unknown) { throw new Error("Salesman commission is not available in the offline app"); }
 export async function payCommission(_a: unknown): Promise<{ ok: boolean; duplicate: boolean }> { throw new Error("Salesman commission is not available in the offline app"); }
-export async function listSalesmen() { return { me: "", enabled: false, members: [] as { id: string; name: string }[] }; }
+export async function listSalesmen() { return { me: "", enabled: false, canCustom: false, canSwitch: false, members: [] as { id: string; name: string }[] }; }
+export async function setSalesmanCommissionOn(_a: unknown): Promise<{ ok: boolean }> { throw new Error("Salesman commission is not available in the offline app"); }
+export async function getSaleCustomCommission(_a: unknown) { return { pct: null as number | null }; }
 export async function cancelWithPin(_a: unknown) { throw new Error("Not available in the offline app"); }
 export async function exportPosBackup(): Promise<{ json: string }> { return { json: localStorage.getItem(KEY) || "{}" }; }
 export async function restorePosBackup(_: { data: { mode: string; json: string } }): Promise<{ counts: Record<string, number> }> { throw new Error("Restore is available in the online app"); }

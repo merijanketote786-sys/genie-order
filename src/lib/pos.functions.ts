@@ -63,6 +63,11 @@ export const savePosDoc = createServerFn({ method: "POST" })
       const keep = src?.salesman_id ?? src?.created_by;
       if (keep) ui = { ...((ui as Record<string, unknown> | null) ?? {}), salesmanId: keep };
     }
+    // The bill being re-saved is named by the server only, so its custom commission % carries over (the database decides).
+    if (ui && typeof ui === "object" && !Array.isArray(ui)) {
+      const { commissionFrom: _drop, ...rest } = ui as Record<string, unknown>;
+      ui = data.convertFromId ? { ...rest, commissionFrom: data.convertFromId } : rest;
+    } else if (ui === null && data.convertFromId) ui = { commissionFrom: data.convertFromId };
 
     const { data: res, error } = await withStore(supabase.rpc("pos_save_doc_v3", {
       _p: {

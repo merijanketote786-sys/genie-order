@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { csvSafe } from "@/lib/csv-safe";
 import { usePinPrompt, usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
+import { SalesmanCommissionSwitch } from "@/components/salesman-commission-switch";
 import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
 import { pf } from "@/lib/plan-gate";
 import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole } from "@/lib/pos-config";
@@ -386,6 +387,7 @@ export function UsersSection() {
   return (
     <div className="space-y-3">
       <p className="text-sm">Your role: <b>{ROLE_NAME[access?.role ?? "staff"]}</b></p>
+      {can("manage_users") ? <div data-pf={pf("access", "Salesman commission")}><SalesmanCommissionSwitch /></div> : null}
       {can("manage_users") ? (
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm">
@@ -403,7 +405,7 @@ export function UsersSection() {
               </tr>
             ))}</tbody>
           </table>
-          <p data-pf={pf("access", "Salesman commission")} className="border-t border-border p-2 text-xs text-muted-foreground"><b>Commission on profit:</b> the share of each bill's profit this person earns as salesman. Once any percentage is set, a Salesman box appears on the billing screen, and Reports show Salesman Commission. Leave empty for no commission.</p>
+          <p data-pf={pf("access", "Salesman commission")} className="border-t border-border p-2 text-xs text-muted-foreground"><b>Commission on profit:</b> the share of each bill's profit this person earns as salesman. Turn Salesman commission ON above to show the Salesman box on the billing screen; Reports show Salesman Commission. Leave empty for no commission — an admin or manager can still type a custom % on a bill.</p>
         </div>
       ) : (
         <div className="space-y-2 rounded-lg border border-border p-3">

@@ -841,6 +841,13 @@
       "when": 1797878702521,
       "tag": "0119_salesman_commission_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1797883721225,
+      "tag": "0120_salesman_commission_switch_custom_pct",
+      "breakpoints": true
     }
   ]
 }

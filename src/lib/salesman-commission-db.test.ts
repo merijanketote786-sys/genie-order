@@ -19,12 +19,14 @@ async function setup() {
     CREATE TABLE public.user_roles (user_id uuid NOT NULL, workspace_id uuid NOT NULL, role text NOT NULL);
     CREATE TABLE public.audit_log (workspace_id uuid, action text, entity text, entity_id uuid, details jsonb, created_by uuid);
     CREATE TABLE public.pos_sales (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, doc_type text NOT NULL, ref_sale_id uuid, payload jsonb, created_by uuid, created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE public.pos_settings (workspace_id uuid PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', updated_by uuid);
+    CREATE FUNCTION public.pos_role(_uid uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.role', true), ''), 'cashier') $$;
     CREATE FUNCTION public.current_workspace() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '${WS}'::uuid $$;
     CREATE FUNCTION public.pos_can(_perm text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT position(_perm in coalesce(current_setting('test.perms', true), '')) > 0 $$;
     INSERT INTO public.profiles VALUES ('${ALI}', 'Ali', true, '${WS}'), ('${CASHIER}', 'Cashier', true, '${WS}'), ('${GONE}', 'Gone', false, '${WS}');
     INSERT INTO public.user_roles VALUES ('${ALI}', '${WS}', 'staff'), ('${CASHIER}', '${WS}', 'staff'), ('${GONE}', '${WS}', 'staff');
   `);
-  for (const file of ["0117_salesman_commission.sql", "0118_salesman_commission_private_pct.sql"]) await db.exec(readFileSync(new URL(`../../drizzle/migrations/${file}`, import.meta.url), "utf8"));
+  for (const file of ["0117_salesman_commission.sql", "0118_salesman_commission_private_pct.sql", "0120_salesman_commission_switch_custom_pct.sql"]) await db.exec(readFileSync(new URL(`../../drizzle/migrations/${file}`, import.meta.url), "utf8"));
   const as = (uid: string, perms: string) => db.exec(`SET test.uid = '${uid}'; SET test.perms = '${perms}'`);
   const sale = async (extra: string, values: string) => {
     const row = (await db.query<{ id: string; salesman_id: string | null; salesman_name: string | null; open_pct: string | null }>(
@@ -131,5 +133,77 @@ test("paying commission saves the payment and its expense once, and a cancelled 
     assert.equal((await list("2026-12-01", "2026-12-31")).length, 0);
     await as(CASHIER, "view_pos");
     await assert.rejects(list("2026-12-01", "2026-12-31"), /Ijazat/);
+  } finally { await db.close(); }
+});
+
+test("the admin switch turns the Salesman box on or off, and a switched-off business earns no commission on new bills", async () => {
+  const { db, as, sale } = await setup();
+  try {
+    const list = async () => (await db.query<{ r: { enabled: boolean; canCustom: boolean; canSwitch: boolean; members: unknown[] } }>("SELECT public.pos_list_salesmen() AS r")).rows[0]!.r;
+    await as(CASHIER, "view_pos create_sale");
+    await assert.rejects(db.query("SELECT public.pos_set_salesman_commission_on(true)"), /Ijazat/);
+    assert.equal((await list()).canSwitch, false);
+    await as(ALI, "manage_users view_pos");
+    await db.query("SELECT public.pos_set_salesman_commission_on(true)");
+    // On with no percentage set for anyone: the box still shows, with every active staff member.
+    const on = await list();
+    assert.equal(on.enabled, true);
+    assert.equal(on.canSwitch, true);
+    assert.equal(on.members.length, 2);
+    await db.query(`SELECT public.pos_set_salesman_commission('${ALI}', 10)`);
+    await db.query("SELECT public.pos_set_salesman_commission_on(false)");
+    await as(CASHIER, "view_pos create_sale");
+    assert.equal((await list()).enabled, false);
+    const off = await sale(", payload", `'sale', '${CASHIER}', '{"salesmanId":"${ALI}"}'`);
+    assert.equal(Number(off.commission_pct), 0);
+  } finally { await db.close(); }
+});
+
+test("only an admin or manager can type a custom commission % on a bill; it stays private and survives a re-save", async () => {
+  const { db, as, sale } = await setup();
+  const role = (r: string) => db.exec(`SET test.role = '${r}'`);
+  const payload = async (id: string) => JSON.stringify((await db.query<{ payload: unknown }>(`SELECT payload FROM public.pos_sales WHERE id = '${id}'`)).rows[0]!.payload);
+  const custom = async (id: string) => (await db.query<{ custom: boolean }>(`SELECT custom FROM public.pos_sale_commission WHERE sale_id = '${id}'`)).rows[0]?.custom;
+  const saved = async (id: string) => Number((await db.query<{ pct: string }>(`SELECT pct FROM public.pos_sale_commission WHERE sale_id = '${id}'`)).rows[0]!.pct);
+  try {
+    await as(ALI, "manage_users view_pos");
+    await db.query("SELECT public.pos_set_salesman_commission_on(true)");
+    await db.query(`SELECT public.pos_set_salesman_commission('${ALI}', 10)`);
+    // A cashier's typed percentage is ignored and removed from the bill.
+    await as(CASHIER, "view_pos create_sale"); await role("cashier");
+    const tried = await sale(", payload", `'sale', '${CASHIER}', '{"salesmanId":"${ALI}","commissionPct":"90"}'`);
+    assert.equal(Number(tried.commission_pct), 10);
+    assert.ok(!(await payload(tried.id)).includes("commissionPct"));
+    await assert.rejects(db.query(`SELECT public.pos_sale_custom_commission('${tried.id}')`), /Ijazat/);
+    // A manager sets 25% for a salesman with a percentage, and 7.5% for one without.
+    await role("manager");
+    const set = await sale(", payload", `'sale', '${CASHIER}', '{"salesmanId":"${ALI}","commissionPct":"25"}'`);
+    assert.equal(Number(set.commission_pct), 25);
+    assert.equal(await custom(set.id), true);
+    assert.ok(!(await payload(set.id)).includes("commissionPct"));
+    const none = await sale(", payload", `'sale', '${CASHIER}', '{"commissionPct":"7.5"}'`);
+    assert.equal(none.salesman_id, CASHIER);
+    assert.equal(Number(none.commission_pct), 7.5);
+    // Empty, out of range or junk means the usual percentage.
+    for (const bad of ["", "101", "abc"]) assert.equal(Number((await sale(", payload", `'sale', '${CASHIER}', '{"salesmanId":"${ALI}","commissionPct":"${bad}"}'`)).commission_pct), 10);
+    assert.equal(Number((await db.query<{ p: string }>(`SELECT public.pos_sale_custom_commission('${set.id}') AS p`)).rows[0]!.p), 25);
+    // A cashier re-saving that bill keeps the custom percentage, but cannot borrow it for another salesman.
+    await role("cashier");
+    const again = await sale(", payload", `'sale', '${CASHIER}', '{"salesmanId":"${ALI}","commissionFrom":"${set.id}"}'`);
+    assert.equal(Number(again.commission_pct), 25);
+    assert.ok(!(await payload(again.id)).includes("commissionFrom"));
+    const other = await sale(", payload", `'sale', '${CASHIER}', '{"commissionFrom":"${set.id}"}'`);
+    assert.equal(other.commission_pct, null);
+    // A manager re-saving with the box emptied goes back to the usual percentage; the return follows its bill.
+    await role("manager");
+    assert.equal(Number((await sale(", payload", `'sale', '${CASHIER}', '{"salesmanId":"${ALI}","commissionPct":"","commissionFrom":"${set.id}"}'`)).commission_pct), 10);
+    assert.equal(Number((await sale(", ref_sale_id", `'return', '${CASHIER}', '${set.id}'`)).commission_pct), 25);
+    // An estimate edited in place: the manager's percentage is kept privately, a cashier's is dropped.
+    await db.query(`UPDATE public.pos_sales SET payload = '{"commissionPct":"40"}' WHERE id = '${tried.id}'`);
+    assert.equal(await saved(tried.id), 40);
+    await role("cashier");
+    await db.query(`UPDATE public.pos_sales SET payload = '{"commissionPct":"99"}' WHERE id = '${tried.id}'`);
+    assert.equal(await saved(tried.id), 40);
+    assert.ok(!(await payload(tried.id)).includes("commissionPct"));
   } finally { await db.close(); }
 });

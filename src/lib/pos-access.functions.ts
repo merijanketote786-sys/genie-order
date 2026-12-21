@@ -216,13 +216,32 @@ export const payCommission = createServerFn({ method: "POST" })
     return { ok: true, duplicate: !!(res as { duplicate?: boolean } | null)?.duplicate };
   });
 
-/** Staff names for the billing Salesman box; `enabled` is true once any commission % is set. Never returns percentages. */
+/** Staff names for the billing Salesman box; `enabled` follows the admin's on/off switch. Never returns percentages. */
 export const listSalesmen = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { data, error } = await (context.supabase as Sb).rpc("pos_list_salesmen");
-    const r = (error ? {} : (data ?? {})) as { me?: string; enabled?: boolean; members?: { id: string; name: string }[] };
-    return { me: r.me ?? "", enabled: !!r.enabled, members: (r.members ?? []).map((m) => ({ id: String(m.id), name: String(m.name) })) };
+    const r = (error ? {} : (data ?? {})) as { me?: string; enabled?: boolean; canCustom?: boolean; canSwitch?: boolean; members?: { id: string; name: string }[] };
+    return { me: r.me ?? "", enabled: !!r.enabled, canCustom: !!r.canCustom, canSwitch: !!r.canSwitch, members: (r.members ?? []).map((m) => ({ id: String(m.id), name: String(m.name) })) };
+  });
+
+/** Admin switch: salesman commission on or off for the whole business. */
+export const setSalesmanCommissionOn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ on: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await (context.supabase as Sb).rpc("pos_set_salesman_commission_on", { _on: data.on });
+    if (error) throw new Error(error.message.includes("Ijazat") ? "Only an admin can turn salesman commission on or off." : "Could not change salesman commission. Please retry.");
+    return { ok: true };
+  });
+
+/** The custom % typed on a saved bill, for an admin/manager reopening it; null when the bill uses the usual %. */
+export const getSaleCustomCommission = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: pct, error } = await (context.supabase as Sb).rpc("pos_sale_custom_commission", { _id: data.id });
+    return { pct: error || pct == null ? null : Number(pct) };
   });
 
 export const cancelWithPin = createServerFn({ method: "POST" })

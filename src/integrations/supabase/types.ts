@@ -1554,17 +1554,20 @@ export type Database = {
       }
       pos_sale_commission: {
         Row: {
+          custom: boolean
           pct: number
           sale_id: string
           workspace_id: string
         }
         ComputedFields: never
         Insert: {
+          custom?: boolean
           pct: number
           sale_id: string
           workspace_id: string
         }
         Update: {
+          custom?: boolean
           pct?: number
           sale_id?: string
           workspace_id?: string
@@ -1801,6 +1804,7 @@ export type Database = {
           config: NonNullable<Json>
           mfg_pin_hash: string | null
           pin_hash: string | null
+          salesman_commission: boolean | null
           updated_at: string
           updated_by: string | null
           workspace_id: string
@@ -1810,6 +1814,7 @@ export type Database = {
           config?: NonNullable<Json>
           mfg_pin_hash?: string | null
           pin_hash?: string | null
+          salesman_commission?: boolean | null
           updated_at?: string
           updated_by?: string | null
           workspace_id?: string
@@ -1818,6 +1823,7 @@ export type Database = {
           config?: NonNullable<Json>
           mfg_pin_hash?: string | null
           pin_hash?: string | null
+          salesman_commission?: boolean | null
           updated_at?: string
           updated_by?: string | null
           workspace_id?: string
@@ -3327,6 +3333,8 @@ export type Database = {
         Args: { _from: string; _to: string }
         Returns: Json
       }
+      pos_sale_custom_commission: { Args: { _id: string }; Returns: number }
+      pos_salesman_commission_on: { Args: { _ws: string }; Returns: boolean }
       pos_save_cash_count: {
         Args: {
           _counted: number
@@ -3385,6 +3393,10 @@ export type Database = {
       }
       pos_set_salesman_commission: {
         Args: { _pct: number; _user: string }
+        Returns: undefined
+      }
+      pos_set_salesman_commission_on: {
+        Args: { _on: boolean }
         Returns: undefined
       }
       pos_store_allowed: { Args: { _store: string }; Returns: boolean }

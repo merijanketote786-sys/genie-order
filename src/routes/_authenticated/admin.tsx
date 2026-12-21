@@ -4,13 +4,14 @@ import { UsersList } from "@/components/admin/users-list";
 import { AdminWorkspaceSettings } from "@/components/admin-workspace-settings";
 import { AppShell } from "@/components/app-shell";
 import { MfgPinSettings } from "@/components/mfg-pin-settings";
+import { SalesmanCommissionSwitch } from "@/components/salesman-commission-switch";
 import { Button } from "@/components/ui/button";
 import { exportRecordsCsv, getAdminStats, getMyAccess } from "@/lib/admin.functions";
 import { getMySettings } from "@/lib/settings.functions";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { BarChart3, Building2, Crown, Download, FileText, LayoutGrid, Package, ReceiptText, Settings2, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, UserX, Users, Wallet } from "lucide-react";
+import { BarChart3, Building2, Crown, Download, FileText, LayoutGrid, Package, Percent, ReceiptText, Settings2, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, UserX, Users, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -105,7 +106,13 @@ function AdminPage() {
                     <>
                       <AdminWorkspaceSettings detailsOnly />
                       <MfgPinSettings />
-                      <PanelCard title="More settings" description="Printing, taxes, numbering, commission and backup live in POS Settings" icon={Settings2}>
+                      <PanelCard title="Salesman commission" description="Show or hide the Salesman box on the billing screen" icon={Percent}>
+                        <div className="space-y-2">
+                          <SalesmanCommissionSwitch />
+                          <p className="text-xs text-muted-foreground">Each person's percentage is set in POS Settings &gt; Users &amp; Permissions.</p>
+                        </div>
+                      </PanelCard>
+                      <PanelCard title="More settings" description="Printing, taxes, numbering, commission percentages and backup live in POS Settings" icon={Settings2}>
                         <Button asChild variant="outline"><Link to="/pos-settings">Open POS Settings</Link></Button>
                       </PanelCard>
                     </>
