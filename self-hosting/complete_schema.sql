@@ -6,6 +6,12 @@
 -- Database changes made after this snapshot are separate files in drizzle/migrations
 -- with a higher number; run those after this file, in number order.
 -- =====================================================================
+-- The whole file runs as one block that first removes the hidden carriage-return characters
+-- Windows adds when text is copied and pasted, so it runs the same from any computer.
+-- Either everything is created or, on an error, nothing is.
+DO $hbpos_run$
+BEGIN
+  EXECUTE replace($hbpos_schema_file$
 
 -- >>> FILE: supabase/migrations/20260913193151_70348bac-c34a-4e21-a168-5f4272e3a372.sql <<<
 CREATE TABLE public.products (
@@ -9403,3 +9409,5 @@ GRANT EXECUTE ON FUNCTION public.next_invoice_number() TO authenticated;
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('shared-docs', 'shared-docs', false, 10485760)
 ON CONFLICT (id) DO NOTHING;
+$hbpos_schema_file$, chr(13), '');
+END $hbpos_run$;
