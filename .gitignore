@@ -46,3 +46,6 @@ out2.txt
 # local secrets (never committed)
 .env.*.local
 *.local
+
+# production backups (contain customer data)
+backups/
