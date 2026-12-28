@@ -176,7 +176,7 @@ re-enable e-mail based rules, do not edit `is_platform_owner()`. Nothing in 0133
 ## 10. Demo account (0079 / 0133)
 
 - **Disabled by default.** 0079 seeded a demo admin login with a known password in every database that ran it. 0133 replaces its password with a
-  random one and bans it (`banned_until = infinity`). `post-apply-verify.sql` row "demo account disabled (banned) or absent" proves it.
+  random one and bans it (`banned_until = 2999-01-01`; never `infinity`, which makes Supabase Auth fail to list users). `post-apply-verify.sql` row "demo account disabled (banned) or absent" proves it.
 - **Never enable it on production.** The account is a workspace admin and its credentials are shared by every visitor. Anyone can sign in, change
   its password, fill its workspace with data or use it to probe the system. It must live only in a separate demo or staging project that holds no
   real customer data. The demo user can never manage accounts (server functions refuse it) and is not a platform owner, but that does not make

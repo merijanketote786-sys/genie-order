@@ -140,13 +140,13 @@ test("H7-1. the public demo login cannot authenticate any more: password replace
   const d = await one<{ pw: string; banned: string | null; ok: boolean }>(db, `SELECT encrypted_password pw, banned_until::text banned, (encrypted_password = crypt('hbpos-demo-2026', encrypted_password)) ok FROM auth.users WHERE id='${DEMO_USER_ID}'`);
   assert.notEqual(d.pw, "known-public-pw");
   assert.equal(d.ok, false);
-  assert.match(String(d.banned), /infinity/);
+  assert.match(String(d.banned), /^2999-01-01/);
   await assert.rejects(db.exec(`SELECT public.demo_account_set_enabled(true, 'short')`), /at least 12/);
   await db.exec(`SELECT public.demo_account_set_enabled(true, 'a-long-operator-chosen-pw')`);
   const e = await one<{ banned: string | null; ok: boolean }>(db, `SELECT banned_until::text banned, (encrypted_password = crypt('a-long-operator-chosen-pw', encrypted_password)) ok FROM auth.users WHERE id='${DEMO_USER_ID}'`);
   assert.equal(e.banned, null); assert.equal(e.ok, true);
   await db.exec(`SELECT public.demo_account_set_enabled(false)`);
-  assert.match(String((await one<{ b: string }>(db, `SELECT banned_until::text b FROM auth.users WHERE id='${DEMO_USER_ID}'`)).b), /infinity/);
+  assert.match(String((await one<{ b: string }>(db, `SELECT banned_until::text b FROM auth.users WHERE id='${DEMO_USER_ID}'`)).b), /^2999-01-01/);
   await db.close();
 });
 
@@ -204,5 +204,26 @@ test("H6-8. role assignment is enforced by the database (real 0015 guard): staff
   await as(db, C); // the real admin of C still works
   await db.exec(`UPDATE public.user_roles SET role='admin' WHERE user_id='${A}'`);
   assert.equal((await one<{ r: string }>(db, `SELECT role::text r FROM public.user_roles WHERE user_id='${A}'`)).r, "admin");
+  await db.close();
+});
+
+test("H6-9. current_workspace() stays SECURITY DEFINER: with the live profiles policies an admin gets a workspace, no recursion (staging rehearsal found INVOKER overflows the stack)", async () => {
+  const db = await fresh();
+  assert.equal((await one<{ d: boolean }>(db, "SELECT prosecdef d FROM pg_proc WHERE proname = 'current_workspace'")).d, true);
+  await db.exec(`
+    GRANT USAGE ON SCHEMA public, auth TO authenticated;
+    GRANT SELECT ON public.profiles, public.user_roles, public.signup_requests TO authenticated;
+    GRANT EXECUTE ON FUNCTION public.current_workspace(), public.has_role(uuid, public.app_role), auth.uid() TO authenticated;
+    ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY "Users can view own profile" ON public.profiles FOR SELECT TO authenticated USING (auth.uid() = id);
+    CREATE POLICY "Workspace admins can view profiles" ON public.profiles FOR SELECT TO authenticated
+      USING ((SELECT public.has_role(auth.uid(), 'admin'::public.app_role)) AND workspace_id = (SELECT public.current_workspace()));
+    INSERT INTO public.profiles VALUES ('${C}', '', true, '${C}', 'admin'), ('${B}', '', true, '${C}', 'staff');
+    INSERT INTO public.user_roles VALUES ('${C}', 'admin', '${C}') ON CONFLICT DO NOTHING;`);
+  await as(db, C);
+  await db.exec("SET ROLE authenticated");
+  assert.equal((await one<{ w: string }>(db, "SELECT public.current_workspace() w")).w, C);
+  assert.equal((await one<{ n: string }>(db, "SELECT count(*)::text n FROM public.profiles")).n, "2");   // the admin sees their own workspace's members
+  await db.exec("RESET ROLE");
   await db.close();
 });

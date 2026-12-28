@@ -11819,7 +11819,8 @@ REVOKE ALL ON FUNCTION public.pos_check_line_products(jsonb, text) FROM PUBLIC, 
 --         before) and can never become platform owner. grant_admin_for_owner_email becomes a no-op.
 -- H6  Mobile (phone) signups wait for owner approval, but that was only checked in the browser. current_workspace() now returns NULL for a
 --     signup that is still pending, so RLS and the SECURITY DEFINER RPCs refuse the session even when called directly.
--- H7  0079 created a public demo admin login (known password) in every database. This migration locks it: random password + banned.
+-- H7  0079 created a public demo admin login (known password) in every database. This migration locks it: random password + banned until 2999.
+--     (A finite date on purpose: Supabase Auth cannot read banned_until = infinity and then fails to list or load ANY user.)
 --     public.demo_account_set_enabled(boolean, text) (service_role only) re-enables it explicitly, with an operator-chosen password, on a
 --     demo / staging database only.
 -- Needs 0132. Not applied automatically.
@@ -11915,13 +11916,13 @@ END;
 $function$;
 
 -- ---------------------------------------------------------------- H6: pending signups are refused by the database
--- Same definition as before (SECURITY INVOKER, caller's own profile) plus: a phone signup that the owner has not approved yet has no
+-- Same definition as the newest earlier one (supabase baseline 20260916081713: SECURITY DEFINER, search_path public, caller's own profile) plus: a phone signup that the owner has not approved yet has no
 -- workspace. It mirrors flag_phone_signup (0055), which only creates a request for a user in their own workspace.
 CREATE OR REPLACE FUNCTION public.current_workspace()
 RETURNS uuid
 LANGUAGE sql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT p.workspace_id FROM public.profiles p
@@ -11933,7 +11934,7 @@ GRANT EXECUTE ON FUNCTION public.current_workspace() TO authenticated, service_r
 
 -- ---------------------------------------------------------------- H7: demo account is off unless an operator turns it on
 UPDATE auth.users
-SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = 'infinity'
+SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = '2999-01-01 00:00:00+00'
 WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
 
 CREATE OR REPLACE FUNCTION public.demo_account_set_enabled(_enabled boolean, _password text DEFAULT NULL)
@@ -11945,7 +11946,7 @@ BEGIN
     UPDATE auth.users SET encrypted_password = crypt(_password, gen_salt('bf')), banned_until = NULL
     WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
   ELSE
-    UPDATE auth.users SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = 'infinity'
+    UPDATE auth.users SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = '2999-01-01 00:00:00+00'
     WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
   END IF;
 END

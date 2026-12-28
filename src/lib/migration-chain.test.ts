@@ -147,7 +147,7 @@ async function world(through: number, opts: { skip?: string[]; ledger?: number[]
     if (opts.skip?.includes(sig)) continue;
     const m = /^public\.([a-z_0-9]+)\((.*)\)$/.exec(sig)!;
     const args = m[2] ? m[2].split(",").map((t, i) => `a${i} ${t}`).join(", ") : "";
-    await db.exec(`CREATE FUNCTION public.${m[1]}(${args}) RETURNS void LANGUAGE plpgsql AS $b$ BEGIN /* ${must.join(" ")} */ NULL; END $b$;
+    await db.exec(`CREATE FUNCTION public.${m[1]}(${args}) RETURNS void LANGUAGE plpgsql ${m[1] === "current_workspace" ? "SECURITY DEFINER" : ""} AS $b$ BEGIN /* ${must.join(" ")} */ NULL; END $b$;
       REVOKE ALL ON FUNCTION public.${m[1]}(${args}) FROM PUBLIC;`);
     if (grants.find((g) => g.sig === sig)?.want) await db.exec(`GRANT EXECUTE ON FUNCTION public.${m[1]}(${args}) TO authenticated;`);
   }

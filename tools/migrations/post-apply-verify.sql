@@ -115,7 +115,7 @@ checks AS (
   SELECT '0133 platform_owners: no policy for clients (closed by RLS)', to_regclass('public.platform_owners') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'platform_owners')
   FROM p WHERE p.thr >= 133
   UNION ALL
-  SELECT '0133 current_workspace is SECURITY INVOKER (as before)', coalesce((SELECT NOT prosecdef FROM pg_proc WHERE oid = to_regprocedure('public.current_workspace()')), false)
+  SELECT '0133 current_workspace is SECURITY DEFINER (as before; INVOKER would recurse through the profiles policies)', coalesce((SELECT prosecdef FROM pg_proc WHERE oid = to_regprocedure('public.current_workspace()')), false)
   FROM p WHERE p.thr >= 133
   UNION ALL
   -- 0133 backfill: only when the operator names the owner's address
