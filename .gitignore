@@ -42,3 +42,7 @@ dev-server.err
 dev-server.pid
 out2.txt
 *.bak
+
+# local secrets (never committed)
+.env.*.local
+*.local

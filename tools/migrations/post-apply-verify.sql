@@ -134,7 +134,8 @@ checks AS (
   -- no second copy of an entry point under another argument list (a stale overload would be reachable by name)
   SELECT 'single definition: ' || n,
          (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = n) = 1
-  FROM (VALUES ('pos_save_sale'), ('pos_save_doc_v3'), ('pos_check_sale_payload'), ('pos_move_stock'), ('pos_save_purchase'), ('pos_save_unlinked_return')) v(n)
+  FROM (VALUES ('pos_save_sale', 0), ('pos_save_doc_v3', 0), ('pos_check_sale_payload', 122), ('pos_move_stock', 0), ('pos_save_purchase', 0), ('pos_save_unlinked_return', 0)) v(n, from_mig), p
+  WHERE p.thr >= v.from_mig   -- pos_check_sale_payload only exists from 0122 on
   UNION ALL
   -- the ledger agrees with the target: right number of rows, newest stamp is `through`, stamps unique and in order
   SELECT 'ledger: ' || :'expected_count' || ' rows recorded',

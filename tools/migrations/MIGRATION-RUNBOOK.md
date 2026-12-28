@@ -217,12 +217,18 @@ every table / function that migrations 0062-0120 create exists, with 61 public t
 present. Conclusion: production stands at 0120 and has never had a ledger. 0121-0133 (13 migrations) are still to be applied. Nothing has been applied.
 
 **Order for any such database (staging first, production only after staging sign-off):**
-1. Prove the state: `post-apply-verify.sql -v through=0120 ...` (ledger rows fail only because there is no ledger yet; every definition row must pass).
+1. Prove the state: `post-apply-verify.sql` needs the ledger table to exist, so first create it EMPTY
+   (`CREATE SCHEMA IF NOT EXISTS drizzle; CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);`),
+   then run it with `-v through=0120 -v expected_count=121 -v expected_when=1797883721225`: only the two ledger rows may fail; every definition row must pass.
 2. Create the ledger once: `npx tsx tools/migrations/seed-ledger-baseline.ts --through 0120 > ledger-0120.sql`, read it, run it (it is one transaction,
    refuses to run if the ledger has any row, and checks the row count and the newest stamp itself). Rows = journal `when`; hash = manifest sha256.
 3. Re-run `post-apply-verify.sql -v through=0120 -v expected_count=121 -v expected_when=1797883721225`: everything passes, including the ledger rows.
 4. Apply 0121-0133 as ONE batch with `drizzle-kit migrate` (Drizzle sees the ledger at 0120 and runs only the newer ones), then
    `post-apply-verify.sql -v through=0133 -v expected_count=134 -v expected_when=1798010000000`.
+
+**Rehearsal done on staging (HB POS STAGING), evidence:** the 0120 snapshot loaded in 18 s to 61 public tables and 169 functions (identical to production's 61 / 169);
+empty ledger + verify through 0120 (only the 2 ledger rows failed) -> seed 121 rows -> verify OK (8 checks) -> `drizzle-kit migrate` applied 0121-0133 in one batch
+-> `post-apply-verify.sql` through 0133: ALL CHECKS OK (89 checks), ledger 134 rows, newest 1798010000000, demo account banned, platform_owners empty.
 
 **Staging rehearsal that mirrors production:** build the older snapshot WITHOUT touching the committed file:
 `npx tsx tools/migrations/build-fresh-install.ts --through 0120 --out <scratch-file>` (`--write` together with `--through` is refused), load it into the
