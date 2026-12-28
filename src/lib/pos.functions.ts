@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
+import { normalizeName, resolveLineProducts } from "./product-mapping";
 
 const money = z.number().min(0).max(1e9);
 const docInput = z.object({
@@ -26,6 +27,10 @@ const docInput = z.object({
     .array(
       z.object({
         name: z.string().max(300),
+        /** The product this line was picked from. The database checks it belongs to this firm. */
+        productId: z.string().uuid().optional(),
+        /** An intentional custom / non-inventory line (service, charge). Without a product id, a line is refused unless this is true. */
+        custom: z.boolean().optional(),
         unit: z.string().max(60).optional(),
         rateType: z.string().max(20).optional(),
         qty: z.number().min(0).max(1e7),
@@ -43,6 +48,8 @@ const docInput = z.object({
   ui: z.unknown().optional(),
   /** Idempotency key — double click / retry par duplicate bill nahi banta */
   clientRef: z.string().uuid().optional(),
+  /** Manager PIN typed to unlock rate/discount changes for this bill; the database verifies it and never stores it. */
+  managerPin: z.string().regex(/^\d{4,8}$/).optional(),
 });
 export type PosDocInput = z.infer<typeof docInput>;
 
@@ -52,9 +59,15 @@ export const savePosDoc = createServerFn({ method: "POST" })
   .validator((d: unknown) => docInput.parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
-    const names = [...new Set(data.items.map((s) => s.name))];
-    const { data: prods } = names.length ? await supabase.from("products").select("id, name").eq("scope", "pos").in("name", names) : { data: [] };
-    const idOf = new Map<string, string>((prods ?? []).map((p: { id: string; name: string }) => [p.name, p.id]));
+    // A line without a product id is refused by the database unless it is explicitly marked custom (migration 0132).
+    // Product ids: a line keeps the id it was picked with. Only a line without one (older held bill / queued entry) is matched by name,
+    // by the same normalised name the database indexes; two products for one name is refused, never guessed. The database then rejects
+    // any id that is not a product of this firm and any unmatched line that is really a catalog item (migration 0131).
+    const needName = data.items.filter((s) => !s.productId);
+    const names = [...new Set(needName.map((s) => normalizeName(s.name)))];
+    const { data: prods } = names.length ? await supabase.from("products").select("id, name, normalized_name").eq("scope", "pos").in("normalized_name", names) : { data: [] };
+    const { data: srcItems } = needName.length && data.convertFromId ? await supabase.from("pos_sale_items").select("name, product_id").eq("sale_id", data.convertFromId) : { data: [] };
+    const productIds = resolveLineProducts(data.items, (prods ?? []) as { id: string; name: string; normalized_name: string }[], (srcItems ?? []) as { name: string; product_id: string | null }[]);
     // Re-saving a bill keeps its salesman unless one was chosen again, so an edit by someone else never moves the commission.
     let ui = data.ui ?? null;
     const picked = ui && typeof ui === "object" ? (ui as Record<string, unknown>)["salesmanId"] : undefined;
@@ -74,6 +87,7 @@ export const savePosDoc = createServerFn({ method: "POST" })
         doc_type: data.docType,
         doc_number: data.docNumber ?? "",
         client_ref: data.clientRef ?? "",
+        manager_pin: data.managerPin ?? "",
         convert_from_id: data.convertFromId ?? "",
         customer_id: data.customerId ?? "",
         customer_name: data.customerName ?? "",
@@ -89,8 +103,9 @@ export const savePosDoc = createServerFn({ method: "POST" })
         invoice_text: data.invoiceText ?? "",
         payments: data.payments,
         ui,
-        items: data.items.map((i) => ({
-          product_id: idOf.get(i.name) ?? null,
+        items: data.items.map((i, n) => ({
+          product_id: productIds[n]?.id ?? null,
+          ...(productIds[n]?.custom ? { custom: true } : {}),
           name: i.name,
           unit: i.unit ?? null,
           rate_type: i.rateType ?? null,
@@ -109,6 +124,9 @@ export const savePosDoc = createServerFn({ method: "POST" })
       console.error("pos_save_sale", error);
       throw new Error(friendlyDbError(error, "Unable to save invoice."));
     }
+    // A refused manager PIN comes back as a result (not an error) so the server can keep its failed-attempt count.
+    const refused = res as { pin_rejected?: boolean; error?: string };
+    if (refused.pin_rejected) throw new Error(refused.error || "Incorrect manager PIN");
     const r = res as { id: string; number: string; payment_status: string; duplicate?: boolean; change?: number };
     return { ok: true, id: r.id, invoiceNumber: r.number, paymentStatus: r.payment_status, duplicate: !!r.duplicate, change: Number(r.change ?? 0) };
   });

@@ -19,6 +19,7 @@ import { SupportWhatsAppButton } from "@/components/support-whatsapp";
 import { SUPPORT_TEXT } from "@/lib/support";
 import { AndroidDownloadButton } from "@/components/android-download";
 import { WindowsDownloadButton } from "@/components/windows-download";
+import { demoConfig } from "@/lib/demo-guard";
 
 function PlansHeader() {
   const plans = useQuery(plansQuery);
@@ -101,9 +102,9 @@ export const Route = createFileRoute("/auth")({
 
 type Mode = "signin" | "signup" | "forgot";
 
-// Shared demo workspace credentials — intentionally public so any visitor can try the POS.
-const DEMO_EMAIL = "demo@hbpos.demo";
-const DEMO_PASSWORD = "hbpos-demo-2026";
+// The demo is OFF unless the build enables it (VITE_DEMO_ENABLED / VITE_DEMO_EMAIL / VITE_DEMO_PASSWORD). No credentials live in the source,
+// and production databases keep the demo account disabled (migration 0133).
+const DEMO = demoConfig(import.meta.env as Record<string, string | undefined>);
 
 function AuthPage() {
   const navigate = useNavigate();
@@ -178,11 +179,11 @@ function AuthPage() {
 
   // One shared demo workspace — real login, sample data, no signup needed.
   const startDemo = async () => {
-    if (busy) return;
+    if (busy || !DEMO) return;
     setBusy(true);
     busyRef.current = true;
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
+      const { error } = await supabase.auth.signInWithPassword({ email: DEMO.email, password: DEMO.password });
       if (error) throw error;
       toast.info("Demo POS opened — sample data; try everything freely.");
     } catch (err) {
@@ -437,7 +438,7 @@ function AuthPage() {
             )}
           </div>
 
-          {mode !== "forgot" ? (
+          {mode !== "forgot" && DEMO ? (
             <div className="mt-5 rounded-2xl border border-gold/40 bg-gold/10 p-3 sm:p-4">
               <p className="text-xs text-muted-foreground">
                 New here? Explore the full POS with sample data — no account needed.

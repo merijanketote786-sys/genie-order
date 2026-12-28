@@ -1,50 +1,38 @@
 /**
- * Offline outbox for POS writes. When the device is offline, a save is stored
- * on the device (IndexedDB) and replayed through the same server function when
- * internet returns. Every payload carries a clientRef, so a retry never posts twice.
+ * Offline outbox for POS writes (H4). When the device is offline, a save is stored on the device (IndexedDB), bound to the user,
+ * firm and store that made it, and replayed through the same server function when internet returns - only for that same identity,
+ * and only for actions the database can dedupe (see offline-registry.ts). Every typed save carries a clientRef, so a retry never posts twice.
+ * The rules live in offline-queue.ts / offline-identity.ts; this file wires them to the browser, the session and the server functions.
  */
-import { get, set } from "idb-keyval";
 import { useEffect, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { savePosDoc } from "@/lib/pos.functions";
 import { savePurchase, savePurchaseOrder, saveSalesReturn, saveUnlinkedSalesReturn } from "@/lib/business.functions";
-import { getSelectedStoreId, setStoreOverride } from "@/lib/pos-store-client";
+import { ALL_STORES_ID, getSelectedStoreId } from "@/lib/pos-store-client";
+import { createLockRunner, createEngine, createOfflineFetch, type FlushResult, type TypedKind } from "@/lib/offline-queue";
+import { createOutboxStore, idbKV, idbLegacySource, type OutboxStore } from "@/lib/offline-outbox-store";
+import { isUuid, type HoldReason, type OutboxKind, type OutboxRecord, type StoreFacts } from "@/lib/offline-identity";
 
-export type OutboxKind = "posDoc" | "purchase" | "purchaseOrder" | "salesReturn" | "unlinkedReturn" | "raw";
-export type OutboxItem = {
-  id: string;
-  kind: OutboxKind;
-  label: string;
-  number: string;
-  storeId: string;
-  data: Record<string, unknown>;
-  /** kind "raw": the exact server request, replayed with a fresh sign-in token. */
-  raw?: { url: string; body: string; headers: Record<string, string> };
-  createdAt: string;
-  error?: string;
-};
+export type { OutboxKind };
+export type OutboxItem = OutboxRecord;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const FNS: Record<Exclude<OutboxKind, "raw">, (a: { data: any }) => Promise<unknown>> = {
-  posDoc: savePosDoc,
-  purchase: savePurchase,
-  purchaseOrder: savePurchaseOrder,
-  salesReturn: saveSalesReturn,
-  unlinkedReturn: saveUnlinkedSalesReturn,
+type Fn = (a: { data: any; fetch?: typeof fetch }) => Promise<unknown>;
+const FNS: Record<TypedKind, Fn> = {
+  posDoc: savePosDoc as Fn,
+  purchase: savePurchase as Fn,
+  purchaseOrder: savePurchaseOrder as Fn,
+  salesReturn: saveSalesReturn as Fn,
+  unlinkedReturn: saveUnlinkedSalesReturn as Fn,
 };
 
-const KEY = "pos-outbox-v1";
 const EVT = "pos-outbox-change";
+const IDENT_KEY = "hbpos-identity-v1";
+const OFFLINE_BUILD = import.meta.env.VITE_OFFLINE === "1";
+const OFFLINE_WS = "offline-local"; // the desktop offline build has one local user and one local firm
+const OFFLINE_STORE = "offline-local-store"; // ...and one local store
 let syncing = false;
 let qc: QueryClient | null = null;
-
-export async function readOutbox(): Promise<OutboxItem[]> {
-  try { return ((await get(KEY)) as OutboxItem[] | undefined) ?? []; } catch { return []; }
-}
-async function writeOutbox(items: OutboxItem[]) {
-  await set(KEY, items);
-  window.dispatchEvent(new Event(EVT));
-}
 
 export function isOnline() {
   return typeof navigator === "undefined" ? true : navigator.onLine;
@@ -80,65 +68,172 @@ export function nextOfflineNumber(): string {
   return `${getDevicePrefix()}-${String(seq).padStart(4, "0")}`;
 }
 
+// ---------- Identity (who is signed in, which firm) ----------
+/** The signed-in user per the saved sign-in (works offline). Stamps new entries. */
+async function localUserId(): Promise<string | null> {
+  try {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user?.id) return data.session.user.id;
+  } catch { /* fall through to the saved sign-in */ }
+  return storedOfflineUser()?.id ?? null;
+}
+/** The user of a LIVE session (null when signed out). Decides whether anything may be replayed. */
+async function sessionUserId(): Promise<string | null> {
+  try {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data } = await supabase.auth.getSession();
+    return data.session?.user?.id ?? null;
+  } catch { return null; }
+}
+type IdentEntry = { workspaceId: string; defaultStoreId?: string | null; stores?: string[]; at: number };
+function readIdentityCache(): Record<string, IdentEntry> {
+  try { return JSON.parse(localStorage.getItem(IDENT_KEY) ?? "{}") ?? {}; } catch { return {}; }
+}
+function cachedWorkspace(userId: string): string | null {
+  if (OFFLINE_BUILD) return OFFLINE_WS;
+  const v = readIdentityCache()[userId]?.workspaceId;
+  return typeof v === "string" && v ? v : null;
+}
+/** The user's server-confirmed default store and allowed stores, as last learned online. Null = never confirmed. */
+function storeFacts(userId: string): StoreFacts | null {
+  if (OFFLINE_BUILD) return { defaultStoreId: OFFLINE_STORE, stores: [OFFLINE_STORE] };
+  const e = readIdentityCache()[userId];
+  if (!e || !Array.isArray(e.stores)) return null;
+  return { defaultStoreId: typeof e.defaultStoreId === "string" ? e.defaultStoreId : null, stores: e.stores.filter((s): s is string => typeof s === "string") };
+}
+function cacheIdentity(r: { userId: string; workspaceId: string; defaultStoreId: string | null; stores: string[] }) {
+  try { localStorage.setItem(IDENT_KEY, JSON.stringify({ ...readIdentityCache(), [r.userId]: { workspaceId: r.workspaceId, defaultStoreId: r.defaultStoreId, stores: r.stores, at: Date.now() } })); } catch { /* storage unavailable */ }
+}
+async function liveIdentity(): Promise<{ userId: string; workspaceId: string }> {
+  if (OFFLINE_BUILD) return { userId: (await sessionUserId()) ?? "", workspaceId: OFFLINE_WS };
+  const { getMyIdentity } = await import("@/lib/identity.functions");
+  const r = await getMyIdentity();
+  cacheIdentity(r);
+  return r;
+}
+/** Online + signed in: ask the server which firm this user is in and remember it on this device (needed before saving offline). */
+export async function refreshIdentity(): Promise<{ userId: string; workspaceId: string } | null> {
+  if (!isOnline()) return null;
+  try { return (await sessionUserId()) ? await liveIdentity() : null; } catch { return null; }
+}
+
+// ---------- Replay transport ----------
+/** A fetch for ONE replayed request: states the identity the entry expects, never queues anything. */
+function replayFetch(ctx: { expectUser: string; expectWs: string; store: string }): typeof fetch {
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-pos-replay", "1");
+    headers.set("x-pos-expect-user", ctx.expectUser);
+    headers.set("x-pos-expect-ws", ctx.expectWs);
+    // Always the exact store saved with the entry. Never a default, never the store selected at replay time.
+    headers.set("x-pos-store", ctx.store);
+    headers.set("x-pos-expect-store", ctx.store);
+    return fetch(input, { ...init, headers });
+  };
+}
+
+async function send(rec: OutboxRecord, ctx: { expectUser: string; expectWs: string; store: string; pin: string | null }) {
+  const f = replayFetch(ctx);
+  if (rec.kind === "raw" && rec.raw) {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data } = await supabase.auth.getSession();
+    const headers = new Headers(rec.raw.headers);
+    if (data.session?.access_token) headers.set("authorization", `Bearer ${data.session.access_token}`);
+    const res = await f(rec.raw.url, { method: "POST", body: rec.raw.body, headers });
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      const m = t.match(/"message"\s*:\s*"([^"]{1,200})"/);
+      throw new Error(m?.[1] ?? `Server rejected this entry (${res.status})`);
+    }
+    return;
+  }
+  await FNS[rec.kind as TypedKind]({ data: ctx.pin ? { ...rec.data, managerPin: ctx.pin } : rec.data, fetch: f });
+}
+
+// ---------- The engine (created in the browser only) ----------
+let _store: OutboxStore | null = null;
+function outboxStore(): OutboxStore { return (_store ??= createOutboxStore(idbKV())); }
+let _engine: ReturnType<typeof createEngine> | null = null;
+function engine() {
+  return (_engine ??= createEngine({
+    store: outboxStore(),
+    lock: createLockRunner(typeof navigator !== "undefined" ? (navigator as unknown as { locks?: never }).locks : undefined),
+    now: () => Date.now(),
+    isOnline,
+    newId: () => crypto.randomUUID(),
+    isNetworkError,
+    localUserId, cachedWorkspace, storeFacts, sessionUserId, liveIdentity, send,
+    changed: () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(EVT)); },
+    nextNumber: nextOfflineNumber,
+  }));
+}
+
+/** The store the user has selected (a concrete id), or null = none selected. The engine resolves null to the confirmed default and refuses anything not allowed. */
+function storeForQueue(): string | null {
+  const id = getSelectedStoreId();
+  if (id === ALL_STORES_ID) throw new Error("Select a specific store before saving offline");
+  return isUuid(id) ? id : null;
+}
+
 // ---------- Run now, or queue when offline ----------
 export type Queued = { queued: true; number: string };
 
-export async function runOrQueue<T>(kind: OutboxKind, data: Record<string, unknown>, opts: { label: string; numberField?: string }): Promise<T | Queued> {
+export async function runOrQueue<T>(kind: TypedKind, data: Record<string, unknown>, opts: { label: string; numberField?: string }): Promise<T | Queued> {
+  // The server dedupes on this reference, so it must exist BEFORE the first attempt: a retry after a lost answer can then never post twice.
+  const withRef = { ...data, clientRef: isUuid(data.clientRef) ? data.clientRef : crypto.randomUUID() };
   if (isOnline()) {
-    try { return (await FNS[kind as Exclude<OutboxKind, "raw">]({ data })) as T; } catch (e) { if (!isNetworkError(e)) throw e; }
+    try { return (await FNS[kind]({ data: withRef })) as T; } catch (e) { if (!isNetworkError(e)) throw e; }
   }
-  const number = opts.numberField && typeof data[opts.numberField] === "string" && data[opts.numberField]
-    ? String(data[opts.numberField])
-    : nextOfflineNumber();
-  const payload = opts.numberField ? { ...data, [opts.numberField]: number } : data;
-  const items = await readOutbox();
-  items.push({ id: crypto.randomUUID(), kind, label: opts.label, number, storeId: getSelectedStoreId(), data: payload, createdAt: new Date().toISOString() });
-  await writeOutbox(items);
-  return { queued: true, number };
+  const q = await engine().enqueueTyped(kind, withRef, { label: opts.label, numberField: opts.numberField, storeId: storeForQueue() });
+  return { queued: true, number: q.number };
 }
 
 export function isQueued(r: unknown): r is Queued {
   return !!r && typeof r === "object" && (r as Queued).queued === true;
 }
 
-export async function removeOutboxItem(id: string) {
-  await writeOutbox((await readOutbox()).filter((i) => i.id !== id));
+/** Discards one of the signed-in user's OWN entries (never someone else's). */
+export async function removeOutboxItem(id: string): Promise<boolean> {
+  return engine().discardOwn(id, await localUserId());
 }
 
-export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
-  if (syncing || !isOnline()) return { sent: 0, failed: 0 };
+/** The signed-in user's own entries. */
+export async function readOutbox(): Promise<OutboxItem[]> {
+  try { return (await engine().summary({ userId: await localUserId(), workspaceId: null })).own; } catch { return []; }
+}
+
+/** How many entries the signed-in user still has on this device (any firm). Other accounts' entries are not counted. */
+export async function ownPendingCount(): Promise<number> {
+  try { return await engine().ownPendingCount(await localUserId()); } catch { return 0; }
+}
+
+export async function flushOutbox(opts: { manual?: boolean; onlyId?: string } = {}): Promise<FlushResult> {
+  if (syncing) return { sent: 0, failed: 0, held: 0, skipped: "busy" };
   syncing = true;
-  window.dispatchEvent(new Event(EVT));
-  let sent = 0, failed = 0;
-  try {
-    for (const item of await readOutbox()) {
-      try {
-        setStoreOverride(item.storeId || null);
-        if (item.kind === "raw" && item.raw) await replayRaw(item.raw);
-        else await FNS[item.kind as Exclude<OutboxKind, "raw">]({ data: item.data });
-        await writeOutbox((await readOutbox()).filter((i) => i.id !== item.id));
-        sent++;
-      } catch (e) {
-        if (isNetworkError(e)) break;
-        failed++;
-        const msg = e instanceof Error ? e.message : "Sync failed";
-        await writeOutbox((await readOutbox()).map((i) => (i.id === item.id ? { ...i, error: msg } : i)));
-      } finally {
-        setStoreOverride(null);
-      }
-    }
-  } finally {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVT));
+  let r: FlushResult = { sent: 0, failed: 0, held: 0 };
+  try { r = await engine().flush(opts); }
+  finally {
     syncing = false;
-    window.dispatchEvent(new Event(EVT));
-    if (sent && qc) void qc.invalidateQueries();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(EVT));
+    if (r.sent && qc) void qc.invalidateQueries();
   }
-  return { sent, failed };
+  return r;
 }
 
-/** Call once on the client: auto-sync on reconnect and every 60s. */
+/** A bill the server refused because it needs a manager (rate or discount): a manager types the PIN once, here, and the bill is retried now. */
+export async function retryOutboxItemWithPin(id: string, pin: string): Promise<FlushResult> {
+  if (!/^\d{4,8}$/.test(pin)) throw new Error("Enter the manager PIN (4 to 8 digits)");
+  engine().vault.hold(id, pin); // memory only
+  return flushOutbox({ manual: true, onlyId: id });
+}
+
+/** Call once on the client: copy old untagged entries into quarantine, then auto-sync on reconnect and every 60s. */
 export function startOfflineSync(queryClient: QueryClient) {
   qc = queryClient;
-  const run = () => { void flushOutbox(); };
+  void outboxStore().migrateLegacy(idbLegacySource).then(() => window.dispatchEvent(new Event(EVT))).catch(() => { /* retried on the next start */ });
+  const run = () => { void refreshIdentity().finally(() => { void flushOutbox(); }); };
   // Right after reconnecting the link is often not usable yet, so try again shortly instead of waiting a minute.
   const timers: number[] = [];
   const onOnline = () => { run(); timers.push(window.setTimeout(run, 5_000), window.setTimeout(run, 20_000)); };
@@ -148,17 +243,50 @@ export function startOfflineSync(queryClient: QueryClient) {
   return () => { window.removeEventListener("online", onOnline); window.clearInterval(t); timers.forEach((x) => window.clearTimeout(x)); };
 }
 
-export function useOutboxStatus() {
-  const [s, setS] = useState({ online: true, syncing: false, items: [] as OutboxItem[], prefix: "" });
+export type OutboxView = {
+  online: boolean; syncing: boolean; prefix: string;
+  /** Only the signed-in user's own entries. */
+  items: OutboxItem[];
+  /** Why an own entry is held right now (other firm, no session...). */
+  holds: Record<string, HoldReason>;
+  /** Entries of other accounts on this device: a count only. */
+  otherAccounts: number;
+  /** Old untagged entries kept in quarantine: a count only. */
+  legacy: number;
+  /** false = this browser cannot run the cross-tab lock, so automatic sync is off. */
+  syncAvailable: boolean;
+};
+
+export function useOutboxStatus(): OutboxView {
+  const [s, setS] = useState<OutboxView>({ online: true, syncing: false, items: [], holds: {}, otherAccounts: 0, legacy: 0, prefix: "", syncAvailable: true });
   useEffect(() => {
-    const load = async () => setS({ online: isOnline(), syncing, items: await readOutbox(), prefix: getDevicePrefix() });
+    let alive = true;
+    const load = async () => {
+      let view: Partial<OutboxView> = {};
+      try {
+        const userId = await localUserId();
+        const sum = await engine().summary({ userId, workspaceId: userId ? cachedWorkspace(userId) : null });
+        view = { items: sum.own, holds: Object.fromEntries(sum.holds), otherAccounts: sum.otherAccounts, legacy: sum.legacy };
+      } catch { view = { items: [], holds: {}, otherAccounts: 0, legacy: 0 }; }
+      if (alive) setS((p) => ({ ...p, ...view, online: isOnline(), syncing, prefix: getDevicePrefix(), syncAvailable: typeof navigator !== "undefined" && !!(navigator as unknown as { locks?: unknown }).locks } as OutboxView));
+    };
     void load();
     window.addEventListener(EVT, load);
     window.addEventListener("online", load);
     window.addEventListener("offline", load);
-    return () => { window.removeEventListener(EVT, load); window.removeEventListener("online", load); window.removeEventListener("offline", load); };
+    return () => { alive = false; window.removeEventListener(EVT, load); window.removeEventListener("online", load); window.removeEventListener("offline", load); };
   }, []);
   return s;
+}
+
+/**
+ * Old untagged entries, exactly as they were saved (only PIN / token fields removed). The caller MUST have asked the person to confirm:
+ * the file holds customers' names, phones and bills. Nothing is deleted or replayed by exporting.
+ */
+export async function exportLegacyEntries(): Promise<{ filename: string; json: string; count: number }> {
+  const list = await outboxStore().legacyList();
+  const json = JSON.stringify({ kind: "hbpos-legacy-outbox-export", exportedAt: new Date().toISOString(), count: list.length, entries: list.map((e) => e.original) }, null, 2);
+  return { filename: `hbpos-legacy-offline-entries-${new Date().toISOString().slice(0, 10)}.json`, json, count: list.length };
 }
 
 // ---------- Offline sign-in ----------
@@ -250,38 +378,23 @@ export async function savePagesForOffline(paths: string[]) {
   } catch { /* ignore */ }
 }
 
-// ---------- Generic offline queue for any allowed save (via fetch) ----------
-async function replayRaw(raw: NonNullable<OutboxItem["raw"]>) {
-  const { supabase } = await import("@/integrations/supabase/client");
-  const { data } = await supabase.auth.getSession();
-  const headers = new Headers(raw.headers);
-  if (data.session?.access_token) headers.set("authorization", `Bearer ${data.session.access_token}`);
-  const res = await fetch(raw.url, { method: "POST", body: raw.body, headers });
-  if (!res.ok) {
-    const t = await res.text().catch(() => "");
-    const m = t.match(/"message"\s*:\s*"([^"]{1,200})"/);
-    throw new Error(m?.[1] ?? `Server rejected this entry (${res.status})`);
-  }
-}
-
-/** Custom fetch for server calls: when offline, allowed saves are stored and a "queued" answer is returned. */
+// ---------- Offline-capable fetch for server calls ----------
+/** Custom fetch for server calls: when a call fails for lack of internet, only allow-listed, replay-safe saves are stored (see offline-registry.ts). */
 export const offlineFetch: typeof fetch = async (input, init) => {
-  const method = (init?.method ?? "GET").toUpperCase();
-  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  const canQueue = method === "POST" && typeof init?.body === "string";
-  if (isOnline() || !canQueue) {
-    try { return await fetch(input, init); } catch (e) { if (!canQueue || !isNetworkError(e)) throw e; }
+  const canQueue = (init?.method ?? "GET").toUpperCase() === "POST" && typeof init?.body === "string";
+  let failure: unknown = null;
+  if (!canQueue || isOnline()) {
+    try { return await fetch(input, init); } catch (e) { if (!canQueue || !isNetworkError(e)) throw e; failure = e; }
   }
-  const { queueLabelFor } = await import("@/lib/offline-registry");
-  const label = queueLabelFor(url);
-  if (!label) throw new Error("No internet — this action needs internet. Please try again when online.");
-  const headers: Record<string, string> = {};
-  new Headers(init?.headers).forEach((v, k) => { if (k !== "authorization") headers[k] = v; });
-  const number = nextOfflineNumber();
-  const items = await readOutbox();
-  items.push({ id: crypto.randomUUID(), kind: "raw", label, number, storeId: headers["x-pos-store"] ?? "", data: {}, raw: { url, body: init!.body as string, headers }, createdAt: new Date().toISOString() });
-  await writeOutbox(items);
-  void import("sonner").then(({ toast }) => toast.info(`No internet — ${label} ${number} saved on this device. It will sync automatically.`));
-  const answer = { queued: true, offline: true, number, invoiceNumber: number, id: "", ok: true };
-  return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
+  // Only reached when a save could not be sent for lack of internet.
+  const { queueLabelFor, queueModeFor } = await import("@/lib/offline-registry");
+  const f = createOfflineFetch({
+    fetch: () => Promise.reject(failure ?? new TypeError("Failed to fetch")),
+    isOnline, isNetworkError,
+    modeFor: queueModeFor, labelFor: queueLabelFor,
+    engine: engine(),
+    storeFromHeaders: (h) => { const v = h.get("x-pos-store"); return isUuid(v) ? v : null; }, // null = none chosen; the engine resolves the confirmed default
+    onQueued: (label, number) => { void import("sonner").then(({ toast }) => toast.info(`No internet — ${label} ${number} saved on this device. It will sync automatically.`)); },
+  });
+  return f(input, init);
 };

@@ -76,8 +76,10 @@ export const verifyMfgPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ pin: z.string().max(8) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: ok } = await (context.supabase as Sb).rpc("pos_verify_mfg_pin", { _pin: data.pin });
-    return { ok: !!ok };
+    // pos_mfg_pin_check counts wrong attempts on the server and locks the user after too many.
+    const { data: r } = await (context.supabase as Sb).rpc("pos_mfg_pin_check", { _pin: data.pin });
+    const res = (r ?? {}) as { ok?: boolean; locked?: boolean; retry_after?: number };
+    return { ok: !!res.ok, ...(res.locked ? { locked: true, retryAfter: Number(res.retry_after ?? 60) } : {}) };
   });
 
 export const setMfgPin = createServerFn({ method: "POST" })

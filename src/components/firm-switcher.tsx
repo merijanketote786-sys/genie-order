@@ -1,13 +1,15 @@
+import { reauthForFirmPinRecovery } from "@/lib/firm-pin-recovery.functions";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Building2, Lock, Plus } from "lucide-react";
-import { del } from "idb-keyval";
+import { del, keys } from "idb-keyval";
 import { supabase } from "@/integrations/supabase/client";
 import { listMyFirms } from "@/lib/firms.functions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { readOutbox, isOnline } from "@/lib/offline-sync";
+import { ownPendingCount, isOnline } from "@/lib/offline-sync";
+import { clearAllSavedCaches } from "@/lib/query-cache-scope";
 import { setSelectedStoreId } from "@/lib/pos-store-client";
 
 type Firm = { id: string; name: string; current: boolean; has_pin: boolean };
@@ -15,10 +17,13 @@ const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, args?: Record
 
 /** Fully reloads the app inside the chosen firm so no data from the previous firm stays on screen. */
 async function enterFirm(id: string, pin?: string) {
-  const { error } = await rpc("pos_switch_firm", { _id: id, _pin: pin ?? null });
+  // The guarded function counts wrong PINs on the server; a refusal comes back as a result, not an error.
+  const { data, error } = await rpc("pos_switch_firm_guarded", { _id: id, _pin: pin ?? null });
   if (error) throw new Error(error.message);
+  const refused = data as { ok?: boolean; error?: string; pin_rejected?: boolean } | null;
+  if (refused?.pin_rejected || refused?.ok === false) throw new Error(refused.error || "Firm PIN required");
   setSelectedStoreId("");
-  try { await del("hbpos-query-cache"); } catch { /* ignore */ }
+  try { await clearAllSavedCaches({ keys: async () => (await keys()).map(String), del: (k) => del(k) }); } catch { /* ignore */ } // cache only; the offline outbox is never touched
   window.location.reload();
 }
 
@@ -44,7 +49,8 @@ export function FirmSwitcher() {
 
   const guard = async () => {
     if (!isOnline()) { toast.error("Connect to the internet to change firm"); return false; }
-    if ((await readOutbox()).length) { toast.error("Sync pending offline entries before changing firm"); return false; }
+    // Your own unsynced entries (from any firm) must be sent first. Other accounts' entries are not yours and do not block you.
+    if ((await ownPendingCount()) > 0) { toast.error("Sync pending offline entries before changing firm"); return false; }
     return true;
   };
   const change = async (id: string) => {
@@ -71,7 +77,7 @@ export function FirmSwitcher() {
       const { data: id, error } = await rpc("pos_create_firm", { _name: n });
       if (error) throw new Error(error.message);
       if (newPin) {
-        const { error: pinErr } = await rpc("pos_set_firm_pin", { _firm: id, _pin: newPin });
+        const { error: pinErr } = await rpc("pos_set_firm_pin_guarded", { _firm: id, _new: newPin, _current: null });
         if (pinErr) toast.error("Firm ban gayi lekin PIN set nahi hua");
       }
       toast.success(`Firm "${n}" created`);
@@ -121,18 +127,50 @@ export function FirmSwitcher() {
 function FirmLockDialog({ open, onOpenChange, firms, onChanged }: { open: boolean; onOpenChange: (b: boolean) => void; firms: Firm[]; onChanged: () => void }) {
   const [firmId, setFirmId] = useState("");
   const [pin, setPin] = useState("");
+  const [curPin, setCurPin] = useState("");
+  const [recover, setRecover] = useState(false);
+  const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [needMfa, setNeedMfa] = useState(false);
+  const [reauthed, setReauthed] = useState(false);
   const [busy, setBusy] = useState(false);
   const target = firms.find((f) => f.id === firmId) ?? firms[0] ?? null;
+  const reset = () => { setPin(""); setCurPin(""); setPassword(""); setMfaCode(""); setNeedMfa(false); setReauthed(false); setRecover(false); };
   const save = async (clear: boolean) => {
     if (!target || busy) return;
     if (!clear && !/^\d{4,8}$/.test(pin)) return toast.error("PIN 4 se 8 digits ka hona chahiye");
+    if (target.has_pin && !/^\d{4,8}$/.test(curPin)) return toast.error("Current firm PIN likhein");
     setBusy(true);
     try {
-      const { error } = await rpc("pos_set_firm_pin", { _firm: target.id, _pin: clear ? null : pin });
+      const { data, error } = await rpc("pos_set_firm_pin_guarded", { _firm: target.id, _new: clear ? null : pin, _current: target.has_pin ? curPin : null });
       if (error) throw new Error(error.message);
+      const refused = data as { ok?: boolean; error?: string } | null;
+      if (refused?.ok === false) throw new Error(refused.error || "Current PIN is incorrect");
       toast.success(clear ? `PIN removed from "${target.name}"` : `PIN set for "${target.name}"`);
-      setPin(""); onChanged(); onOpenChange(false);
+      reset(); onChanged(); onOpenChange(false);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save PIN"); } finally { setBusy(false); }
+  };
+  // Forgotten PIN: prove the account password (and authenticator code if MFA is on), then choose a new PIN.
+  const verifyOwner = async () => {
+    if (!target || busy || !password) return;
+    setBusy(true);
+    try {
+      const r = await reauthForFirmPinRecovery({ data: { firmId: target.id, password, mfaCode: mfaCode || undefined } });
+      if (r.ok) { setReauthed(true); setPassword(""); setMfaCode(""); setNeedMfa(false); return; }
+      if (r.needMfa) setNeedMfa(true);
+      toast.error(r.error, r.code === "no_password" ? { duration: 15000 } : undefined);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not verify"); } finally { setBusy(false); }
+  };
+  const resetPin = async () => {
+    if (!target || busy) return;
+    if (!/^\d{4,8}$/.test(pin)) return toast.error("PIN 4 se 8 digits ka hona chahiye");
+    setBusy(true);
+    try {
+      const { error } = await rpc("pos_reset_firm_pin", { _firm: target.id, _new: pin });
+      if (error) throw new Error(error.message);
+      toast.success(`New PIN set for "${target.name}"`);
+      reset(); onChanged(); onOpenChange(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not reset PIN"); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -144,6 +182,19 @@ function FirmLockDialog({ open, onOpenChange, firms, onChanged }: { open: boolea
             {firms.map((f) => <option key={f.id} value={f.id}>{f.name}{f.has_pin ? " (PIN on)" : ""}</option>)}
           </select>
         </label>
+        {target?.has_pin && !recover && (
+          <label className="block text-sm text-foreground">Current PIN
+            <input type="password" maxLength={8} inputMode="numeric" value={curPin} onChange={(e) => setCurPin(e.target.value.replace(/\D/g, ""))} placeholder="Current PIN" aria-label="Current firm PIN" className={pinInput} />
+          </label>
+        )}
+        {recover && !reauthed && (
+          <div className="space-y-2 rounded-md border border-input p-2">
+            <p className="text-xs text-muted-foreground">PIN bhool gaye? Apna account password likhein{needMfa ? " aur authenticator code" : ""}.</p>
+            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Account password" aria-label="Account password" className={pinInput} />
+            {needMfa && <input inputMode="numeric" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" aria-label="Authenticator code" className={pinInput} />}
+            <Button className="w-full" onClick={verifyOwner} disabled={busy || !password}>{busy ? "Checking…" : "Verify it's me"}</Button>
+          </div>
+        )}
         <label className="block text-sm text-foreground">New PIN
           <input type="password" maxLength={8} inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") void save(false); }} placeholder="4-8 digits" aria-label="New firm PIN" className={pinInput} />
         </label>

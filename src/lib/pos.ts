@@ -21,6 +21,8 @@ export const TAX_RATES = [0, 5, 13, 16, 17, 18];
 
 export type CartLine = {
   key: string;
+  /** The product this line was picked from (absent on older saved bills; the server then matches by name). */
+  productId?: string;
   name: string;
   unit: string;
   unitOverride?: string; // manually likha gaya unit — receipt/invoice me yehi chhapta hai

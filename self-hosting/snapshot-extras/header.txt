@@ -1,0 +1,14 @@
+-- =====================================================================
+-- HB POS - complete database structure (tables, rules, functions)
+-- Snapshot of every database change up to {{LAST}}.
+-- Run ONCE on a NEW, EMPTY Supabase project: SQL Editor -> New query -> paste -> Run.
+-- It creates structure only. Business data and user logins are moved separately.
+-- Database changes made after this snapshot are separate files in drizzle/migrations
+-- with a higher number; run those after this file, in number order.
+-- =====================================================================
+-- The whole file runs as one block that first removes the hidden carriage-return characters
+-- Windows adds when text is copied and pasted, so it runs the same from any computer.
+-- Either everything is created or, on an error, nothing is.
+DO $hbpos_run$
+BEGIN
+  EXECUTE replace($hbpos_schema_file$

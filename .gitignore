@@ -7,9 +7,10 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+node_modules/
+dist/
+dist-offline/
+dist-ssr/
 .output
 .vinxi
 .tanstack/**
@@ -32,4 +33,12 @@ dist-ssr
 *.sw?
 
 electron-release/
+.env
 
+
+# local scratch files
+dev-error.txt
+dev-server.err
+dev-server.pid
+out2.txt
+*.bak

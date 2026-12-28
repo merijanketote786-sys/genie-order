@@ -19,11 +19,20 @@ export function productCode(p: { sku?: string | null; barcode?: string | null })
   return (p.sku || p.barcode || "").trim();
 }
 
-/** Product whose item code or barcode equals a scanned / typed code (exact, ignoring case and spaces). */
-export function findByCode<T extends { sku?: string | null; barcode?: string | null }>(list: readonly T[], code: string): T | undefined {
+/** Every product whose item code or barcode equals a scanned / typed code (exact, ignoring case and spaces). */
+export function allByCode<T extends { sku?: string | null; barcode?: string | null }>(list: readonly T[], code: string): T[] {
   const c = code.trim().toLowerCase();
-  if (!c) return undefined;
-  return list.find((p) => (p.sku ?? "").trim().toLowerCase() === c || (p.barcode ?? "").trim().toLowerCase() === c);
+  if (!c) return [];
+  return list.filter((p) => (p.sku ?? "").trim().toLowerCase() === c || (p.barcode ?? "").trim().toLowerCase() === c);
+}
+
+/**
+ * The product for a scanned / typed code - only when exactly ONE product has it. Two products sharing a barcode are ambiguous, so
+ * nothing is returned (never the first one found): the caller shows "not found" / asks for a unique code instead of guessing a product.
+ */
+export function findByCode<T extends { sku?: string | null; barcode?: string | null }>(list: readonly T[], code: string): T | undefined {
+  const hits = allByCode(list, code);
+  return hits.length === 1 ? hits[0] : undefined;
 }
 
 /**

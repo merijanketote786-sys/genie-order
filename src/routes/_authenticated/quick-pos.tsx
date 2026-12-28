@@ -87,6 +87,7 @@ function QuickPosPage() {
   const activeStore = useActiveStore();
   const [pinNode, askPin] = usePinPrompt();
   const [unlocked, setUnlocked] = useState(false);
+  const [unlockPin, setUnlockPin] = useState(""); // sent with the bill so the database can verify the unlock
   // Salesman on the bill, same rules as the billing page: the admin's switch shows the box; empty = the person saving.
   const { data: salesmen } = useQuery({ queryKey: ["pos-salesmen"], queryFn: () => listSalesmen(), staleTime: 5 * 60_000 });
   const [salesman, setSalesman] = useState("");
@@ -168,7 +169,7 @@ function QuickPosPage() {
     setCart(next.cart);
     setSel(next.key);
     setTerm("");
-    if (cfg.inventory.trackStock && cfg.inventory.warnOutOfStock && p.stock != null && p.stock <= 0) toast.warning(`${p.name}: out of stock (${p.stock}) — stock will go negative`);
+    if (cfg.inventory.trackStock && cfg.inventory.warnOutOfStock && p.stock != null && p.stock <= 0) toast.warning(`${p.name}: out of stock (${p.stock}) — ${cfg.inventory.allowNegativeStock ? "stock will go negative" : "negative stock is off, so this bill will be refused"}`);
   };
 
   /** Enter in the search box: scale barcode, exact item code, then the highlighted result. */
@@ -224,7 +225,7 @@ function QuickPosPage() {
       if (!can("apply_discount") && !unlocked) {
         const pin = await askPin("Enter manager PIN to change rate/discount (for this bill only).");
         if (!pin) { focusSearch(); return; }
-        setUnlocked(true);
+        setUnlocked(true); setUnlockPin(pin);
       }
     }
     if (kind === "charges" && !pfOn("billing", "Custom invoice charges")) return;
@@ -241,7 +242,7 @@ function QuickPosPage() {
     if (locked && !unlocked) {
       const pin = await askPin("Enter manager PIN to change rate/discount (for this bill only).");
       if (!pin) { focusSearch(); return; }
-      setUnlocked(true);
+      setUnlocked(true); setUnlockPin(pin);
     }
     setAsk({ kind, value: kind === "qty" ? String(line.qty) : kind === "disc" ? (line.discount ? String(line.discount) : "") : kind === "price" ? String(line.price) : packLabel(line) });
   };
@@ -312,7 +313,7 @@ function QuickPosPage() {
     if (locked && !unlocked) {
       const pin = await askPin("Enter manager PIN to change rate/discount (for this bill only).");
       if (!pin) return;
-      setUnlocked(true);
+      setUnlocked(true); setUnlockPin(pin);
     }
     if (modify.permanent) {
       setModBusy(true);
@@ -385,7 +386,7 @@ function QuickPosPage() {
   const reset = () => {
     docRef.current = newRef();
     modOpen.current = false;
-    setCart([]); setSel(null); setTerm(""); setReceived(""); setAsk(null); setModify(null); setUnlocked(false);
+    setCart([]); setSel(null); setTerm(""); setReceived(""); setAsk(null); setModify(null); setUnlocked(false); setUnlockPin("");
     setBillDisc(""); setChargesText(""); setRemarks(""); setSplit(null); setSplitForm(null);
     setMethod(cfg.defaultPay as PayMethod);
     setSalesman(""); setCustomPct("");
@@ -432,7 +433,7 @@ function QuickPosPage() {
         customFields: charges,
         currency: cur,
       } as ReceiptInput;
-      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name, billDiscount, charges, notes: remarks, ...(salesmanShown && salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct } : {}) });
+      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name, billDiscount, charges, notes: remarks, ...(unlocked && unlockPin ? { managerPin: unlockPin } : {}), ...(salesmanShown && salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct } : {}) });
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", data as unknown as Record<string, unknown>, { label: "Sale", numberField: "docNumber" });
       const queued = isQueued(out);
       const number = queued ? out.number : out.invoiceNumber;

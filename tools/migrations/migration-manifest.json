@@ -1,0 +1,675 @@
+{
+  "version": 1,
+  "migrations": [
+    {
+      "tag": "0000_create_courier_profiles",
+      "when": 1789663915978,
+      "sha256": "59b26121f1767f2f1fdfdf27a5392882c89881baa4208a572f348f25284d38f2"
+    },
+    {
+      "tag": "0001_profiles_guard_privileged_columns_trigger",
+      "when": 1789665339603,
+      "sha256": "6a836558fe6053330179524cd79e81a0873a37355bbdf9b71dc39a13979e82e2"
+    },
+    {
+      "tag": "0002_has_role_security_definer",
+      "when": 1789667212627,
+      "sha256": "c20243690d93c82af1fffae1f038c3a840a36cffde68b2eddce391188e3fa570"
+    },
+    {
+      "tag": "0003_grant_has_role_execute",
+      "when": 1789667234017,
+      "sha256": "18d976cb0ec8f285fc83264e4068ebb9f71973b156690855b15d60b8909fb59a"
+    },
+    {
+      "tag": "0004_add_payment_method_to_orders_invoices",
+      "when": 1789668136980,
+      "sha256": "66a9b4d224757b0f85395822f6c1a4801142c34d862508e06f440e32994c7db1"
+    },
+    {
+      "tag": "0005_multiple_order_templates",
+      "when": 1789672014790,
+      "sha256": "c1103b936edc0553eb8f6b4094ff0d60957cdf8fc94450a0e200fc7f4a1355dc"
+    },
+    {
+      "tag": "0006_workspace_scope_roles_and_lock_profile_workspace",
+      "when": 1789673941280,
+      "sha256": "67562d8ec9359c96935e7c850a5b64f9d10f632c99a345b7a4b7362722620382"
+    },
+    {
+      "tag": "0007_secure_sync_log_writes",
+      "when": 1789676544445,
+      "sha256": "3dbf45c43518f258e21eaadc3caa5480419cf77db34f9d2678e55b244c5a3966"
+    },
+    {
+      "tag": "0008_auto_order_numbers",
+      "when": 1789690678462,
+      "sha256": "ad0af5060485f49093c8b01102af17ed46e33840fd1728dc0c0d54ef850d3e8a"
+    },
+    {
+      "tag": "0009_workspace_and_user_settings",
+      "when": 1789723180829,
+      "sha256": "fa63a6afaef2c419f58b7a89a8d380eac3bc523659118e01a3366a2c3f714336"
+    },
+    {
+      "tag": "0010_set_order_number_start_fn",
+      "when": 1789723273327,
+      "sha256": "9e55cd1c70a39ea28474cf28eb06cd2b65a6a2dc1c43a0b1140b12248e4521a7"
+    },
+    {
+      "tag": "0011_lock_definer_functions_and_user_settings_delete",
+      "when": 1789725088213,
+      "sha256": "3661bbb47a705d9db009da3c2074a88da348f71845595fd77d0c9632d88ba2f7"
+    },
+    {
+      "tag": "0012_label_settings",
+      "when": 1789734680195,
+      "sha256": "4312e4fc6a0d5684ea21227fcf5ec3630994a83aee4c73b373bf8c178d8d66f0"
+    },
+    {
+      "tag": "0013_order_template_kind",
+      "when": 1789767947138,
+      "sha256": "3b65e1739e692bc701593a0077c60dce480d3cdeb80542a890cc52d6c61af8e2"
+    },
+    {
+      "tag": "0014_template_unique_per_kind",
+      "when": 1789769796807,
+      "sha256": "ad9a3be9345de66bc3db3211edd98ce46f3b4f68b3fc31a7c13d3554a8b744c9"
+    },
+    {
+      "tag": "0015_harden_user_roles_and_workspace_settings_delete",
+      "when": 1789772890538,
+      "sha256": "7cc08c473161b078b1e903198debe75e03f87c424474f3c7bc0068ab018e502a"
+    },
+    {
+      "tag": "0016_pos_foundation",
+      "when": 1790191412078,
+      "sha256": "3d6544309ae00a0b0479426d1365a1b4c9b86c096d6e6e07f78bc31d56fb3dd8"
+    },
+    {
+      "tag": "0017_pos_fix_phone_lookup",
+      "when": 1790191457260,
+      "sha256": "a5308e2614c1cc24b65259352e311a5b221e6cfe7bc75202fb6458cdb82dbded"
+    },
+    {
+      "tag": "0018_pos_purchases_returns",
+      "when": 1790192042943,
+      "sha256": "47d2a908bff74a0ac0166fe55cb849428690aafad4e379051a0563c794c534c3"
+    },
+    {
+      "tag": "0019_pos_inventory_tools",
+      "when": 1790192751105,
+      "sha256": "58adceffe1f3e8b6817c3738d00c76e78f0e4f945fe043b62ee737967f65e084"
+    },
+    {
+      "tag": "0020_pos_roles_permissions_settings",
+      "when": 1790193187161,
+      "sha256": "8a26a41683037c149dee260c9e42be2e670a028595c22ca7d5898b67df9742ba"
+    },
+    {
+      "tag": "0021_pos_settings_hide_pin",
+      "when": 1790193401663,
+      "sha256": "231acc811863f5649361654a1eb69d376a07e2403cb1d45ac08e949695fb77a8"
+    },
+    {
+      "tag": "0022_pos_audit_hardening",
+      "when": 1790194224933,
+      "sha256": "1ca2f83dd772e891c17acc4a128e69e162b72b11fa8afa63fd648c027d21e5cc"
+    },
+    {
+      "tag": "0023_pos_settings_printing_policies",
+      "when": 1790194862984,
+      "sha256": "c6bb12a39a9889b8ecee2f4651bc7a4afe195515539d0eb68418cc18d37b6dd2"
+    },
+    {
+      "tag": "0024_products_pos_scope",
+      "when": 1790240430385,
+      "sha256": "59e5a2da369885d776f24d80c174590773425563f97adb4f28ed0f234b953c71"
+    },
+    {
+      "tag": "0025_pos_update_product_sale_price",
+      "when": 1790240559751,
+      "sha256": "1a2be45dfeda4ffc30ff7b74d3ee72ab5cd5a2456a04c0472b01efb46bead555"
+    },
+    {
+      "tag": "0026_pos_bulk_update_products",
+      "when": 1790241063897,
+      "sha256": "79a14cc24dab8595a3bd5f25de7b8ad87747de9cc60b1094bb0d1f9dcde1d537"
+    },
+    {
+      "tag": "0027_pos_create_delete_products",
+      "when": 1790241941175,
+      "sha256": "e561024bc1b4ceecb58d80e852265b38a109ee2e394479c63275aaef6eb94e6b"
+    },
+    {
+      "tag": "0028_accounting_module",
+      "when": 1790243817941,
+      "sha256": "f32eaccdb7b7f8aa0237c97f77e7ad758903f0aea95f31ac65234c24eb9f4708"
+    },
+    {
+      "tag": "0029_add_wholesale_min_qty",
+      "when": 1790477525355,
+      "sha256": "755f7ec13367e49297b30c228df1895dc5fafbe1f73c5b578e9ab0b763360851"
+    },
+    {
+      "tag": "0030_customer_delivery_details",
+      "when": 1790500865424,
+      "sha256": "8f22210382040d5a308e25a0d58173f185d88c70a573b1ffc9fa4d058f542744"
+    },
+    {
+      "tag": "0031_optional_unlinked_pos_sales_return",
+      "when": 1790509283019,
+      "sha256": "c7654247aed6425c802f57b045c0097c10df4892827bd501bc2d40d2d2eba127"
+    },
+    {
+      "tag": "0032_pos_multi_store",
+      "when": 1790510505704,
+      "sha256": "f6aad2d7f08d286f2325ac4bab8aed25d44523ba198607eeb3cfa4f80a0a48f6"
+    },
+    {
+      "tag": "0033_own_workspace_admin_for_new_users",
+      "when": 1790596567581,
+      "sha256": "128e1b76cf38990b19efb8ae300fa30186bd9ac6f03adfb1619419ea971ca10e"
+    },
+    {
+      "tag": "0034_pos_item_manufacturing",
+      "when": 1790599084630,
+      "sha256": "0030bd56fa6d32cce4f0818c135040bc7b3e1fca9c365dc312bf21ee32241bca"
+    },
+    {
+      "tag": "0035_pos_manufacture_material_cost_override",
+      "when": 1790599705317,
+      "sha256": "8a7c185e122f353f87e9f226a5afaa772f240a1aef9267b8285792262bacbfda"
+    },
+    {
+      "tag": "0036_customers_pos_scope",
+      "when": 1790602626319,
+      "sha256": "a260f9c9fb8400f2eeede5f85ce57d725001ca8959ea34b26b9e13cec18c483e"
+    },
+    {
+      "tag": "0037_party_payment_in_out",
+      "when": 1790774808160,
+      "sha256": "e4763bc82617cd82e78ea549749db187e58d0f6f9cf2a31b763eeeac4ec2a057"
+    },
+    {
+      "tag": "0038_rls_initplan_speedup",
+      "when": 1790783057883,
+      "sha256": "9f1f9026b68c04844a672f499275181bdc2e26b06cbd21b1eddf13eaf23d2981"
+    },
+    {
+      "tag": "0039_mfg_admin_pin",
+      "when": 1790791463970,
+      "sha256": "4524ed685c86fa92130a3a570e59cec734a39cb76b9455b6405c8f396da6219f"
+    },
+    {
+      "tag": "0040_pos_member_custom_perms",
+      "when": 1790792743325,
+      "sha256": "59b2b5ed8bc02c01486177235cfa3a92b690c00f4bb14888abfbde44cae65212"
+    },
+    {
+      "tag": "0041_pos_mfg_user_perms",
+      "when": 1790793443207,
+      "sha256": "00316c5f52d887abfb70f739601831c9ecf70636eead1379721b1d1ecd1f610a"
+    },
+    {
+      "tag": "0042_pos_mfg_fn_perms",
+      "when": 1790793458064,
+      "sha256": "7b72199b4772abeef345ecfe5678fefcc95db85096733b76e22b75ba33b84fc0"
+    },
+    {
+      "tag": "0043_allow_negative_stock",
+      "when": 1790794101281,
+      "sha256": "1c74a65622b63174d45db084665192a9362e3eee8f284b0d5a6e7fd7cdf7c764"
+    },
+    {
+      "tag": "0044_attendance_labour_salary",
+      "when": 1790843445285,
+      "sha256": "43fffe05d01c7230416a2dc4c5c02a8705196fc69fa5cf5b2c0fa4d92f304c32"
+    },
+    {
+      "tag": "0045_pos_cancel_purchase",
+      "when": 1790942374423,
+      "sha256": "e7d9a2626b346c049c34b6e6e410cc5d1f7f98769456932c71b361fbcf80fe35"
+    },
+    {
+      "tag": "0046_pos_backup_restore",
+      "when": 1791246431360,
+      "sha256": "33c783570f0aebe4e3debf8208e9c44ca186cf733c96565b659e3c6d7e89151d"
+    },
+    {
+      "tag": "0047_daybook_manual_entries",
+      "when": 1791247191699,
+      "sha256": "6aaae9d6e46317139c70417b9b5b33a0036fdde055a8a52d45dfece21063fe11"
+    },
+    {
+      "tag": "0048_bank_accounts_cash_counts",
+      "when": 1791247769116,
+      "sha256": "df83f584d23a6090d3443a67e9a263790047e43dbe2a4f254a372a8a738e8c2a"
+    },
+    {
+      "tag": "0049_pos_units_categories",
+      "when": 1791249249864,
+      "sha256": "6b083000aa8439f9b33e3cec88fb952b53afe501c207b175ac5b1d1330eefb0e"
+    },
+    {
+      "tag": "0050_relax_products_unit_check",
+      "when": 1791250972820,
+      "sha256": "62e8f5cbc3549d81fcd00a564350884b00c250a162582ba295446afc35ef4424"
+    },
+    {
+      "tag": "0051_workspace_subscriptions",
+      "when": 1791494294868,
+      "sha256": "ae4db869cd267634e8d784cbb987d63e150e124af4c878437bcc2ce4876b6c8c"
+    },
+    {
+      "tag": "0052_auto_confirm_phone_signups",
+      "when": 1791496006779,
+      "sha256": "b9d9e237e9ba25fbcab65d504e59a5488ee6918dcdb750432e5842f74933267b"
+    },
+    {
+      "tag": "0053_subscription_module_access",
+      "when": 1791498447969,
+      "sha256": "c7ad239737f42f1b48bb2929cf1656da25c72244c01e6609cab7c2fc1032cd1d"
+    },
+    {
+      "tag": "0054_sub_guard_user_tables",
+      "when": 1791499615246,
+      "sha256": "f2fb0a476d1c30c6956ae593bb2566403d6f9175ac9d37e0c749ac5d4f3e3290"
+    },
+    {
+      "tag": "0055_phone_signup_approval",
+      "when": 1791500094925,
+      "sha256": "b5238f58bfb2d65f7106df980fa8b97e74801e797a18a75c3665d77fe2b5ede6"
+    },
+    {
+      "tag": "0056_per_user_module_guard",
+      "when": 1791543513167,
+      "sha256": "1b42b9391bccbb8b0fce53adff89bb2bf0b2589cc26f48dce1d7ce1aa18c833f"
+    },
+    {
+      "tag": "0057_user_settings_access_lock",
+      "when": 1791543538429,
+      "sha256": "16138eb7eeabab47f7b64d1077b1c7a52096cf14bb2ec7981bb7859b2761376d"
+    },
+    {
+      "tag": "0058_grant_pos_settings_read",
+      "when": 1791836353385,
+      "sha256": "892eaa460213929337d80792da936ee2c2e8187c4425726345ea1725d4706293"
+    },
+    {
+      "tag": "0059_pos_receive_sale_payment",
+      "when": 1791844820542,
+      "sha256": "c0d601f03b7416eed3d67a90c4291364736765bd195e9f42e079e41f73b8c127"
+    },
+    {
+      "tag": "0060_purchase_supplier_bill_freight",
+      "when": 1791845099058,
+      "sha256": "5032a8a0d0f0951d9b84e59d28e461c90bf2f63706b88a8a73e95f519e614623"
+    },
+    {
+      "tag": "0061_label_settings_per_scope",
+      "when": 1792112475594,
+      "sha256": "a0011a88bfd92d16d86b04b8286b27d77e6447c7ce2606f9b4118e0fa00b6684"
+    },
+    {
+      "tag": "0062_pos_fixed_assets_register",
+      "when": 1792184611440,
+      "sha256": "4b75caa2d0f525622215a90af9a8dc6e4eeaf55e4f6a7d8861efacb1f2e390cf"
+    },
+    {
+      "tag": "0063_add_estimate_save_delete_functions",
+      "when": 1792670073783,
+      "sha256": "0361a5914c0d9c08783d79fb490f56c8736656ee68e7b07e9ce95683667a87d9"
+    },
+    {
+      "tag": "0064_clarify_estimate_cost_variable",
+      "when": 1792670102380,
+      "sha256": "eaa6a5274baabb81c993d59ea0ce492014a54fe7d5d7a87bec13ea679e27cc51"
+    },
+    {
+      "tag": "0065_pos_conversion_prefix_and_party_details",
+      "when": 1792670849455,
+      "sha256": "a0f9e33b8becf129fe0c2233ebae4afc845f234ac1bd0c802578f7e8786aa664"
+    },
+    {
+      "tag": "0066_purchase_orders",
+      "when": 1792676851726,
+      "sha256": "6881fe94741ddeb3799969595ed6531182d8d4a9090ed0ff64d617ef50e72577"
+    },
+    {
+      "tag": "0067_purchase_order_conversion_safety",
+      "when": 1792694848474,
+      "sha256": "0895da5801fe4671aacc23c4fbed2a525192a01e19af56d46a0bd767eacf6c8a"
+    },
+    {
+      "tag": "0068_pos_party_all_details",
+      "when": 1792695983562,
+      "sha256": "60dbab1ef7da95ea3d59965b7cd77c95213c3522854ea05c541257c086de9841"
+    },
+    {
+      "tag": "0069_bulk_update_store_stock",
+      "when": 1792702715722,
+      "sha256": "708995e2eedb52495fdc39194f3643e93e287f3a5b861f335c78d554f696de04"
+    },
+    {
+      "tag": "0070_expense_store",
+      "when": 1792706858223,
+      "sha256": "93207434663a238e38e643fbc8fb4a6c6d801cc71ab585898f6b29ebc050913e"
+    },
+    {
+      "tag": "0071_multi_firm",
+      "when": 1792707298342,
+      "sha256": "4d8e10be6a0553fa6d623f71ff406a08a75d0c9325ecf5e817ada992de09ab31"
+    },
+    {
+      "tag": "0072_correct_platform_owner_staff_identity",
+      "when": 1792719461552,
+      "sha256": "5b6c6a56fb511be56071dc78fbc33926708ca062a8f8244c657c758e548c9c17"
+    },
+    {
+      "tag": "0073_firm_pin_and_firm_stock_transfer",
+      "when": 1792722530633,
+      "sha256": "cdba32150fe33e362964f12070cc810eb92f1c6e24834c749560628444c9043e"
+    },
+    {
+      "tag": "0074_fix_main_firm_pin_set",
+      "when": 1792790827428,
+      "sha256": "73f3976f8b3f43d8ebe458c0054d95fc844d87c556767eaeeb18be26c30e7ec2"
+    },
+    {
+      "tag": "0075_keep_pos_invoice_saves_in_pos",
+      "when": 1792850883869,
+      "sha256": "f5b4792643369fe5a72a43810ae8024857e8292b4e30ca462e0cb5260171b00a"
+    },
+    {
+      "tag": "0076_keep_pos_payment_updates_in_pos",
+      "when": 1792851286461,
+      "sha256": "460c54a80a1db6415b01130fe1cad8372504cb8d0053c01d726f6791a1bc1dd9"
+    },
+    {
+      "tag": "0077_pos_shifts",
+      "when": 1793148239215,
+      "sha256": "09d88c316c6ddbab1fb48079c98686285a9c47fa7620403fe1d88030e12dd84d"
+    },
+    {
+      "tag": "0078_subscription_plans",
+      "when": 1793161717725,
+      "sha256": "f6afb320a85b77180ddcd548e018837f2ca8c39596ee125e6a7f4c40728d02b8"
+    },
+    {
+      "tag": "0079_seed_demo_workspace",
+      "when": 1793194448848,
+      "sha256": "5758c4d3623b7611af01ca90b590c360cff18cc13ce1ab73ce448cb334e0a880"
+    },
+    {
+      "tag": "0080_pos_demo_workspace_reset",
+      "when": 1793195130973,
+      "sha256": "081c6071777d15c31472a289a48989bcbe178d863820a71270c1d3d84d06a4d8"
+    },
+    {
+      "tag": "0081_enable_pg_cron",
+      "when": 1793195158573,
+      "sha256": "f77a502784a7a31e36544e818b1b3650aee2cede358c33175455ba83c2ba739c"
+    },
+    {
+      "tag": "0082_fix_demo_reset_search_path",
+      "when": 1793195184775,
+      "sha256": "fbb8d6484dc81e2c24035016e4daa7cff260996dbf8dcc36f9c4f484fa5b1f91"
+    },
+    {
+      "tag": "0083_pos_courier_booking",
+      "when": 1793201383663,
+      "sha256": "b1bec58dbc190c0ea29071d8afcc0b5694f7f9a9c6ac85fd096365ccafa31a14"
+    },
+    {
+      "tag": "0084_pos_shipments_phase_b",
+      "when": 1793205053860,
+      "sha256": "e8758a382b6fa32b65323f4758af5cd062a3b0528e0d4429e14bebfdc20949e1"
+    },
+    {
+      "tag": "0085_pos_courier_secrets",
+      "when": 1793206275389,
+      "sha256": "b5b87ccd1702ec70368b2c90c82de863397fc118406ce96649f20aa7a0090e22"
+    },
+    {
+      "tag": "0086_pos_courier_least_privilege_and_plaintext_guard",
+      "when": 1793208649079,
+      "sha256": "0e7d52bb753342ce643b6281869890da6f9d27e7ccdd5b98d9ebf95abe2e6e13"
+    },
+    {
+      "tag": "0087_shipment_courier_status",
+      "when": 1793211439045,
+      "sha256": "3e01bdb666b36652d3504a337dee284461d59907fe0fc1148351225a58da1e06"
+    },
+    {
+      "tag": "0088_faster_accounting_reads",
+      "when": 1793325316633,
+      "sha256": "863bde64b442104061984902bfba625f0eb4fe0faf0b728eb2f941237ebe6b77"
+    },
+    {
+      "tag": "0089_pos_confirmflow_pushes",
+      "when": 1793327449113,
+      "sha256": "a0057dc64d43962727ecb4c6f83107293d36d9ef2948aac7ea742b72aaa111df"
+    },
+    {
+      "tag": "0090_pos_reserve_doc_number",
+      "when": 1793333548557,
+      "sha256": "ef680c8d4abf38a89c94f37df812d8728bf83bc9788aef35083afe151f6dacc4"
+    },
+    {
+      "tag": "0091_products_sync_item_code_barcode",
+      "when": 1793371217514,
+      "sha256": "6f9aa9ff49e3100e3dc479889e6ec494cdab2cb49e10c1cc37c91c86c8d83a91"
+    },
+    {
+      "tag": "0092_pos_invoice_edit_keeps_number",
+      "when": 1793379174169,
+      "sha256": "4e610795a8d7aa5517f141a3ad8a202119056897b856af67c1ae8a275e8ba63e"
+    },
+    {
+      "tag": "0093_stock_transfer_orders",
+      "when": 1793457857700,
+      "sha256": "d6f53838b793399c11d569fb507d5225ff350cfb7e89727fed5823d8317d8c45"
+    },
+    {
+      "tag": "0094_stock_transfer_orders_setup",
+      "when": 1793457938682,
+      "sha256": "7d846cfe5b12dc18d24be405304a8fe5a1738aa1a83187275a39c1d5ecc8c4fc"
+    },
+    {
+      "tag": "0095_shared_docs_upload_policy",
+      "when": 1793531948929,
+      "sha256": "a5f23f3a7c0def447f935cb4c98ebefd645bad206b1d5e46aa96162bf6fede7d"
+    },
+    {
+      "tag": "0096_pos_member_store_access",
+      "when": 1793544068470,
+      "sha256": "b0a65a1a8524bbde5823e1f3b60c3cbdf09068c3740dba645bb9abbb784dcf00"
+    },
+    {
+      "tag": "0097_lock_demo_reset_to_backend",
+      "when": 1793573834318,
+      "sha256": "209b67aef5e214cf203f20442cda9998b8343e98052c58e00b89105d86930fd0"
+    },
+    {
+      "tag": "0098_reopen_estimate_after_invoice_cancel",
+      "when": 1793792350598,
+      "sha256": "92a4ee57d96d3eb65890352672c07fd49812c42a2e04a82025fde4c72d620f4f"
+    },
+    {
+      "tag": "0099_save_bill_customer_details",
+      "when": 1793803746490,
+      "sha256": "e45a40cf475e2dd929f294badb73a858a03728b3cf936385acb75ae5285dccb7"
+    },
+    {
+      "tag": "0100_fix_estimate_phone_ambiguous",
+      "when": 1793968367852,
+      "sha256": "885d01e45fd7086f8260678f204cbd99923ec8376e6cf74e5c88f388bbbee704"
+    },
+    {
+      "tag": "0101_fix_save_doc_phone_label",
+      "when": 1794324663807,
+      "sha256": "3832109fc5ac3d167da4b3f557a08719a5eaa07dcea92225d26db59c9ab81052"
+    },
+    {
+      "tag": "0102_pos_manual_doc_numbering",
+      "when": 1794325697491,
+      "sha256": "35c4574f4b310b6ac316e2d37528c75ac498d518f722036325001bcc4810edfa"
+    },
+    {
+      "tag": "0103_transfer_order_edit_and_stock",
+      "when": 1794668616785,
+      "sha256": "fc2785dd6a25d2d7d56047264640aeccfcbcdc64253909a98c7474212cd1b946"
+    },
+    {
+      "tag": "0104_purchase_order_keep_serial",
+      "when": 1794817818243,
+      "sha256": "37789b27a07f8a4f1816ec25cf0f7223ab2312b7d689c60719a60de4f8bf7782"
+    },
+    {
+      "tag": "0105_online_prices",
+      "when": 1795214212018,
+      "sha256": "f5e4881c86992cce99b75b45b90392d21df39347f3cff4ae0ae27a62aa1877c0"
+    },
+    {
+      "tag": "0106_harden_restore_and_firm_list",
+      "when": 1795215844607,
+      "sha256": "ffe0c0417a51b3071b107108c42af8ca7bce00f4dba1dca6af638e636d81bb77"
+    },
+    {
+      "tag": "0107_promo_prices",
+      "when": 1795262870975,
+      "sha256": "378daf1a9c05d5dc3103edc2afa0ad9c2952fccf7dfe8154e58f78e5b870f357"
+    },
+    {
+      "tag": "0108_lock_restore_firms_shifts",
+      "when": 1795264748209,
+      "sha256": "a50e3667a46605cf4b16ac2ad2e15d9023aa10ee8e80bdd478a24b6e7063804f"
+    },
+    {
+      "tag": "0109_pos_delete_products_v2",
+      "when": 1795309360169,
+      "sha256": "0cb912f1ce8cae2b292ce638b8874c88488f9d7425ceda26d1375ef636026036"
+    },
+    {
+      "tag": "0110_harden_function_access",
+      "when": 1795799930335,
+      "sha256": "cc0d780ba99449862bcfe7ab8cedb22a4440f9709156788f9ab29670a7620734"
+    },
+    {
+      "tag": "0111_index_foreign_keys",
+      "when": 1795799983924,
+      "sha256": "f8f30ac45c6dbe6f0a47bc44726e6f6d75f06cb3d1499122e5a51fdd31a66758"
+    },
+    {
+      "tag": "0112_plan_features_per_firm",
+      "when": 1797187324922,
+      "sha256": "f4fcae9c3ea8f51293c191594b5f51f28ed2ffa5592237d902343fe33e16f3e0"
+    },
+    {
+      "tag": "0113_independent_plan_feature_switches",
+      "when": 1797188622214,
+      "sha256": "37c161dc65f2491ac569319b2ffba5e5f96da21a2ff96e3b96afae12e147cc7f"
+    },
+    {
+      "tag": "0114_security_hardening_batch",
+      "when": 1797203130737,
+      "sha256": "ebc69380c6fd0290008eed88f445740503340add5ee74cc3d7ddcc1462af0d2f"
+    },
+    {
+      "tag": "0115_quick_pos_staff_permission",
+      "when": 1797546437948,
+      "sha256": "a6d4b1dd939168b28595b2d7ca98e550554da7dc9f501d698140fbcba404dab8"
+    },
+    {
+      "tag": "0116_mfg_loss_batch_products_tags",
+      "when": 1797669883884,
+      "sha256": "aa344df775bdae50bc62c8a0bd9580e248ff489ff73b5c56474961780ebe4826"
+    },
+    {
+      "tag": "0117_salesman_commission",
+      "when": 1797877979716,
+      "sha256": "e8749318e488659ab22a492bd2762b3d7212b35f22f20b73eb6efcb48ec9b079"
+    },
+    {
+      "tag": "0118_salesman_commission_private_pct",
+      "when": 1797878469730,
+      "sha256": "7d91210185c0089406e16e36d93b17051851a95a6198e3fd70c49d7e6c9135af"
+    },
+    {
+      "tag": "0119_salesman_commission_payouts",
+      "when": 1797878702521,
+      "sha256": "2eb6ee70d5526cc601bd4f331ddeb0c4bd6180ba06be98d7ffb43618bd72645d"
+    },
+    {
+      "tag": "0120_salesman_commission_switch_custom_pct",
+      "when": 1797883721225,
+      "sha256": "d76780ee312a85810a1c22811b2e4540637b75ce3e347a0a73293b61cb37b3b1"
+    },
+    {
+      "tag": "0121_pos_default_role_staff",
+      "when": 1797890000000,
+      "sha256": "25e6d01361b2e8372f35c8011635eb595ef2e99c4662747d22eaf4d59408d795"
+    },
+    {
+      "tag": "0122_pos_server_side_sale_validation",
+      "when": 1797900000000,
+      "sha256": "a52b68d73a321b2e64958c1340ab2dff90cdf73e92fe6fa73b74216f722440ca"
+    },
+    {
+      "tag": "0123_pos_c2_stock_returns_customer_rate",
+      "when": 1797910000000,
+      "sha256": "2d7a2c65484e5b7c0f7a3e77c7c742f1b6ccb95fc10244cf91b306c81b3ab3a4"
+    },
+    {
+      "tag": "0124_pos_unlinked_return_price_guard",
+      "when": 1797920000000,
+      "sha256": "f2453f669861e6751cb02fddfac6fe42c42a4ffb6f014a865efbdc070de72a78"
+    },
+    {
+      "tag": "0125_pos_pin_bruteforce_guard",
+      "when": 1797930000000,
+      "sha256": "32b446ba98a41c7d6a649d1269ec253bab51ba8e209666defc2c9b94293f2bc3"
+    },
+    {
+      "tag": "0126_pos_secret_pin_guards",
+      "when": 1797940000000,
+      "sha256": "3be2fca1ba8129d1cf0e2fd9245f74f156e67b95755c7cb5e42b751751141b2b"
+    },
+    {
+      "tag": "0127_pos_firm_pin_reauth_audit_integrity",
+      "when": 1797950000000,
+      "sha256": "e3ceffe14359972dfd363fa70929e07baddafafb9b15bd023e45df51e4ac583a"
+    },
+    {
+      "tag": "0128_pos_negative_stock_enforcement",
+      "when": 1797960000000,
+      "sha256": "9fd64ddf3b19f7b5e2f54486670cf1fcbab1a281840aba6eea0092cd9ab8df37"
+    },
+    {
+      "tag": "0129_pos_manufacture_v2_unit_ambiguity_fix",
+      "when": 1797970000000,
+      "sha256": "4ec03667e701494329ef0943da80cf8a90a7c2f2885528ae13db813e7ba742d2"
+    },
+    {
+      "tag": "0130_pos_stock_lock_order",
+      "when": 1797980000000,
+      "sha256": "44ae4af7a210828f1325cbc6c75fee1093bcc398d790bad691ad0d8265369b0d"
+    },
+    {
+      "tag": "0131_pos_product_mapping_guard",
+      "when": 1797990000000,
+      "sha256": "4bd4aed6288542ff00684b60a0dcab753e89173d8acee083ae5e078f05699b6b"
+    },
+    {
+      "tag": "0132_pos_explicit_custom_lines",
+      "when": 1798000000000,
+      "sha256": "5324aacb5bfd6f140350578de5d63fd48fab983fb7be8e6b79ff3875d72f6b4f"
+    },
+    {
+      "tag": "0133_owner_signup_demo_hardening",
+      "when": 1798010000000,
+      "sha256": "75bf2bb832ed3d187f63ca481fa0540bdc596ec521216bb9bb1878c0b3383f35"
+    }
+  ]
+}

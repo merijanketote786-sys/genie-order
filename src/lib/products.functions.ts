@@ -3,6 +3,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
 export type DbProduct = {
+  /** Database id of the product; lines picked from the list carry it so the server never has to guess from the name. */
+  id?: string;
   name: string;
   unit: string;
   p100: number | null;
@@ -82,7 +84,7 @@ export const getProducts = createServerFn({ method: "GET" })
   const { data, error } = await supabase
     .from("products")
     .select(
-      "name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, tags, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to",
+      "id, name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, tags, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to",
     )
     .eq("is_active", true)
     .eq("scope", input?.scope ?? "rates")
@@ -100,6 +102,7 @@ export const getProducts = createServerFn({ method: "GET" })
       const customP250 = num(r["custom_p250_price"]);
       const customP500 = num(r["custom_p500_price"]);
       return {
+        id: r["id"] ? String(r["id"]) : undefined,
         name: String(r["name"]),
         unit: String(r["unit"]),
         p100: customP100 ?? num(r["p100_staff_price"]),
