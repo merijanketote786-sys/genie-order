@@ -139,7 +139,7 @@ Assumptions to confirm first and record: staging is currently at 0130 (this sect
 5. `psql "$LOVABLE_DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v target=0131 -v expected_count=131 -v expected_when=1797980000000 -v confirm_db=<staging database name> -f tools/migrations/pre-apply-check.sql` (every statement `ok`).
    Use the same variable for step 6, so the check and the migration hit the same server.
 6. Apply 0131, 0132 and 0133 as ONE batch (strict number order; 0133 needs 0132 and 0055) with `npx drizzle-kit migrate` (single transaction). Do not run any `.sql` file by hand.
-7. `psql "$LOVABLE_DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v through=0133 -v expected_count=134 -v expected_when=1798010000000 -v owner_email=<the platform owner's login address> -f tools/migrations/post-apply-verify.sql` -> `ALL CHECKS OK (n checks)`. For a staging copy that had the old demo seed: this proves the demo login is disabled. Before step 6 also run `pre-apply-check.sql` with `-v target=0133 -v expected_count=133 -v expected_when=1798000000000 [-v owner_email=...]` on the 0132 state and read the three `info_` rows (owner backfill count, pending signups, demo account).
+7. `psql "$LOVABLE_DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v through=0133 -v expected_count=134 -v expected_when=1798010000000 -v owner_email=<the platform owner's login address> -f tools/migrations/post-apply-verify.sql` -> `ALL CHECKS OK (n checks)`. For a staging copy that had the old demo seed: this proves the demo login is disabled. Before step 6 also run `pre-apply-check.sql` with `-v target=0133 -v expected_count=133 -v expected_when=1798000000000` on the 0132 state, and `pre-apply-info-0133.sql` (in the Supabase SQL editor as postgres, because it reads row-level-security tables) to read the three information rows (owner backfill count, pending signups, demo account).
 8. Application checks on staging only: the existing `tools/staging` stock and PIN concurrency tests (disposable workspace), then one Standard POS sale, one Quick POS sale, one offline-replayed sale, one return, one purchase, one invoice edit.
 9. Keep the outputs of steps 4, 5, 7 with the restore point id. Production follows the same steps with a second person confirming the database name; production is not touched until staging sign-off.
 
@@ -209,3 +209,23 @@ and no e-mail address has any privilege, so the first owner is created with the 
 rows by hand. The snapshot has not been executed against any database by this repository (it needs a real Supabase project); run it on an
 empty staging project first and then `post-apply-verify.sql -v through=0133 ...`, which needs the ledger values to match, so for a snapshot
 install expect only the ledger rows to differ and every definition / platform_owners / demo row to pass.
+
+## 12. A database that was built by hand (no Drizzle ledger) - the real production case, and the staging rehearsal
+
+**Verified facts (read-only queries run in the Supabase SQL editor on production):** there is no Drizzle ledger and no `supabase_migrations` history;
+every table / function that migrations 0062-0120 create exists, with 61 public tables (a rebuild through 0120 gives about 61) and the 0121 behaviour is not
+present. Conclusion: production stands at 0120 and has never had a ledger. 0121-0133 (13 migrations) are still to be applied. Nothing has been applied.
+
+**Order for any such database (staging first, production only after staging sign-off):**
+1. Prove the state: `post-apply-verify.sql -v through=0120 ...` (ledger rows fail only because there is no ledger yet; every definition row must pass).
+2. Create the ledger once: `npx tsx tools/migrations/seed-ledger-baseline.ts --through 0120 > ledger-0120.sql`, read it, run it (it is one transaction,
+   refuses to run if the ledger has any row, and checks the row count and the newest stamp itself). Rows = journal `when`; hash = manifest sha256.
+3. Re-run `post-apply-verify.sql -v through=0120 -v expected_count=121 -v expected_when=1797883721225`: everything passes, including the ledger rows.
+4. Apply 0121-0133 as ONE batch with `drizzle-kit migrate` (Drizzle sees the ledger at 0120 and runs only the newer ones), then
+   `post-apply-verify.sql -v through=0133 -v expected_count=134 -v expected_when=1798010000000`.
+
+**Staging rehearsal that mirrors production:** build the older snapshot WITHOUT touching the committed file:
+`npx tsx tools/migrations/build-fresh-install.ts --through 0120 --out <scratch-file>` (`--write` together with `--through` is refused), load it into the
+empty staging project, then follow steps 1-4 above. Staging then travels the same road production will.
+
+Not done by any tool here: connecting, loading, seeding or applying. Each of those is run by a person, on the named database, after the checks above.

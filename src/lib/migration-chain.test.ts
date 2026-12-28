@@ -124,6 +124,7 @@ const vars = (sql: string, v: Record<string, string>) =>
   sql.split("\n").filter((l) => !l.startsWith("\\")).join("\n").replace(/:'(\w+)'/g, (_, k: string) => { if (!(k in v)) throw new Error(`missing psql variable ${k}`); return `'${v[k]!.replace(/'/g, "''")}'`; });
 const PRE = readFileSync(dirOf("tools/migrations/pre-apply-check.sql"), "utf8");
 const POST = readFileSync(dirOf("tools/migrations/post-apply-verify.sql"), "utf8");
+const INFO = readFileSync(dirOf("tools/migrations/pre-apply-info-0133.sql"), "utf8");
 
 /** Builds the function state the checks expect at `through` straight from the check table in post-apply-verify.sql, so the two cannot drift apart. */
 async function world(through: number, opts: { skip?: string[]; ledger?: number[] } = {}) {
@@ -289,11 +290,13 @@ test("H6-T3. post-apply-verify: the backfill check needs the owner in platform_o
   assert.ok((await failed133(db, "nobody@example.test")).some((n) => /backfill/.test(n)));        // no such confirmed account: bootstrap is needed
 });
 
-test("H6-T4. pre-apply-check for 0133: passes on the 0132 state, reports owner / pending / demo as information only", async () => {
+test("H6-T4. pre-apply-info-0133: reports owner / pending / demo as information only (and pre-apply-check no longer reads RLS tables)", async () => {
+  assert.doesNotMatch(PRE.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n"), /signup_requests|auth\.users|profiles/);
   const db = await world(132, { ledger: ledger(133, 1798000000000) });
   const name = String((await db.query("SELECT current_database() AS d")).rows[0]!["d" as never]);
   await db.exec("INSERT INTO auth.users VALUES ('11111111-1111-4111-8111-111111111111', 'demo@hbpos.demo', now(), NULL)");
-  const rows = await run(db, PRE, { target: "0133", expected_count: "133", expected_when: "1798000000000", confirm_db: name, owner_email: "owner@example.test" });
+  assert.ok((await run(db, PRE, { target: "0133", expected_count: "133", expected_when: "1798000000000", confirm_db: name })).length >= 5);
+  const rows = await run(db, INFO, { owner_email: "owner@example.test" });
   const text = JSON.stringify(rows);
   assert.match(text, /owner backfill would find 0 confirmed account/);
   assert.match(text, /0 phone signup/);
@@ -313,4 +316,49 @@ test("H6-T5. the fresh-install schema is exactly what the generator builds from 
   assert.ok(at("0133_owner_signup_demo_hardening") > at("0033_own_workspace_admin_for_new_users"));
   assert.match(committed, /up to 0133_owner_signup_demo_hardening/);
   assert.ok(committed.trimEnd().endsWith("END $hbpos_run$;"));
+});
+
+// ------------------------------------------------------------------ ledger baseline tool + generator guard
+test("H7-L1. seed-ledger-baseline: 0000..0120 -> 121 rows from the journal; Drizzle would then run exactly 0121..0133; a second run is refused", async () => {
+  const { buildLedgerSeed } = await import("../../tools/migrations/seed-ledger-baseline");
+  const root = new URL("../../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  const sql = buildLedgerSeed(root, "0120");
+  const db = new PGlite();
+  await db.exec(sql);
+  const rows = (await db.query<{ created_at: string; hash: string }>("SELECT created_at::text, hash FROM drizzle.__drizzle_migrations ORDER BY id")).rows;
+  const entries = real.journal.slice(0, 121);
+  assert.equal(rows.length, 121);
+  assert.deepEqual(rows.map((r) => Number(r.created_at)), entries.map((e) => e.when));
+  assert.ok(rows.every((r) => /^[0-9a-f]{64}$/.test(r.hash)));
+  // what Drizzle's migrator would do next: it compares only the newest created_at with each journal "when"
+  const newest = Number(rows[rows.length - 1]!.created_at);
+  assert.deepEqual(real.journal.filter((e) => e.when > newest).map((e) => e.tag.slice(0, 4)), ["0121","0122","0123","0124","0125","0126","0127","0128","0129","0130","0131","0132","0133"]);
+  await assert.rejects(db.exec(sql), /STOP: the ledger already has rows/);
+  await db.exec("ROLLBACK");   // (psql would end the session here; the failed transaction writes nothing)
+  assert.equal((await db.query<{ n: string }>("SELECT count(*)::text n FROM drizzle.__drizzle_migrations")).rows[0]!.n, "121");
+  assert.throws(() => buildLedgerSeed(root, "9999"), /unknown migration/);
+  await db.close();
+});
+
+test("H7-L2. the ledger seed script writes only to the drizzle ledger, in one transaction", async () => {
+  const { buildLedgerSeed } = await import("../../tools/migrations/seed-ledger-baseline");
+  const root = new URL("../../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  const body = buildLedgerSeed(root, "0120").split("\n").filter((l) => !l.startsWith("--") && !l.trim().startsWith("--")).join("\n");
+  assert.match(body, /^BEGIN;/m); assert.match(body, /^COMMIT;/m);
+  assert.doesNotMatch(body.replace(/drizzle\.__drizzle_migrations/g, "").replace(/CREATE (SCHEMA|TABLE) IF NOT EXISTS drizzle/g, ""), /\b(UPDATE|DELETE|DROP|TRUNCATE|ALTER|GRANT)\b|public\./i);
+  const src = readFileSync(dirOf("tools/migrations/seed-ledger-baseline.ts"), "utf8");
+  assert.doesNotMatch(src, /from "pg"|createClient|fetch\(|child_process|process\.env/);   // the tool itself never connects anywhere
+});
+
+test("H7-L3. generator guard: an older snapshot can never overwrite the committed file", async () => {
+  const { execFileSync, spawnSync } = await import("node:child_process");
+  void execFileSync;
+  const root = new URL("../../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  const before = readFileSync(dirOf("self-hosting/complete_schema.sql"), "utf8");
+  for (const args of [["--through", "0120", "--write"], ["--through", "0120", "--out", "self-hosting/complete_schema.sql"]]) {
+    const r = spawnSync("npx", ["tsx", "tools/migrations/build-fresh-install.ts", ...args], { cwd: root, shell: true, encoding: "utf8" });
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(String(r.stderr), /REFUSED/);
+  }
+  assert.equal(readFileSync(dirOf("self-hosting/complete_schema.sql"), "utf8"), before);
 });

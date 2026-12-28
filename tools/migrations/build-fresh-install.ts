@@ -5,6 +5,8 @@
  *   npx tsx tools/migrations/build-fresh-install.ts --check            exit 1 when the committed snapshot differs from what the sources produce
  *   npx tsx tools/migrations/build-fresh-install.ts --write            regenerate self-hosting/complete_schema.sql
  *   npx tsx tools/migrations/build-fresh-install.ts --through 0120 --check   reproduce the historical snapshot (proves the generator is faithful)
+ *   npx tsx tools/migrations/build-fresh-install.ts --through 0120 --out <file>   write an OLDER snapshot to another file (e.g. a staging baseline)
+ *   (--write together with --through is refused: it would overwrite the committed snapshot with an older one)
  *
  * Content, in order: header.txt, every file of supabase/migrations (name order, the frozen Lovable baseline), then every file of
  * drizzle/migrations in journal order up to --through (default: the newest). Migration text is copied VERBATIM. The only hand-written
@@ -45,7 +47,14 @@ if (isMain) {
   const through = a.includes("--through") ? a[a.indexOf("--through") + 1] : undefined;
   const built = buildFreshInstall(root, through);
   const path = join(root, "self-hosting", "complete_schema.sql");
-  if (a.includes("--write")) { writeFileSync(path, built); console.log(`written ${path} (${built.length} bytes)`); }
+  const outIdx = a.indexOf("--out");
+  if (a.includes("--write") && through) { console.error("REFUSED: --write with --through would replace the committed complete_schema.sql with an older snapshot. Use --out <file>."); process.exit(2); }
+  if (outIdx >= 0) {
+    const target = a[outIdx + 1];
+    if (!target || target.startsWith("--")) { console.error("--out needs a file path"); process.exit(2); }
+    if (resolve(target) === path) { console.error("REFUSED: --out must not be the committed complete_schema.sql (use --write without --through)"); process.exit(2); }
+    writeFileSync(resolve(target), built); console.log(`written ${resolve(target)} (${built.length} bytes)`);
+  } else if (a.includes("--write")) { writeFileSync(path, built); console.log(`written ${path} (${built.length} bytes)`); }
   else if (a.includes("--check")) {
     const same = readFileSync(path, "utf8").replace(/\r/g, "") === built.replace(/\r/g, ""); // line-ending neutral (git may normalise)
     console.log(same ? "ok: complete_schema.sql equals the generated output" : "DIFFERENT: complete_schema.sql is not what the sources produce");
