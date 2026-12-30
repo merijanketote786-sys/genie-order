@@ -2,14 +2,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { shiftSummary } from "./shift-calc";
+import { fetchAll } from "./fetch-all";
 
 type Sb = any;
 
 async function summarize(sb: Sb, shift: any, userId: string) {
   const until = shift.closed_at ?? new Date().toISOString();
-  const { data: pays } = await sb.from("pos_payments").select("direction, method, amount, kind").eq("created_by", userId).eq("status", "completed").gte("created_at", shift.opened_at).lte("created_at", until).limit(5000);
+  const pays = await fetchAll(() => sb.from("pos_payments").select("id, direction, method, amount, kind").eq("created_by", userId).eq("status", "completed").gte("created_at", shift.opened_at).lte("created_at", until));
   const { data: moves } = await sb.from("pos_shift_moves").select("id, direction, amount, note, created_at").eq("shift_id", shift.id).order("created_at");
-  return { summary: shiftSummary(Number(shift.opening_float), (pays ?? []) as any, (moves ?? []) as any), moves: moves ?? [] };
+  return { summary: shiftSummary(Number(shift.opening_float), pays, (moves ?? []) as any), moves: moves ?? [] };
 }
 
 export const getShiftState = createServerFn({ method: "GET" })

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { fetchAll } from "./fetch-all";
 import { capabilitiesFor, splitCredentials, validateCustomConfig, type CustomCourierConfig } from "./courier-config";
 import { checkOutboundUrl } from "./outbound-guard";
 import { credentialSummary } from "./courier-vault";
@@ -356,13 +357,13 @@ export const listShipments = createServerFn({ method: "GET" })
     const fromRow = (data.page - 1) * data.pageSize;
     const rowsQ = applyFilters(a.from("pos_shipments").select(`*, sale:${sale}`, { count: "exact" }), true)
       .order(data.sort, { ascending: data.dir === "asc", nullsFirst: false }).order("id").range(fromRow, fromRow + data.pageSize - 1);
-    const sumQ = applyFilters(a.from("pos_shipments").select(data.payment !== "all" ? `status, ${sale}` : "status"), false).limit(20000);
+    const sumQ = fetchAll(() => applyFilters(a.from("pos_shipments").select(data.payment !== "all" ? `id, status, ${sale}` : "id, status"), false));
     const [r, sm] = await Promise.all([rowsQ, sumQ]);
     if (r.error) throw new Error(r.error.message);
     return {
       shipments: (r.data ?? []) as any[],
       total: r.count ?? 0,
-      summary: summarize(((sm.data ?? []) as any[]).map((x) => ({ status: String(x.status) }))),
+      summary: summarize(sm.map((x) => ({ status: String(x.status) }))),
     };
   });
 
@@ -633,9 +634,8 @@ export const getPostexDashboard = createServerFn({ method: "GET" })
     const todayIso = new Date(`${pk}T00:00:00+05:00`).toISOString();
     const sinceIso = new Date(new Date(todayIso).getTime() - (data.days - 1) * 86400_000).toISOString();
     const lookback = new Date(Date.now() - 180 * 86400_000).toISOString();
-    const { data: rows, error } = await a.from("pos_shipments").select("status, courier_status, cod_amount, created_at")
-      .eq("workspace_id", ws).eq("courier", "postex").gte("created_at", sinceIso < lookback ? sinceIso : lookback).limit(20000);
-    if (error) throw new Error(error.message);
-    const norm = ((rows ?? []) as any[]).map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString() }));
+    const rows = await fetchAll(() => a.from("pos_shipments").select("id, status, courier_status, cod_amount, created_at")
+      .eq("workspace_id", ws).eq("courier", "postex").gte("created_at", sinceIso < lookback ? sinceIso : lookback));
+    const norm = rows.map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString() }));
     return { days: data.days, ...postexDashboard(norm, sinceIso, todayIso), sinceDate: new Date(new Date(sinceIso).getTime() + 5 * 3600_000).toISOString().slice(0, 10) };
   });
