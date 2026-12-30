@@ -3,6 +3,7 @@ import { createStart, createMiddleware } from "@tanstack/react-start";
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 import { attachPosStore } from "@/lib/pos-store-client";
+import { enforceReplayIdentity } from "@/lib/replay-identity.middleware";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -20,6 +21,6 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
 });
 
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth, attachPosStore],
+  functionMiddleware: [attachSupabaseAuth, attachPosStore, enforceReplayIdentity],
   requestMiddleware: [errorMiddleware],
 }));

@@ -149,12 +149,19 @@ function ReturnsPage() {
     if (total <= 0 || total > 1e9) return toast.error("Enter a valid positive refund total");
     if (!saleId && !pfOn("returns", "Bill-free sale return")) return toast.error("Select the original bill first");
     if (!saleId && mode === "credit" && !customerId) return toast.error("Select a saved customer for account credit");
+    // The server decides; this only asks for the PIN up front when a refund is above the current sale price or the item is not in the catalog.
+    let managerPin: string | undefined;
+    if (!saleId && freeLines.some((x) => { const p = products.find((q) => q.id === x.productId); return !p || x.rate > (p.salePrice ?? 0) + 0.005; })) {
+      const pin = await askPin("Refund above the current sale price — enter manager PIN.");
+      if (!pin) return;
+      managerPin = pin;
+    }
     lockRef.current = true;
     setSaving(true);
     try {
       const out = saleId
         ? await runOrQueue<Awaited<ReturnType<typeof saveSalesReturn>>>("salesReturn", { saleId, mode, method, reason: reason || undefined, lines: lines.map((x) => ({ itemId: x.i.id, qty: x.q })), clientRef: opRef.current }, { label: "Sales return" })
-        : await runOrQueue<Awaited<ReturnType<typeof saveUnlinkedSalesReturn>>>("unlinkedReturn", { customerId: customerId ?? undefined, customerName: customerName.trim() || undefined, mode, method, reason: reason || undefined, items: freeLines, clientRef: opRef.current }, { label: "Sales return" });
+        : await runOrQueue<Awaited<ReturnType<typeof saveUnlinkedSalesReturn>>>("unlinkedReturn", { customerId: customerId ?? undefined, customerName: customerName.trim() || undefined, mode, method, reason: reason || undefined, items: freeLines, clientRef: opRef.current, ...(managerPin ? { managerPin } : {}) }, { label: "Sales return" });
       const r = isQueued(out) ? { number: out.number, total: Math.round(total * 100) / 100 } : out;
       if (isQueued(out)) toast.info(`Offline — ${out.number} saved on this device, will sync when internet returns`);
       opRef.current = newRef();

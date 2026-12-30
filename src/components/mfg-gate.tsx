@@ -31,7 +31,11 @@ export function MfgGate({ children, mode = "settings" }: { children: ReactNode; 
     setBusy(true);
     try {
       const r = await verifyMfgPin({ data: { pin } });
-      if (r.ok) await qc.invalidateQueries({ queryKey: ["mfg-status"] }); else { toast.error("Incorrect PIN"); setPin(""); }
+      if (r.ok) await qc.invalidateQueries({ queryKey: ["mfg-status"] });
+      else {
+        toast.error("locked" in r && r.locked ? `Too many wrong PINs. Try again in ${Math.max(1, Math.ceil((r.retryAfter ?? 60) / 60))} minute(s).` : "Incorrect PIN");
+        setPin("");
+      }
     } finally { setBusy(false); }
   };
   return (

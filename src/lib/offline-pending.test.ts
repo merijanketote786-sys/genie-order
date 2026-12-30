@@ -1,16 +1,15 @@
 import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
-import { pendingDocs } from "./offline-pending";
-import type { OutboxItem } from "./offline-sync";
+import { pendingDocs, type PendingSource } from "./offline-pending";
 
-const item = (over: Partial<OutboxItem> & { data: Record<string, unknown> }): OutboxItem => ({
-  id: "1", kind: "posDoc", label: "Estimate", number: "DEC-0001", storeId: "", createdAt: "2026-12-17T20:50:00.000Z", ...over,
+const item = (over: Partial<PendingSource> & { data: Record<string, unknown> }): PendingSource => ({
+  id: "1", kind: "posDoc", number: "DEC-0001", createdAt: "2026-12-17T20:50:00.000Z", ...over,
 });
 
 describe("pendingDocs", () => {
   const items = [
     item({ id: "a", number: "DEC-0001", data: { docType: "quotation", customerName: "Hammad", phone: "0303", total: 3500 } }),
-    item({ id: "b", number: "DEC-0002", label: "Sale", createdAt: "2026-12-17T20:55:00.000Z", data: { docType: "sale", total: 100 } }),
+    item({ id: "b", number: "DEC-0002", createdAt: "2026-12-17T20:55:00.000Z", data: { docType: "sale", total: 100 } }),
     item({ id: "c", kind: "purchase", number: "DEC-0003", data: { total: 50 } }),
   ];
 

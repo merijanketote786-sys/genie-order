@@ -212,7 +212,7 @@ function AppShellInner({
                 <RefreshCw className="h-4 w-4" />
               </Button>
               <span data-pf={pf("app", "Light / dark theme")} className="contents"><ThemeToggle /></span>
-              <SignOutButton />
+              <span className={cn("contents", !navHidden && "xl:hidden")}><SignOutButton /></span>
               {showClear && onClear ? (
                 <Button
                   variant="outline"

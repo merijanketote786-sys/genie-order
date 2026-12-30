@@ -35,7 +35,7 @@ export function addQuickLine(cart: CartLine[], p: DbProduct, qty: number, rules:
     return { key, cart: cart.map((l) => (l.key === key ? withRate({ ...l, qty: r3(l.qty + q) }) : l)) };
   }
   const line: CartLine = {
-    key, name: p.name, unit: p.unit, rateType: "sale", price: p.sale, basePrice: p.sale,
+    key, ...(p.id ? { productId: p.id } : {}), name: p.name, unit: p.unit, rateType: "sale", price: p.sale, basePrice: p.sale,
     wholesalePrice: rules.wholesaleOn ? p.wholesale ?? null : null,
     wholesaleMinQty: rules.wholesaleOn ? p.wholesaleMinQty ?? null : null,
     minSalePrice: p.minSalePrice ?? null, qty: q, discount: 0,
@@ -159,6 +159,8 @@ export function quickSaleData(o: {
   billDiscount?: { amount: number; ui: { billDiscount: string; discType: "amt" | "pct" } }; charges?: InvoiceCustomField[]; notes?: string;
   /** Salesman picked on the bill (empty = the person saving); commissionPct is sent only by an admin/manager, "" = the usual %. */
   salesmanId?: string; commissionPct?: string;
+  /** Manager PIN that unlocked rate/discount changes for this bill (verified and never stored by the database). */
+  managerPin?: string;
 }) {
   const notes = (o.notes ?? "").trim();
   const paidParts = o.pay.payments.filter((p) => p.method !== "Credit");
@@ -179,7 +181,7 @@ export function quickSaleData(o: {
     invoiceText: o.invoiceText,
     payments: o.pay.payments,
     items: o.cart.map((l) => ({
-      name: l.name, unit: packLabel(l), rateType: l.rateType, qty: l.qty, stockQty: stockDeduction(l), rate: l.price,
+      ...(l.productId ? { productId: l.productId } : {}), name: l.name, unit: packLabel(l), rateType: l.rateType, qty: l.qty, stockQty: stockDeduction(l), rate: l.price,
       discount: l.discount || 0, taxPercent: l.taxPercent || 0, taxAmount: lineTax(l), lineTotal: lineTotal(l), note: l.note || undefined,
     })),
     ui: {
@@ -193,5 +195,6 @@ export function quickSaleData(o: {
       currency: o.currency, customFields: o.charges ?? [],
     },
     clientRef: o.clientRef,
+    ...(o.managerPin ? { managerPin: o.managerPin } : {}),
   };
 }

@@ -155,14 +155,14 @@ export const savePurchase = createServerFn({ method: "POST" })
       freight: amt.optional(),
       refPurchaseId: z.string().uuid().optional(),
       clientRef: z.string().uuid().optional(),
-      items: z.array(z.object({ productId: z.string().uuid().optional(), name: z.string().min(1).max(300), unit: z.string().max(40).optional(), qty: z.number().positive().max(1e7), rate: amt, discount: amt, taxPercent: z.number().min(0).max(100), batch: z.string().max(60).optional(), expiry: z.string().max(10).optional() })).min(1).max(300),
+      items: z.array(z.object({ productId: z.string().uuid().optional(), custom: z.boolean().optional(), name: z.string().min(1).max(300), unit: z.string().max(40).optional(), qty: z.number().positive().max(1e7), rate: amt, discount: amt, taxPercent: z.number().min(0).max(100), batch: z.string().max(60).optional(), expiry: z.string().max(10).optional() })).min(1).max(300),
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
     const items = data.items.map((i) => {
       const base = Math.max(0, i.qty * i.rate - i.discount);
       const tax = r2((base * i.taxPercent) / 100);
-      return { product_id: i.productId ?? "", name: i.name, unit: i.unit ?? "", qty: i.qty, rate: i.rate, discount: i.discount, tax_percent: i.taxPercent, tax_amount: tax, line_total: r2(base + tax), batch: i.batch ?? "", expiry: i.expiry ?? "" };
+      return { product_id: i.productId ?? "", ...(i.custom === true && !i.productId ? { custom: true } : {}), name: i.name, unit: i.unit ?? "", qty: i.qty, rate: i.rate, discount: i.discount, tax_percent: i.taxPercent, tax_amount: tax, line_total: r2(base + tax), batch: i.batch ?? "", expiry: i.expiry ?? "" };
     });
     const subtotal = r2(items.reduce((s, i) => s + i.line_total - i.tax_amount, 0));
     const tax = r2(items.reduce((s, i) => s + i.tax_amount, 0));
@@ -351,15 +351,17 @@ export const saveUnlinkedSalesReturn = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({
     customerId: z.string().uuid().optional(), customerName: z.string().max(120).optional(),
     mode: z.enum(["refund", "credit"]), method: z.string().max(30), reason: z.string().max(300).optional(),
-    clientRef: z.string().uuid(),
+    clientRef: z.string().uuid(), managerPin: z.string().regex(/^\d{4,8}$/).optional(),
     items: z.array(z.object({ productId: z.string().uuid(), name: z.string().min(1).max(300), unit: z.string().max(40), qty: z.number().positive().max(1e7), rate: amt })).min(1).max(300),
   }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: res, error } = await withStore((context.supabase as Sb).rpc("pos_save_unlinked_return", { _p: {
       client_ref: data.clientRef, customer_id: data.customerId ?? "", customer_name: data.customerName ?? "",
-      mode: data.mode, method: data.method, reason: data.reason ?? "", items: data.items.map((i) => ({ product_id: i.productId, name: i.name, unit: i.unit, qty: i.qty, rate: i.rate })),
+      mode: data.mode, method: data.method, reason: data.reason ?? "", manager_pin: data.managerPin ?? "", items: data.items.map((i) => ({ product_id: i.productId, name: i.name, unit: i.unit, qty: i.qty, rate: i.rate })),
     } }));
     if (error || !res) throw new Error(friendlyDbError(error, "Failed to save return."));
+    const refused = res as { pin_rejected?: boolean; error?: string };
+    if (refused.pin_rejected) throw new Error(refused.error || "Incorrect manager PIN");
     return res as { id: string; number: string; total: number };
   });
 

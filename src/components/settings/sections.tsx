@@ -3,7 +3,7 @@ import { csvSafe } from "@/lib/csv-safe";
 import { usePinPrompt, usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
 import { SalesmanCommissionSwitch } from "@/components/salesman-commission-switch";
-import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
+import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setManagerPin, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
 import { pf } from "@/lib/plan-gate";
 import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole } from "@/lib/pos-config";
 import { exportData, getSyncOverview, listAuditLog, savePrinters } from "@/lib/print-admin.functions";
@@ -380,8 +380,10 @@ export function UsersSection() {
   const { access, can } = usePosAccess();
   const { data: mem } = useQuery({ queryKey: ["pos-members"], queryFn: () => listPosMembers(), enabled: can("manage_users") });
   const [pin, setPin] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
+  const isOwner = access?.role === "admin";
   const savePin = async (v: string) => {
-    try { await savePosSettings({ data: { config: (access?.config ?? {}) as Record<string, unknown>, pin: v } }); toast.success(v ? "PIN set" : "PIN removed"); setPin(""); qc.invalidateQueries({ queryKey: ["pos-access"] }); }
+    try { await setManagerPin({ data: { pin: v, ...(currentPin ? { currentPin } : {}) } }); toast.success(v ? "PIN set" : "PIN removed"); setPin(""); setCurrentPin(""); qc.invalidateQueries({ queryKey: ["pos-access"] }); }
     catch (e) { const r = permissionAwareError(e, "Could not save PIN"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
   };
   return (
@@ -420,9 +422,10 @@ export function UsersSection() {
           <p className="text-sm font-semibold">Manager PIN {access?.hasPin ? <span className="text-xs text-primary">(set)</span> : <span className="text-xs text-destructive">(not set)</span>}</p>
           <p className="text-xs text-muted-foreground">PIN approval for those without permission (changing rate, discount, cancel). Every use is in the audit log.</p>
           <div className="flex flex-wrap gap-2">
+            {!isOwner && access?.hasPin ? <input className={`${inp} w-40`} type="password" inputMode="numeric" maxLength={8} value={currentPin} onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ""))} placeholder="Current PIN" aria-label="Current PIN" /> : null}
             <input className={`${inp} w-40`} type="password" inputMode="numeric" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="New PIN (4-8)" aria-label="New PIN" />
-            <Button disabled={pin.length < 4} onClick={() => savePin(pin)}>PIN set</Button>
-            {access?.hasPin ? <Button variant="ghost" onClick={() => savePin("")}>Remove PIN</Button> : null}
+            <Button disabled={pin.length < 4 || (!isOwner && !currentPin)} onClick={() => savePin(pin)}>PIN set</Button>
+            {access?.hasPin ? <Button variant="ghost" disabled={!isOwner && !currentPin} onClick={() => savePin("")}>Remove PIN</Button> : null}
           </div>
         </div>
       ) : null}

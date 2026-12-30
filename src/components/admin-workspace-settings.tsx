@@ -235,7 +235,7 @@ export function AdminWorkspaceSettings({ onAddUser, usersOnly, detailsOnly }: { 
                       <label className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
                         POS role
                         <select
-                          value={posRole ?? "manager"}
+                          value={posRole ?? "staff"}
                           onChange={(e) => setRole.mutate({ userId: u.id, role: e.target.value as (typeof POS_ROLES)[number] })}
                           className="h-8 rounded-md border border-border bg-background px-2 text-xs capitalize text-foreground"
                           aria-label={`POS role for ${u.email}`}
