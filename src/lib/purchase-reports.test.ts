@@ -3,6 +3,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { z } from "zod";
+import * as businessDay from "./business-day";
 
 // Execute the actual server handlers against a filtered in-memory Data API,
 // keeping regression coverage on queries and results rather than source text.
@@ -16,6 +17,7 @@ function handlers(file: string) {
     if (id.includes("auth-middleware")) return { requireSupabaseAuth: {} };
     if (id.includes("pos-store.server")) return { withStore: (q: unknown) => q };
     if (id === "./pos-errors") return { friendlyDbError: (_e: unknown, fallback: string) => fallback };
+    if (id === "./business-day") return businessDay;
     if (id === "zod") return { z };
     if (id.includes("product-search")) return { cleanTags: (text: string) => text };
     throw new Error(`Unexpected import ${id}`);

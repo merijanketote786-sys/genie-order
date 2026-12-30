@@ -2,6 +2,7 @@ import { withStore } from "@/lib/pos-store.server";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { customerBalance } from "./customer-balance";
 import { friendlyDbError } from "./pos-errors";
 
 const money = z.number().min(0).max(1e9);
@@ -213,7 +214,7 @@ export const deletePosDoc = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Customer ka purana baqaya: opening + POS udhaar − returns/receipts. */
+/** Customer ka purana baqaya — khata (ledger) wala hi hisaab. */
 export const getCustomerBalance = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ phone: z.string().max(30) }).parse(d))
@@ -224,13 +225,10 @@ export const getCustomerBalance = createServerFn({ method: "GET" })
     const { data: c } = await supabase.from("customers").select("id, opening_balance, credit_limit").eq("phone", phone).maybeSingle();
     if (!c) return { found: false, balance: 0, creditLimit: null, customerId: null };
     const [{ data: sales }, { data: pays }] = await Promise.all([
-      supabase.from("pos_sales").select("doc_type, balance, grand_total, paid_total").eq("customer_id", c.id).in("doc_type", ["sale", "return"]).neq("status", "cancelled"),
-      supabase.from("pos_payments").select("amount").eq("customer_id", c.id).eq("kind", "receipt").eq("status", "completed"),
+      supabase.from("pos_sales").select("doc_type, grand_total").eq("customer_id", c.id).in("doc_type", ["sale", "return"]).neq("status", "cancelled"),
+      supabase.from("pos_payments").select("direction, amount").eq("customer_id", c.id).eq("status", "completed"),
     ]);
-    let bal = Number(c.opening_balance ?? 0);
-    for (const s of sales ?? []) bal += s.doc_type === "sale" ? Number(s.balance) : -(Number(s.grand_total) - Number(s.paid_total));
-    for (const p of pays ?? []) bal -= Number(p.amount);
-    return { found: true, balance: Math.round(bal * 100) / 100, creditLimit: c.credit_limit == null ? null : Number(c.credit_limit), customerId: c.id as string };
+    return { found: true, balance: customerBalance(c.opening_balance, sales ?? [], pays ?? []), creditLimit: c.credit_limit == null ? null : Number(c.credit_limit), customerId: c.id as string };
   });
 
 /** Purana API (backward compat) — naya code savePosDoc use kare. */
