@@ -5,7 +5,7 @@ import { permissionAwareError } from "@/lib/pos-errors";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { inp } from "@/components/settings/sections";
+import { NumberBox, SettingRow, inp } from "@/components/settings/ui";
 
 const KINDS: { kind: string; label: string; key: string; def: string }[] = [
   { kind: "sale", label: "Sales invoice", key: "salePrefix", def: "INV-" },
@@ -18,7 +18,7 @@ const KINDS: { kind: string; label: string; key: string; def: string }[] = [
 
 type Row = { kind: string; next_no: number | null; last_number: string | null };
 
-export function NumberingEditor({ draft, disabled, dirty }: { draft: PosConfig; disabled: boolean; dirty: boolean }) {
+export function NumberingEditor({ draft, upd, disabled }: { draft: PosConfig; upd: (path: string, v: unknown) => void; disabled: boolean }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["pos-doc-counters"],
@@ -48,41 +48,39 @@ export function NumberingEditor({ draft, disabled, dirty }: { draft: PosConfig; 
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-border bg-card p-3">
-      <div>
-        <h3 className="text-sm font-semibold text-foreground">Next serial number</h3>
-        <p className="text-xs text-muted-foreground">Set the number the next document should start from. Leave “Automatic” to keep the current numbering. Old documents never change. Numbers already used are skipped automatically.</p>
-        {dirty ? <p className="mt-1 text-xs font-medium text-foreground">Save your prefix changes above first so the preview below matches.</p> : null}
-      </div>
-      {isLoading ? <p className="text-xs text-muted-foreground">Loading…</p> : null}
-      <div className="grid gap-2">
-        {KINDS.map((k) => {
-          const row = data?.find((r) => r.kind === k.kind);
-          const prefix = String(num[k.key] ?? "") || k.def;
-          const v = vals[k.kind] ?? "";
-          const n = Number(v);
-          const valid = v !== "" && Number.isInteger(n) && n >= 1 && n <= 9999999999;
-          return (
-            <div key={k.kind} className="grid min-w-0 grid-cols-1 items-center gap-2 rounded-md border border-border p-2 sm:grid-cols-[10rem_1fr_auto]">
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">{k.label}</div>
-                <div className="truncate text-xs text-muted-foreground">Last: {row?.last_number ?? "—"} · {row?.next_no ? "Manual" : "Automatic"}</div>
-              </div>
-              <div className="min-w-0">
+    <div className="divide-y divide-border">
+      {KINDS.map((k) => {
+        const row = data?.find((r) => r.kind === k.kind);
+        const prefix = String(num[k.key] ?? "") || k.def;
+        const v = vals[k.kind] ?? "";
+        const n = Number(v);
+        const valid = v !== "" && Number.isInteger(n) && n >= 1 && n <= 9999999999;
+        return (
+          <div key={k.kind} className="grid min-w-0 gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_7rem_15rem] md:items-center">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">{k.label}</p>
+              <p className="break-words text-xs text-muted-foreground">{isLoading ? "Loading…" : <>Last: {row?.last_number ?? "none yet"} · {valid ? <>Next: <b className="text-foreground">{prefix}{String(n).padStart(digits, "0")}</b>{n !== row?.next_no ? " (press Set)" : ""}</> : "next number is automatic"}</>}</p>
+            </div>
+            <label className="text-xs text-muted-foreground">Prefix
+              <input className={`${inp} mt-1`} disabled={disabled} maxLength={200} placeholder={k.def} value={String(num[k.key] ?? "")} onChange={(e) => upd(`numbering.${k.key}`, e.target.value)} aria-label={`${k.label} prefix`} />
+            </label>
+            <div className="text-xs text-muted-foreground">Next number
+              <div className="mt-1 flex gap-2">
                 <input className={inp} inputMode="numeric" placeholder="Automatic" disabled={disabled} value={v}
                   onChange={(e) => setVals((s) => ({ ...s, [k.kind]: e.target.value.replace(/\D/g, "").slice(0, 10) }))}
                   aria-label={`${k.label} next number`} />
-                {valid ? <div className="mt-1 text-xs text-muted-foreground">Next: <span className="font-semibold text-foreground">{prefix}{String(n).padStart(digits, "0")}</span></div> : null}
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" disabled={disabled || !valid || busy === k.kind} onClick={() => save(k.kind, n)}>Set</Button>
-                {row?.next_no ? <Button size="sm" variant="outline" disabled={disabled || busy === k.kind} onClick={() => save(k.kind, null)}>Automatic</Button> : null}
+                {row?.next_no && (v === "" || n === row.next_no)
+                  ? <Button size="sm" variant="outline" disabled={disabled || busy === k.kind} onClick={() => save(k.kind, null)}>Automatic</Button>
+                  : <Button size="sm" variant="outline" disabled={disabled || !valid || busy === k.kind} onClick={() => save(k.kind, n)}>Set</Button>}
               </div>
             </div>
-          );
-        })}
-      </div>
-      {disabled ? <p className="text-xs text-muted-foreground">Only Admin can change numbering.</p> : null}
+          </div>
+        );
+      })}
+      <SettingRow label="Digits in the number" help={`Used where you set the next number yourself. ${digits} digits: ${"1".padStart(digits, "0")}`} htmlFor="num-digits">
+        <NumberBox id="num-digits" value={digits} min={1} max={10} whole disabled={disabled} onChange={(v) => upd("numbering.digits", v)} />
+      </SettingRow>
+      <p className="px-4 py-3 text-xs text-muted-foreground">Prefixes and digits are saved with “Save changes”. A next number is saved when you press Set. Numbers already used are skipped.{disabled ? " Only Admin can change numbering." : ""}</p>
     </div>
   );
 }

@@ -1,17 +1,10 @@
-import { sampleDoc } from "@/components/settings/sections";
 import { Button } from "@/components/ui/button";
-import { FORMAT_LABEL, INVOICE_FONTS, INVOICE_TEXT_FIELDS, resolveCfg, type InvoiceFont, type InvoiceTextField, type PaperFormat, type PosConfig, type TemplateId } from "@/lib/pos-config";
-
-// Invoice-text fields that can be hidden: business/header fields map to
-// printing.fields, table columns map to printing.columns. Item/amount/meta/
-// tableHeader are structural and always shown.
-const FIELD_HIDEABLE = ["logo", "businessName", "address", "phone", "email", "website", "taxId", "title", "number", "dateTime", "customer", "customerPhone", "customerAddress", "subtotal", "totals", "grandTotal", "paid", "balance", "paymentMethod", "notes", "terms", "footer", "signature"] as const;
-const COL_HIDEABLE = ["sku", "barcode", "unit", "qty", "rate", "discount", "tax"] as const;
-import { renderPrint } from "@/lib/print/render";
-import { Check, Save } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-
-const PX_PER_MM = 96 / 25.4;
+import { Switch } from "@/components/ui/switch";
+import { NumberBox, Segment, SettingRow, SettingsCard, inp } from "@/components/settings/ui";
+import { INVOICE_FONTS, INVOICE_TEXT_FIELDS, type InvoiceFont, type InvoiceTextField, type PaperFormat, type PosConfig, type TemplateId } from "@/lib/pos-config";
+import { Fold } from "@/components/settings/sections";
+import { Check, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 
 type Upd = (path: string, v: unknown) => void;
 type Tpl = {
@@ -46,199 +39,109 @@ export const PRINT_TEMPLATES: Tpl[] = [
 
 const DOCS = ["pos", "sale", "quotation", "return", "purchase", "purchase_return", "receipt"] as const;
 
-export function PrintTemplatesPicker({ draft, upd, disabled, dirty = false, saving = false, onSave }: { draft: PosConfig; upd: Upd; disabled: boolean; dirty?: boolean; saving?: boolean; onSave?: () => void }) {
+const PAPER_TABS = [{ v: "all", l: "All" }, { v: "page", l: "A4" }, { v: "a5", l: "A5" }, { v: "t80", l: "80mm" }, { v: "t58", l: "58mm" }];
+const tabOf = (t: Tpl) => (t.format === "a4" || t.format === "custom" ? "page" : t.format);
+const SIZE_GROUPS: { title: string; keys: InvoiceTextField[] }[] = [
+  { title: "Your shop", keys: ["businessName", "address", "phone", "email", "website", "taxId"] },
+  { title: "Bill and customer", keys: ["title", "number", "dateTime", "customer", "customerPhone", "customerAddress", "meta"] },
+  { title: "Item table", keys: ["tableHeader", "item", "sku", "barcode", "unit", "qty", "rate", "discount", "tax", "amount"] },
+  { title: "Totals and payment", keys: ["subtotal", "totals", "grandTotal", "paid", "balance", "paymentMethod"] },
+  { title: "Bottom of the page", keys: ["notes", "terms", "footer", "signature"] },
+];
+
+export function PrintTemplatesPicker({ draft, upd, disabled, onOpenContent }: { draft: PosConfig; upd: Upd; disabled: boolean; onOpenContent?: () => void }) {
   const current = draft.printing?.preset;
   const chosen = PRINT_TEMPLATES.find((t) => t.id === current);
+  const [tab, setTab] = useState("all");
   const choose = (t: Tpl) => {
     for (const [k, v] of Object.entries(t.apply)) upd(k, v);
     upd(`printing.templates.${t.format}`, t.design);
     for (const d of DOCS) upd(`printing.defaults.${d}`, t.format);
     upd("printing.preset", t.id);
   };
+  const custom = draft.printing?.customFields ?? [];
+  const sized = Object.values(draft.printing?.fontSizes ?? {}).filter((v) => v != null).length;
+  const setField = (i: number, patch: Partial<(typeof custom)[number]>) => upd("printing.customFields", custom.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Pick one template that matches your printer, then press <b className="text-foreground">Save</b>. Every bill, return, purchase and receipt will print in this size.</p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {PRINT_TEMPLATES.map((t) => {
-          const on = current === t.id;
-          const s = 64 / Math.max(t.w, t.h);
-          return (
-            <button key={t.id} type="button" disabled={disabled} onClick={() => choose(t)}
-              className={`relative flex gap-3 rounded-xl border p-3 text-left transition disabled:opacity-60 ${on ? "border-primary bg-primary/5 ring-2 ring-primary" : "border-border bg-background hover:border-primary/60"}`}>
-              <div className="grid size-16 shrink-0 place-items-center">
-                <div className="flex flex-col gap-0.5 rounded-sm border border-foreground/40 bg-card p-1" style={{ width: t.w * s, height: t.h * s }}>
-                  <div className="h-1 w-2/3 rounded bg-foreground/50" />
-                  <div className="h-0.5 w-full rounded bg-foreground/20" />
-                  <div className="h-0.5 w-full rounded bg-foreground/20" />
-                  <div className="h-0.5 w-4/5 rounded bg-foreground/20" />
-                </div>
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground">{t.name}</p>
-                <p className="text-xs text-muted-foreground">{t.printer}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground">{t.size} · {t.orientation}</p>
-              </div>
-              {on ? <Check className="absolute right-2 top-2 size-4 text-primary" /> : null}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="space-y-3 border-t border-border pt-4">
-        <h3 className="text-sm font-semibold text-foreground">Invoice typography</h3>
-        <label className="block max-w-xs text-xs font-medium text-muted-foreground">Font style — entire invoice
-          <select className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground" disabled={disabled}
-            value={draft.printing?.fontFamily ?? "default"} onChange={(e) => upd("printing.fontFamily", e.target.value as InvoiceFont)}>
-            {(Object.entries(INVOICE_FONTS) as [InvoiceFont, string][]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
-        <div>
-          <p className="mb-2 text-xs font-medium text-muted-foreground">Font size for each invoice field (pt) · leave blank to use template size · untick to hide the field from the invoice</p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {(Object.entries(INVOICE_TEXT_FIELDS) as [InvoiceTextField, string][]).map(([key, label]) => {
-              const resolved = resolveCfg(draft);
-              const fieldKey = (FIELD_HIDEABLE as readonly string[]).includes(key) ? key : null;
-              const colKey = (COL_HIDEABLE as readonly string[]).includes(key) ? key : null;
-              const hidePath = fieldKey ? `printing.fields.${fieldKey}` : colKey ? `printing.columns.${colKey}` : null;
-              const shown = fieldKey ? resolved.printing.fields[fieldKey as never] : colKey ? resolved.printing.columns[colKey as never] : true;
-              return (
-              <label key={key} className="flex min-w-0 items-center justify-between gap-2 text-xs text-foreground">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {hidePath ? (
-                    <input type="checkbox" className="size-3.5 shrink-0" disabled={disabled} checked={!!shown}
-                      aria-label={`Show ${label} on invoice`}
-                      onChange={(e) => upd(hidePath, e.target.checked)} />
-                  ) : <span className="inline-block size-3.5 shrink-0" aria-hidden="true" />}
-                  <span className="min-w-0">{label}</span>
-                </span>
-                <input className="h-9 w-20 shrink-0 rounded-md border border-border bg-background px-2 text-sm text-foreground" type="number" inputMode="decimal"
-                  min={5} max={36} step={0.5} disabled={disabled} value={draft.printing?.fontSizes?.[key] ?? ""} placeholder="Auto"
-                  aria-label={`${label} font size (pt)`}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    upd(`printing.fontSizes.${key}`, raw === "" ? undefined : Number.isFinite(Number(raw)) ? Math.min(36, Math.max(0, Number(raw))) : undefined);
-                  }}
-                  onBlur={(e) => {
-                    if (e.target.value !== "") upd(`printing.fontSizes.${key}`, Math.min(36, Math.max(5, Number(e.target.value) || 5)));
-                  }} />
-              </label>
-              );
-            })}
-          </div>
-        </div>
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Custom fields · add your own lines to the invoice. Tick Add to total for numeric charges.</p>
-          {(draft.printing?.customFields ?? []).map((c, i, arr) => {
-            const set = (patch: Partial<typeof c>) => upd("printing.customFields", arr.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+    <div className="space-y-4">
+      <SettingsCard title="Paper and design" hint={chosen ? `Selected: ${chosen.name}` : "Pick the one that matches your printer. Every bill, return, purchase and receipt prints this way."}>
+        <div className="mb-3 max-w-md"><Segment label="Paper" value={tab} options={PAPER_TABS} onChange={setTab} /></div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="radiogroup" aria-label="Print design">
+          {PRINT_TEMPLATES.filter((t) => tab === "all" || tabOf(t) === tab).map((t) => {
+            const on = current === t.id;
+            const s = 64 / Math.max(t.w, t.h);
             return (
-              <div key={i} className="flex flex-wrap items-center gap-2">
-                <input type="checkbox" className="size-3.5 shrink-0" disabled={disabled} checked={c.show !== false}
-                  aria-label={`Show custom field ${i + 1} on invoice`} onChange={(e) => set({ show: e.target.checked })} />
-                <input className="h-9 w-36 rounded-md border border-border bg-background px-2 text-sm text-foreground" placeholder="Label" maxLength={40}
-                  disabled={disabled} value={c.label} aria-label={`Custom field ${i + 1} label`} onChange={(e) => set({ label: e.target.value })} />
-                <input className="h-9 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm text-foreground" placeholder="Value" maxLength={200}
-                  disabled={disabled} value={c.value} aria-label={`Custom field ${i + 1} value`} onChange={(e) => set({ value: e.target.value })} />
-                <input className="h-9 w-20 rounded-md border border-border bg-background px-2 text-sm text-foreground" type="number" min={5} max={36} step={0.5}
-                  placeholder="Auto" disabled={disabled} value={c.sizePt ?? ""} aria-label={`Custom field ${i + 1} font size (pt)`}
-                  onChange={(e) => set({ sizePt: e.target.value === "" ? undefined : Math.min(36, Math.max(0, Number(e.target.value) || 0)) })}
-                  onBlur={(e) => { if (e.target.value !== "") set({ sizePt: Math.min(36, Math.max(5, Number(e.target.value) || 5)) }); }} />
-                <label className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2 text-xs text-foreground">
-                  <input type="checkbox" className="size-3.5" disabled={disabled} checked={c.addToTotal === true}
-                    aria-label={`Add custom field ${i + 1} to invoice total`} onChange={(e) => set({ addToTotal: e.target.checked })} />
-                  Add to total
-                </label>
-                <button type="button" disabled={disabled} className="h-9 rounded-md border border-border px-3 text-sm text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                  onClick={() => upd("printing.customFields", arr.filter((_, j) => j !== i))}>Remove</button>
-              </div>
+              <button key={t.id} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => choose(t)}
+                className={`relative flex gap-3 rounded-xl border p-3 text-left transition-colors disabled:opacity-60 ${on ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-border bg-background hover:border-primary/60"}`}>
+                <div className="grid size-16 shrink-0 place-items-center" aria-hidden="true">
+                  <div className="flex flex-col gap-0.5 rounded-sm border border-foreground/40 bg-card p-1" style={{ width: t.w * s, height: t.h * s }}>
+                    <div className="h-1 w-2/3 rounded bg-foreground/50" />
+                    <div className="h-0.5 w-full rounded bg-foreground/20" />
+                    <div className="h-0.5 w-full rounded bg-foreground/20" />
+                    <div className="h-0.5 w-4/5 rounded bg-foreground/20" />
+                  </div>
+                </div>
+                <div className="min-w-0 pr-4">
+                  <p className="text-sm font-semibold text-foreground">{t.name}</p>
+                  <p className="text-xs text-muted-foreground">{t.printer}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t.size} · {t.orientation}</p>
+                </div>
+                {on ? <span className="absolute right-2 top-2 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground"><Check className="size-3.5" /></span> : null}
+              </button>
             );
           })}
-          <button type="button" disabled={disabled || (draft.printing?.customFields?.length ?? 0) >= 20}
-            className="h-9 rounded-md border border-dashed border-primary px-3 text-sm font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
-            onClick={() => upd("printing.customFields", [...(draft.printing?.customFields ?? []), { label: "", value: "", show: true, addToTotal: false }])}>+ Add custom field</button>
         </div>
-      </div>
+      </SettingsCard>
 
-      <LivePreview draft={draft} />
-
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
-
-        <div className="mr-auto min-w-0">
-          <p className="text-sm font-semibold text-foreground">
-            {chosen ? `Selected template: ${chosen.name}` : "No template selected yet"}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {disabled
-              ? "You can view templates; only Admin can save them."
-              : dirty
-                ? "Changes are not saved yet — press Save template to apply them."
-                : chosen
-                  ? "Saved and active on every device."
-                  : "Pick a template above, then press Save template."}
-          </p>
+      <SettingsCard flush title="Letters" hint="Font and size of the text on the bill">
+        <SettingRow label="Font" help="For the whole bill" htmlFor="print-font">
+          <select id="print-font" className={inp} disabled={disabled} value={draft.printing?.fontFamily ?? "default"} onChange={(e) => upd("printing.fontFamily", e.target.value as InvoiceFont)}>
+            {(Object.entries(INVOICE_FONTS) as [InvoiceFont, string][]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </SettingRow>
+        <div className="border-t border-border px-4 py-3">
+          <Fold label={`Size of each text${sized ? ` (${sized} changed)` : ""}`}>
+            <p className="mb-3 text-xs text-muted-foreground">Sizes are in points, 5 to 36. Leave a box empty to use the design's own size.{onOpenContent ? <> To hide something, open <button type="button" className="font-semibold text-foreground underline" onClick={onOpenContent}>Invoice content</button>.</> : null}</p>
+            <div className="space-y-4">
+              {SIZE_GROUPS.map((g) => (
+                <div key={g.title}>
+                  <p className="mb-2 text-xs font-semibold text-muted-foreground">{g.title}</p>
+                  <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {g.keys.map((key) => (
+                      <div key={key} className="flex min-w-0 items-center justify-between gap-2 text-sm text-foreground">
+                        <span className="min-w-0">{INVOICE_TEXT_FIELDS[key]}</span>
+                        <NumberBox label={`${INVOICE_TEXT_FIELDS[key]} font size (pt)`} className="h-9 w-20 shrink-0 text-center" value={draft.printing?.fontSizes?.[key] ?? null} min={5} max={36} nullable placeholder="Auto" disabled={disabled} onChange={(v) => upd(`printing.fontSizes.${key}`, v ?? undefined)} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Fold>
         </div>
-        <Button size="sm" disabled={disabled || saving || !dirty || !onSave} onClick={() => onSave?.()}>
-          {dirty ? <Save /> : <Check />}
-          {saving ? "Saving…" : dirty ? "Save template" : "Saved"}
-        </Button>
-      </div>
+      </SettingsCard>
+
+      <SettingsCard title="Your own lines and charges" hint="Extra lines on the bill. Turn on “Add to total” for a charge such as delivery."
+        action={<Button size="sm" variant="outline" disabled={disabled || custom.length >= 20} onClick={() => upd("printing.customFields", [...custom, { label: "", value: "", show: true, addToTotal: false }])}><Plus /> Add a line</Button>}>
+        {!custom.length ? <p className="text-sm text-muted-foreground">None yet.</p> : null}
+        <div className="space-y-3">
+          {custom.map((c, i) => (
+            <div key={i} className="space-y-2 rounded-lg border border-border p-3">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
+                <input className={inp} placeholder="Name, such as Delivery" maxLength={40} disabled={disabled} value={c.label} aria-label={`Line ${i + 1} name`} onChange={(e) => setField(i, { label: e.target.value })} />
+                <input className={`${inp} col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto`} placeholder="Value" maxLength={200} disabled={disabled} value={c.value} aria-label={`Line ${i + 1} value`} onChange={(e) => setField(i, { value: e.target.value })} />
+                <Button size="icon-sm" variant="ghost" disabled={disabled} aria-label={`Remove line ${i + 1}`} onClick={() => upd("printing.customFields", custom.filter((_, j) => j !== i))}><Trash2 /></Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                <label className="flex items-center gap-2"><Switch disabled={disabled} checked={c.show !== false} onCheckedChange={(v) => setField(i, { show: v })} /> Show on the bill</label>
+                <label className="flex items-center gap-2"><Switch disabled={disabled} checked={c.addToTotal === true} onCheckedChange={(v) => setField(i, { addToTotal: v })} /> Add to total</label>
+                <span className="flex items-center gap-2">Size <NumberBox label={`Line ${i + 1} font size (pt)`} className="h-9 w-20 text-center" value={c.sizePt ?? null} min={5} max={36} nullable placeholder="Auto" disabled={disabled} onChange={(v) => setField(i, { sizePt: v ?? undefined })} /></span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </SettingsCard>
     </div>
   );
 }
-
-/** Live invoice preview — current (unsaved) settings se turant render hota hai. */
-function LivePreview({ draft }: { draft: PosConfig }) {
-  const cfg = resolveCfg(draft);
-  const [format, setFormat] = useState<PaperFormat>(cfg.printing.defaults.sale);
-  const [html, setHtml] = useState("");
-  const [spec, setSpec] = useState({ widthMm: 80, heightMm: null as number | null });
-  const boxRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const [scale, setScale] = useState(1);
-  const [frameH, setFrameH] = useState(600);
-
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => {
-      renderPrint(sampleDoc(), cfg, { format, template: cfg.printing.templates[format], copies: 1 })
-        .then((r) => { if (live) { setHtml(r.html); setSpec(r.spec); } })
-        .catch(() => null);
-    }, 150);
-    return () => { live = false; clearTimeout(t); };
-  }, [cfg, format]);
-
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const fit = () => setScale(Math.min(1, (el.clientWidth - 16) / (spec.widthMm * PX_PER_MM)));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [spec]);
-
-  return (
-    <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-sm font-semibold text-foreground">Live preview <span className="text-xs font-normal text-muted-foreground">— changes show here instantly, save only when final</span></p>
-        <select className="h-8 rounded-md border border-border bg-background px-2 text-xs" value={format} onChange={(e) => setFormat(e.target.value as PaperFormat)} aria-label="Preview paper size">
-          {(Object.keys(FORMAT_LABEL) as PaperFormat[]).map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
-        </select>
-      </div>
-      <div ref={boxRef} className="max-h-[480px] overflow-auto rounded-lg bg-muted p-2">
-        <div className="mx-auto bg-background shadow" style={{ width: spec.widthMm * PX_PER_MM * scale, height: (spec.heightMm ? spec.heightMm * PX_PER_MM : frameH) * scale, overflow: "hidden" }}>
-          {html ? (
-            <iframe
-              ref={frameRef}
-              title="Live invoice preview"
-              srcDoc={html}
-              style={{ width: spec.widthMm * PX_PER_MM, height: spec.heightMm ? spec.heightMm * PX_PER_MM : frameH, border: 0, transform: `scale(${scale})`, transformOrigin: "0 0", background: "#fff" }}
-              onLoad={() => { const h = frameRef.current?.contentDocument?.body?.scrollHeight; if (h && !spec.heightMm) setFrameH(h + 4); }}
-            />
-          ) : <div className="grid h-32 place-items-center text-xs text-muted-foreground">Loading preview…</div>}
-        </div>
-      </div>
-    </div>
-  );
-}
-

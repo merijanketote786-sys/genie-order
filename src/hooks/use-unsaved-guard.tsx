@@ -43,8 +43,9 @@ export function UnsavedCloseDialog({ open, saving, onCancel, onLeave, onSave }: 
  * Shows a dialog with Cancel / Leave / Save. `onSave` should save the current entries;
  * after it resolves the navigation continues. When embedded in a quick-action popup,
  * the dirty state is handed to the popup instead of blocking router navigation.
+ * `samePage`: links that stay on this page (only the address's search part changes) are not blocked.
  */
-export function useUnsavedGuard(dirty: boolean, onSave?: () => Promise<unknown> | void) {
+export function useUnsavedGuard(dirty: boolean, onSave?: () => Promise<unknown> | void, opts?: { samePage?: boolean }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const embedded = useContext(EmbeddedUnsavedCtx);
@@ -71,8 +72,9 @@ export function useUnsavedGuard(dirty: boolean, onSave?: () => Promise<unknown> 
   }, [embedded]);
 
   const blocker = useBlocker({
-    shouldBlockFn: () => {
+    shouldBlockFn: ({ current, next }) => {
       if (embedded || !dirty) return false;
+      if (opts?.samePage && current.pathname === next.pathname) return false;
       setOpen(true);
       return true;
     },

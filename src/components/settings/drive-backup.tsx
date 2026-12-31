@@ -46,7 +46,7 @@ export function DriveBackup() {
     returned.current = true;
     const result = new URLSearchParams(window.location.search).get("drive");
     if (!result) return;
-    window.history.replaceState(window.history.state, "", window.location.pathname);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?s=backup`);
     if (result === "connected") void backupNow();
     else toast.error(RESULT[result] ?? RESULT["failed"]);
   }, [backupNow]);
@@ -60,9 +60,9 @@ export function DriveBackup() {
   const dirty = JSON.stringify(draft) !== JSON.stringify(data?.schedule ?? null);
 
   return (
-    <div className="space-y-3 rounded-lg border border-border p-3">
+    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
       <div>
-        <p className="text-sm font-semibold">Automatic backup to Google Drive</p>
+        <p className="text-sm font-bold">Automatic backup to Google Drive</p>
         <p className="text-xs text-muted-foreground">A full backup of this firm is saved in your own Google Drive, in the folder “HB POS Backups”, even when the app is closed. The app can only open files it made itself. Each firm has its own connection.</p>
       </div>
       {error ? <p className="text-sm text-destructive">{error.message}</p> : !data ? <p className="text-sm text-muted-foreground">Loading…</p>

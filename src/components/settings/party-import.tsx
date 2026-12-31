@@ -68,8 +68,7 @@ export function PartyImport({ disabled }: { disabled?: boolean }) {
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-border p-3">
-      <p className="text-sm font-semibold text-foreground">Import parties (CSV / Excel)</p>
+    <div className="space-y-3">
       <p className="text-xs text-muted-foreground">Columns: Name (required), Phone, City, Address, Type (Customer/Supplier), Opening Balance. Customers with the same phone are updated, not duplicated. Customers without a phone are saved as name-only parties.</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={disabled || !!busy} onClick={() => ref.current?.click()}><Upload /> Import file</Button>
