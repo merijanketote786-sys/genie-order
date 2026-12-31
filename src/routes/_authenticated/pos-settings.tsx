@@ -49,7 +49,7 @@ const CUSTOM: Partial<Record<SectionId, { keywords: string; render: (p: { draft:
   printing: [{ keywords: "template size orientation a4 a5 thermal 58mm 80mm letter label landscape portrait font style font size typography invoice fields", render: (p) => <PrintTemplatesPicker {...p} /> }],
   printers: [{ keywords: "printer default test print rename remove paper status", render: () => <PrintersManager /> }],
   users: [{ keywords: "user role permission pin staff cashier manager", render: () => <UsersSection /> }],
-  backup: [{ keywords: "backup export csv excel import data", render: () => <BackupSection /> }],
+  backup: [{ keywords: "backup google drive automatic daily weekly monthly export csv excel import data", render: () => <BackupSection /> }],
   audit: [{ keywords: "audit log history reprint", render: () => <AuditSection /> }],
   attendance: [{ keywords: "biometric machine device usb wifi import file labour salary", render: (p) => <div className="space-y-4">{p.disabled ? <p className="text-xs text-muted-foreground">Attendance machines are Admin only. The labour list below can be edited by staff who manage Expenses.</p> : null}<DevicesManager disabled={p.disabled} /><LabourManager /><Link to="/attendance" className="text-sm font-semibold text-primary underline">Open Attendance & Salary sheet</Link></div> }],
   advanced: [{ keywords: "api status session cache numbering", render: () => <AdvancedStatus /> }],
@@ -76,6 +76,8 @@ function SettingsHub() {
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Google returns here after connecting Drive for the automatic backup.
+  useEffect(() => { if (new URLSearchParams(window.location.search).has("drive")) setSection("backup"); }, []);
   useEffect(() => { if (access) { setDraft(access.config); setSaved(access.config); } }, [access]);
   const resolved = useMemo(() => resolveCfg(draft), [draft]);
   const upd = (path: string, v: unknown) => setDraft((d) => setPath(d, path, v));

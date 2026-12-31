@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { csvSafe } from "@/lib/csv-safe";
 import { usePinPrompt, usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
+import { DriveBackup } from "@/components/settings/drive-backup";
 import { SalesmanCommissionSwitch } from "@/components/salesman-commission-switch";
 import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setManagerPin, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
 import { pf } from "@/lib/plan-gate";
@@ -520,6 +521,7 @@ export function BackupSection() {
   return (
     <div className="space-y-3">
       {!can("settings") ? <p className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">Backup and restore are for Admin only. You can still export the lists below.</p> : <>
+      <DriveBackup />
       <div className="space-y-2 rounded-lg border border-border p-3">
         <div><p className="text-sm font-semibold">Full POS backup</p><p className="text-xs text-muted-foreground">Last backup: {data?.lastBackup ? new Date(data.lastBackup).toLocaleString("en-PK") : "never"} · Includes items, stock per store, parties, sales, purchases, payments, expenses, accounting, attendance and POS settings. No password/PIN included.</p></div>
         <div className="flex flex-wrap gap-2">
