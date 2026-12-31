@@ -2,7 +2,7 @@
 
 export const POS_URL = "https://www.hbpos.click/";
 
-const POS_HOSTS = new Set(["www.hbpos.click", "hbpos.click", "hbpos.lovable.app"]);
+const POS_HOSTS = new Set(["www.hbpos.click", "hbpos.click"]);
 
 /** Largest print document the shell accepts from the POS page. */
 export const MAX_PRINT_HTML = 8_000_000;

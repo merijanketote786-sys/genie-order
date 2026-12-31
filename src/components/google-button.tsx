@@ -1,30 +1,34 @@
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { googleSignInEnabled } from "@/lib/google-sign-in";
 
+/** Google sign-in straight through Supabase Auth. Hidden until the Google provider is switched on in the Supabase dashboard. */
 export function GoogleButton({ disabled, next }: { disabled?: boolean; next?: string }) {
   const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void googleSignInEnabled(import.meta.env["VITE_SUPABASE_URL"], import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"]).then((on) => {
+      if (live) setEnabled(on);
+    });
+    return () => { live = false; };
+  }, []);
+
+  if (!enabled) return null;
 
   const signIn = async () => {
     setBusy(true);
     try {
-      const mod = (await import("@/integrations/lovable")) as {
-        lovable: {
-          auth: {
-            signInWithOAuth: (
-              provider: string,
-              opts: { redirect_uri: string },
-            ) => Promise<{ error?: unknown; redirected?: boolean }>;
-          };
-        };
-      };
-      const result = await mod.lovable.auth.signInWithOAuth("google", {
-        redirect_uri: next ? window.location.origin + next : window.location.origin,
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin + (next ?? "") },
       });
-      if (result.error) throw new Error(String(result.error));
+      if (error) throw error;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Google sign-in failed");
-    } finally {
       setBusy(false);
     }
   };

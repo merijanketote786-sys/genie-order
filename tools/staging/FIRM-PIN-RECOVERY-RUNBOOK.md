@@ -4,8 +4,8 @@ Self-service recovery (migration 0127) needs a fresh **password** (+ authenticat
 A **Google-only** owner has no password, and an ordinary signed-in session is never accepted as proof, so they use this procedure.
 
 ## Why Google re-authentication is not used
-- Google sign-in goes through the Lovable Cloud auth broker. Whether it forwards `prompt=login` / `max_age=0` (forcing Google to ask again) is not documented in the package we ship; without that, the flow can finish silently for anyone using the owner's unlocked browser, which is exactly the stolen-session case we defend against.
-- The tokens come back to the browser. The server cannot tell "owner just re-authenticated" from "existing session refreshed" except by claims (`iat`/`amr`) that the broker does not guarantee.
+- Google sign-in goes through Supabase Auth. Whether it forwards `prompt=login` / `max_age=0` (forcing Google to ask again) has not been verified; without that, the flow can finish silently for anyone using the owner's unlocked browser, which is exactly the stolen-session case we defend against.
+- The tokens come back to the browser. The server cannot tell "owner just re-authenticated" from "existing session refreshed" except by claims (`iat`/`amr`) that this flow does not guarantee.
 - Letting the owner "add a password" from the live session would also defeat the check: a thief with the session could set one. So the app does not offer it.
 
 ## Procedure (operator)

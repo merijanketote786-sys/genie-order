@@ -6,7 +6,7 @@ describe("which pages stay inside the app", () => {
   test("the POS addresses stay", () => {
     expect(isPosUrl("https://www.hbpos.click/pos")).toBe(true);
     expect(isPosUrl("https://hbpos.click")).toBe(true);
-    expect(isPosUrl("https://hbpos.lovable.app/d/abc?x=1")).toBe(true);
+    expect(isPosUrl("https://www.hbpos.click/d/abc?x=1")).toBe(true);
   });
   test("other sites, plain http and look-alikes leave", () => {
     expect(isPosUrl("http://www.hbpos.click/")).toBe(false);
