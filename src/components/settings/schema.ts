@@ -14,7 +14,7 @@ export const SECTIONS: { id: SectionId; label: string; keywords: string; group?:
   { id: "taxes", label: "Taxes", keywords: "tax gst sales tax inclusive exclusive rate percentage", group: "Billing & Sales", hint: "Tax rates and inclusive / exclusive pricing" },
   { id: "invoices", label: "Invoice content", keywords: "raseed bill invoice template fields logo signature terms footer columns sku barcode discount tax show hide", group: "Printing", hint: "Which fields and columns appear on printed documents" },
   { id: "printing", label: "Print design", keywords: "custom charges fields delivery fee print printing paper a4 a5 58mm 80mm thermal custom margin font copies auto print preview template design", group: "Printing", hint: "Paper size, design, fonts and your own extra lines" },
-  { id: "printers", label: "Printers", keywords: "printer printers default test print thermal a4 a5 silent desktop", group: "Printing", hint: "Connected printers and defaults" },
+  { id: "printers", label: "Printers", keywords: "printer printers default test print thermal a4 a5 silent desktop counter windows receipt length device label", group: "Printing", hint: "Add your printers and choose what prints on each" },
   { id: "users", label: "Users & Permissions", keywords: "mulazim ijazat user staff role permission pin manager cashier salesman", group: "Staff", hint: "Staff accounts, roles and permissions" },
   { id: "notifications", label: "Notifications", keywords: "notification alert low stock reminder credit limit sync failed printer error", group: "System", hint: "Which alerts you receive" },
   { id: "backup", label: "Backup & Data", keywords: "backup google drive automatic daily weekly monthly export csv excel data import products customers sales", group: "System", hint: "Export and import your data" },
@@ -96,6 +96,7 @@ export const BLOCKS: Record<SectionId, { id: string; title: string; hint?: strin
     { id: "show", title: "What prints on the invoice" },
     { id: "columns", title: "Item table columns" },
     { id: "text", title: "Text at the bottom" },
+    { id: "again", title: "Printing a bill again" },
   ],
   printing: [{ id: "design", title: "Print design" }],
   printers: [{ id: "printers", title: "Printers" }],
@@ -193,6 +194,7 @@ export const FIELDS: Field[] = [
   { s: "invoices", b: "text", path: "terms", label: "Terms and conditions", type: "textarea", wide: true },
   { s: "invoices", b: "text", path: "receiptFooter", label: "Last line", type: "text", placeholder: "Thank you! Please visit again." },
   { s: "invoices", b: "text", path: "printing.signatureLabel", label: "Text under the signature line", type: "text", placeholder: "Authorized signature" },
+  { s: "invoices", b: "again", path: "printing.markDuplicate", label: "Print DUPLICATE on the second copy", type: "bool", def: true, help: "Shows that the paper is a reprint, not a new bill. Not added to PDFs." },
 
 
   // Notifications

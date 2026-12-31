@@ -2,9 +2,11 @@ import { usePlanOn } from "@/components/plan-gate";
 import { pf } from "@/lib/plan-gate";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { deviceFormat } from "@/lib/print/device-printers";
 import { doOutput } from "@/lib/print/do";
+import { layoutPages } from "@/lib/print/paginate";
 import { usePosAccess } from "@/components/pos-access";
-import { FORMAT_LABEL, TEMPLATE_LABEL, barcodePageOf, type PaperFormat, type TemplateId } from "@/lib/pos-config";
+import { FORMAT_LABEL, TEMPLATE_LABEL, barcodePageOf, type PaperFormat, type PrinterCfg, type TemplateId } from "@/lib/pos-config";
 import { logPosEvent } from "@/lib/print-admin.functions";
 import { downloadPdf, printBridge, printDocument, resolvePrinter } from "@/lib/print/dispatch";
 import { renderPrint, type PrintDoc } from "@/lib/print/render";
@@ -34,9 +36,9 @@ export function usePrintCenter() {
     if (reprint) logPosEvent({ data: { action: "reprint", entity: doc.kind, entityId: doc.id, details: { number: doc.number } } }).catch(() => null);
   }, [cfg.notify.printErrors]);
 
-  const print = useCallback(async (doc: PrintDoc, o: { reprint?: boolean; format?: PaperFormat; template?: TemplateId; copies?: number } = {}) => {
+  const print = useCallback(async (doc: PrintDoc, o: { reprint?: boolean; duplicate?: boolean; format?: PaperFormat; template?: TemplateId; copies?: number; printer?: PrinterCfg } = {}) => {
     try {
-      const res = await printDocument(doc, cfg, o);
+      const res = await printDocument(o.duplicate ?? (!!o.reprint && cfg.printing.markDuplicate) ? { ...doc, duplicate: true } : doc, cfg, o);
       await report(doc, !!o.reprint, res);
       if (res.via === "desktop") toast.success(`Print sent: ${res.printer}`);
     } catch (e) {
@@ -58,7 +60,7 @@ export function usePrintCenter() {
   }, [cfg, print, preview]);
 
   const node: ReactNode = previewDoc ? (
-    <PrintPreviewDialog doc={previewDoc.doc} actions={previewDoc.actions} onClose={() => setPreviewDoc(null)} onPrint={async (output, o) => { await print(output, { ...o, reprint: previewDoc.reprint }); setPreviewDoc(null); }} onPdf={(output, o) => pdf(output, o)} />
+    <PrintPreviewDialog doc={previewDoc.doc} reprint={previewDoc.reprint} actions={previewDoc.actions} onClose={() => setPreviewDoc(null)} onPrint={async (output, o) => { await print(output, { ...o, reprint: previewDoc.reprint }); setPreviewDoc(null); }} onPdf={(output, o) => pdf(output, o)} />
   ) : null;
 
   const close = useCallback(() => setPreviewDoc(null), []);
@@ -69,13 +71,15 @@ export function usePrintCenter() {
 /** Extra buttons shown in the preview footer (e.g. Edit / Cancel for a just-saved document). */
 export type PreviewAction = { label: string; icon?: ReactNode; danger?: boolean; onClick: () => void };
 
-function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: PrintDoc; actions?: PreviewAction[]; onClose: () => void; onPrint: (doc: PrintDoc, o: { format: PaperFormat; template: TemplateId; copies: number }) => Promise<void>; onPdf: (doc: PrintDoc, o: { format: PaperFormat; template: TemplateId }) => Promise<void> }) {
+function PrintPreviewDialog({ doc, reprint, actions, onClose, onPrint, onPdf }: { doc: PrintDoc; reprint: boolean; actions?: PreviewAction[]; onClose: () => void; onPrint: (doc: PrintDoc, o: { format: PaperFormat; template: TemplateId; copies: number; duplicate: boolean }) => Promise<void>; onPdf: (doc: PrintDoc, o: { format: PaperFormat; template: TemplateId }) => Promise<void> }) {
   const { cfg } = usePosAccess();
-  const [format, setFormat] = useState<PaperFormat>(cfg.printing.defaults[doc.kind]);
-  const [template, setTemplate] = useState<TemplateId>(cfg.printing.templates[cfg.printing.defaults[doc.kind]]);
+  const [format, setFormat] = useState<PaperFormat>(() => deviceFormat(cfg, doc.kind));
+  const [template, setTemplate] = useState<TemplateId>(cfg.printing.templates[format]);
   const [copies, setCopies] = useState(String(cfg.printing.layout.copies || 1));
   const [html, setHtml] = useState("");
   const [spec, setSpec] = useState({ widthMm: 80, heightMm: null as number | null });
+  const [duplicate, setDuplicate] = useState(reprint && cfg.printing.markDuplicate);
+  const [pages, setPages] = useState(1);
   const [busy, setBusy] = useState(false);
   const [wa, setWa] = useState(false);
   const [mail, setMail] = useState(false);
@@ -111,16 +115,18 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
   useEffect(() => { setTemplate(cfg.printing.templates[format]); }, [format, cfg]);
   useEffect(() => {
     let live = true;
-    renderPrint(output, cfg, { format, template, copies: 1 }).then((r) => { if (live) { setHtml(r.html); setSpec(r.spec); } });
+    renderPrint(duplicate ? { ...output, duplicate } : output, cfg, { format, template, copies: 1 })
+      .then(async (r) => ({ ...(r.spec.heightMm ? await layoutPages(r.html, r.spec, output.number) : { html: r.html, pages: 1 }), spec: r.spec }))
+      .then((r) => { if (live) { setHtml(r.html); setSpec(r.spec); setPages(r.pages); } });
     return () => { live = false; };
-  }, [output, cfg, format, template]);
+  }, [output, cfg, format, template, duplicate]);
   useEffect(() => {
     const w = boxRef.current?.clientWidth ?? 600;
     setScale(Math.min(1, (w - 24) / (spec.widthMm * PX_PER_MM)));
   }, [spec]);
 
   const printer = resolvePrinter(cfg, doc.kind, format);
-  const doPrint = async () => { if (busy) return; setBusy(true); await onPrint(output, { format, template, copies: Math.max(1, Number(copies) || 1) }); setBusy(false); };
+  const doPrint = async () => { if (busy) return; setBusy(true); await onPrint(output, { format, template, copies: Math.max(1, Number(copies) || 1), duplicate }); setBusy(false); };
   const printRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { printRef.current?.focus(); }, []);
   useEffect(() => {
@@ -154,20 +160,23 @@ function PrintPreviewDialog({ doc, actions, onClose, onPrint, onPdf }: { doc: Pr
           <label className="flex items-center gap-2"><Switch checked={includeCustomer} onCheckedChange={setIncludeCustomer} aria-label="Print customer details" />Print customer details</label>
           <label className="flex items-center gap-2"><Switch checked={includeDelivery} onCheckedChange={setIncludeDelivery} aria-label="Print delivery method" />Print delivery method</label>
         </div>}
+        {reprint ? <div className="border-b border-border px-3 py-2 text-sm text-foreground">
+          <label className="flex items-center gap-2"><Switch checked={duplicate} onCheckedChange={setDuplicate} aria-label="Print DUPLICATE" />Print &ldquo;DUPLICATE&rdquo; on this copy <span className="text-xs text-muted-foreground">(not on the PDF)</span></label>
+        </div> : null}
         <div ref={boxRef} className="min-h-0 flex-1 overflow-auto bg-muted p-3">
-          <div className="mx-auto bg-background shadow-lg" style={{ width: spec.widthMm * PX_PER_MM * scale, height: (spec.heightMm ? spec.heightMm * PX_PER_MM : frameH) * scale, overflow: "hidden" }}>
+          <div className="mx-auto bg-background shadow-lg" style={{ width: spec.widthMm * PX_PER_MM * scale, height: frameH * scale, overflow: "hidden" }}>
             {html ? (
               <iframe
                 ref={frameRef}
                 title="Print preview"
                 srcDoc={html}
-                style={{ width: spec.widthMm * PX_PER_MM, height: spec.heightMm ? spec.heightMm * PX_PER_MM : frameH, border: 0, transform: `scale(${scale})`, transformOrigin: "0 0", background: "#fff" }}
-                onLoad={() => { const h = frameRef.current?.contentDocument?.body?.scrollHeight; if (h && !spec.heightMm) setFrameH(h + 4); }}
+                style={{ width: spec.widthMm * PX_PER_MM, height: frameH, border: 0, transform: `scale(${scale})`, transformOrigin: "0 0", background: "#fff" }}
+                onLoad={() => { const h = frameRef.current?.contentDocument?.body?.scrollHeight; if (h) setFrameH(spec.heightMm ? Math.max(h, spec.heightMm * PX_PER_MM) : h + 4); }}
               />
             ) : <div className="grid h-40 place-items-center"><Loader2 className="animate-spin" /></div>}
           </div>
           <p className="mt-2 text-center text-xs text-muted-foreground">
-            {FORMAT_LABEL[format]} · {spec.widthMm}×{spec.heightMm ?? "auto"} mm · {spec.heightMm ? "if content overflows the page, a new page will be created" : "roll — length based on content"}
+            {FORMAT_LABEL[format]} · {spec.widthMm}×{spec.heightMm ?? "auto"} mm · {spec.heightMm ? `${pages} page${pages === 1 ? "" : "s"}` : "roll — length based on content"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-border p-3">

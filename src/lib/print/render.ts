@@ -16,6 +16,8 @@ export type PrintLine = { name: string; sku?: string; barcode?: string; unit?: s
 export type PrintTotal = { label: string; value: number; bold?: boolean; neg?: boolean };
 export type PrintDoc = {
   kind: DocKind;
+  /** Printed again: marks the paper as a duplicate. Never set for a PDF. */
+  duplicate?: boolean;
   id?: string;
   title: string;
   number: string;
@@ -122,7 +124,7 @@ function pageHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, tpl: Tem
   const bizLines = ([ ["address", f.address && b.address], ["phone", f.phone && b.phone && `Ph: ${b.phone}`], ["email", f.email && b.email], ["website", f.website && b.website], ["taxId", f.taxId && b.taxId && `${cfg.tax.registrationLabel}: ${b.taxId}`] ] as const).filter((x) => x[1]);
   const header = `<div class="hd ${L.logoAlign === "center" ? "hd-c" : L.logoAlign === "right" ? "hd-r" : ""}">
     ${logo}<div class=biz>${f.businessName ? `<div class="bizname fs-businessName">${esc(b.name || "")}</div>` : ""}${bizLines.map(([key, value]) => `<div class="muted fs-${key}">${esc(value)}</div>`).join("")}</div>
-    <div class=docbox>${f.title ? `<div class="doc-title fs-title">${esc(doc.title)}</div>` : ""}${f.number ? `<div class=fs-number><b>${esc(doc.number)}</b></div>` : ""}<div class="muted fs-dateTime">${esc(date)}</div></div>
+    <div class=docbox>${f.title ? `<div class="doc-title fs-title">${esc(doc.title)}</div>` : ""}${doc.duplicate ? "<div><b class=dup>DUPLICATE</b></div>" : ""}${f.number ? `<div class=fs-number><b>${esc(doc.number)}</b></div>` : ""}<div class="muted fs-dateTime">${esc(date)}</div></div>
   </div>`;
 
   const party = doc.party && (f.customer || f.customerPhone || f.customerAddress) && (doc.party.name || doc.party.phone || doc.party.address)
@@ -201,6 +203,7 @@ function pageHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, tpl: Tem
   .biz{flex:1;min-width:0}.bizname{font-size:${headPt}pt;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
   .docbox{text-align:right;min-width:${a5 ? 30 : 45}mm}.hd-c .docbox{text-align:center}
   .doc-title{font-size:${Math.round(headPt * 0.75)}pt;font-weight:800;text-transform:uppercase;letter-spacing:.5px;line-height:1.2;white-space:nowrap}
+  .dup{display:inline-block;border:1px solid currentColor;padding:.3mm 1.5mm;margin:.6mm 0;font-size:${Math.max(6.5, font - 1)}pt;letter-spacing:.5px}
   .docbox>div{line-height:1.25}.docbox .fs-number{white-space:nowrap;margin-top:.6mm}
   .muted{color:#555;font-size:${Math.max(6.5, font - 1)}pt;overflow-wrap:anywhere}
   .row2{display:flex;gap:${a5 ? 2 : 4}mm;margin-bottom:${a5 ? 2 : 3.5}mm}.row2>.box{flex:1}
@@ -249,6 +252,7 @@ function thermalHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, ex: E
   *{box-sizing:border-box}html,body{margin:0;padding:0}
   body{width:${widthMm}mm;font:${font}pt/1.3 Arial,Helvetica,sans-serif;color:#000}
   .sheet{padding:${t.marginMm}mm}
+  .dup{display:inline-block;border:1px solid #000;padding:0 1.5mm;margin-top:.6mm}
   .c{text-align:center}.bn{font-size:${font + (narrow ? 3 : 4)}pt;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
   .logo{max-height:${narrow ? 12 : 16}mm;max-width:80%;display:block;margin:0 auto 1mm}
   hr{border:0;border-top:1px dashed #000;margin:1.5mm 0}
@@ -261,7 +265,7 @@ function thermalHtml(doc: PrintDoc, format: PaperFormat, cfg: ResolvedCfg, ex: E
    ${typographyCss(cfg)}`;
    const inner = `<div class=c>${f.logo && b.logo ? `<img class=logo src="${esc(b.logo)}" alt="">` : ""}${f.businessName ? `<div class="bn fs-businessName">${esc(b.name || "")}</div>` : ""}
     ${f.address && b.address ? `<div class=fs-address>${esc(b.address)}</div>` : ""}${f.phone && b.phone ? `<div class=fs-phone>${esc(b.phone)}</div>` : ""}${f.email && b.email ? `<div class=fs-email>${esc(b.email)}</div>` : ""}${f.website && b.website ? `<div class=fs-website>${esc(b.website)}</div>` : ""}${f.taxId && b.taxId ? `<div class=fs-taxId>${esc(cfg.tax.registrationLabel)}: ${esc(b.taxId)}</div>` : ""}
-    ${f.title ? `<div class=fs-title><b>${esc(doc.title)}</b></div>` : ""}</div><hr>
+    ${f.title ? `<div class=fs-title><b>${esc(doc.title)}</b></div>` : ""}${doc.duplicate ? "<div><b class=dup>DUPLICATE</b></div>" : ""}</div><hr>
     ${f.number ? kv("No.", esc(doc.number), "", "number") : ""}${kv("Date", esc(date), "", "dateTime")}
     ${t.showCustomer && doc.party?.name && f.customer ? kv(esc(doc.party.label), esc(doc.party.name), "", "customer") : ""}${t.showCustomer && doc.party?.phone && f.customerPhone ? kv("Phone", esc(doc.party.phone), "", "customerPhone") : ""}${t.showCustomer && doc.party?.address && f.customerAddress ? kv("Address", esc(doc.party.address), "", "customerAddress") : ""}
     ${(doc.meta ?? []).map(([k, v]) => kv(esc(k), esc(v), "", "meta")).join("")}${customRows(doc, cfg, true)}<hr>

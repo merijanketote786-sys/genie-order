@@ -1,0 +1,7 @@
+{
+  "name": "hb-pos-files",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "./parts", "binding": "ASSETS", "run_worker_first": true }
+}

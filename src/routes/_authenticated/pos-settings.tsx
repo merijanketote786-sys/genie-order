@@ -1,3 +1,4 @@
+import { PrintersManager } from "@/components/settings/printers-manager";
 import { DevicesManager, LabourManager } from "@/components/attendance";
 import { AppShell } from "@/components/app-shell";
 import { useMfgStatus } from "@/components/mfg-gate";
@@ -8,7 +9,7 @@ import { SECTION_ICON, SettingsOverview } from "@/components/settings/overview";
 import { PartyImport } from "@/components/settings/party-import";
 import { PrintTemplatesPicker } from "@/components/settings/print-templates";
 import { BLOCKS, FIELDS, GROUPS, SECTIONS, type Field, type SectionId } from "@/components/settings/schema";
-import { AdvancedStatus, AuditSection, BackupSection, InvoiceColumnsEditor, InvoiceFieldsEditor, LogoField, PaymentsEditor, PrintersManager, TaxExample, TaxRatesEditor, UsersSection } from "@/components/settings/sections";
+import { AdvancedStatus, AuditSection, BackupSection, InvoiceColumnsEditor, InvoiceFieldsEditor, LogoField, PaymentsEditor, TaxExample, TaxRatesEditor, UsersSection } from "@/components/settings/sections";
 import { SettingField, SettingsCard } from "@/components/settings/ui";
 import { WeightBarcodeEditor } from "@/components/settings/weight-barcode-editor";
 import { useMySubscription } from "@/components/subscription";
@@ -262,7 +263,7 @@ function SettingsHub() {
               </div>
             ) : null}
             {/* Stays mounted once opened, so a half-made printers list is not lost on a look at another section. */}
-            {printersSeen || section === "printers" ? <div hidden={section !== "printers" || words.length > 0} className="max-w-4xl"><PrintersManager onDirty={setPrintersDirty} /></div> : null}
+            {printersSeen || section === "printers" ? <div hidden={section !== "printers" || words.length > 0} className="max-w-4xl"><PrintersManager onDirty={setPrintersDirty} onOpenDesign={() => open("printing")} /></div> : null}
           </div>
         </div>
       </div>

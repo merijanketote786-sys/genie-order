@@ -433,7 +433,7 @@ function QuickPosPage() {
         customFields: charges,
         currency: cur,
       } as ReceiptInput;
-      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name, billDiscount, charges, notes: remarks, ...(unlocked && unlockPin ? { managerPin: unlockPin } : {}), ...(salesmanShown && salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct } : {}) });
+      const data = quickSaleData({ cart: withFreeNotes(cart), subtotal, taxTotal, itemDiscount, total, customerName, customerPhone, pay, method, currency: cur, invoiceText: receiptText(r), clientRef: docRef.current, creditTaxName: DEFAULT_CREDIT_TAX.name, ...(r.previousBalance ? { previousBalance: r.previousBalance } : {}), billDiscount, charges, notes: remarks, ...(unlocked && unlockPin ? { managerPin: unlockPin } : {}), ...(salesmanShown && salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct } : {}) });
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", data as unknown as Record<string, unknown>, { label: "Sale", numberField: "docNumber" });
       const queued = isQueued(out);
       const number = queued ? out.number : out.invoiceNumber;

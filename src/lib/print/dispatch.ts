@@ -5,6 +5,9 @@
  * `window.hbPrint` bridge asli Windows printers list aur silent print karta hai.
  */
 import type { DocKind, PaperFormat, PrinterCfg, PrinterRole, ResolvedCfg } from "@/lib/pos-config";
+import { deviceFormat, devicePrinter, readDevicePrinters, ROLE_FOR_KIND } from "./device-printers";
+import { flowMargins, layoutPages, obeysPageSize } from "./paginate";
+import { takesPaper } from "./printer-setup";
 import { renderPrint, type PrintDoc } from "./render";
 
 export type BridgePrinter = { name: string; displayName: string; description?: string; isDefault: boolean; status: number };
@@ -18,14 +21,16 @@ export function printBridge(): Bridge | null {
   return ((window as unknown as { hbPrint?: Bridge }).hbPrint) ?? null;
 }
 
-const ROLE_FOR_KIND: Record<DocKind, PrinterRole> = {
-  pos: "pos", sale: "sales", quotation: "sales", return: "sales", purchase: "sales", purchase_return: "sales",
-  statement: "report", receipt: "pos", expense: "pos", report: "report",
-};
 const ROLE_FOR_FORMAT: Record<PaperFormat, PrinterRole | null> = { a4: "a4", a5: "a5", t58: "thermal", t80: "thermal", custom: null };
 
 /** Document + format ke liye saved printer: pehle format-role (A4/A5/thermal), phir document-role. */
 export function resolvePrinter(cfg: ResolvedCfg, kind: DocKind, format: PaperFormat): PrinterCfg | null {
+  const mine = devicePrinter(cfg, ROLE_FOR_KIND[kind]);
+  return mine && takesPaper(mine.paper, format) ? mine : shopPrinter(cfg, kind, format);
+}
+
+/** The same without this device's own choices. */
+export function shopPrinter(cfg: ResolvedCfg, kind: DocKind, format: PaperFormat): PrinterCfg | null {
   const d = cfg.printerDefaults;
   const byId = (id?: string) => (id ? cfg.printers.find((p) => p.id === id) ?? null : null);
   const fr = ROLE_FOR_FORMAT[format];
@@ -45,9 +50,12 @@ function browserPrint(html: string) {
     document.body.appendChild(frame);
     const d = frame.contentWindow!.document;
     d.open(); d.write(html); d.close();
+    const active = document.activeElement as HTMLElement | null;
     const go = () => {
       frame.contentWindow?.focus();
       frame.contentWindow?.print();
+      // The hidden print page kept the keyboard, so counter shortcuts were dead until a click. (print() waits here in Chrome.)
+      if (obeysPageSize()) { window.focus(); if (active?.isConnected) active.focus({ preventScroll: true }); }
       setTimeout(() => frame.remove(), 60000);
       resolve();
     };
@@ -57,23 +65,32 @@ function browserPrint(html: string) {
   });
 }
 
+/** The document as it goes to the printer: real pages with numbers, and the true length of a receipt. */
+async function renderForPrinter(doc: PrintDoc, cfg: ResolvedCfg, o: Parameters<typeof renderPrint>[2]) {
+  const { html, spec } = await renderPrint(doc, cfg, o);
+  const phoneApp = typeof (window as unknown as { hbNativePrint?: unknown }).hbNativePrint === "function";
+  if (phoneApp || !obeysPageSize()) return { html: spec.roll ? html : flowMargins(html), spec };
+  if (spec.roll && readDevicePrinters().rollLength === "printer") return { html, spec };
+  return layoutPages(html, spec, doc.number);
+}
+
 export type PrintResult = { via: "desktop" | "browser"; printer?: string; error?: string };
 
-export async function printDocument(doc: PrintDoc, cfg: ResolvedCfg, o: { format?: PaperFormat; copies?: number; template?: import("@/lib/pos-config").TemplateId } = {}): Promise<PrintResult> {
-  const format = o.format ?? cfg.printing.defaults[doc.kind];
-  const printer = resolvePrinter(cfg, doc.kind, format);
+export async function printDocument(doc: PrintDoc, cfg: ResolvedCfg, o: { format?: PaperFormat; copies?: number; template?: import("@/lib/pos-config").TemplateId; /** test print: this printer, whatever the settings say */ printer?: PrinterCfg } = {}): Promise<PrintResult> {
+  const format = o.format ?? deviceFormat(cfg, doc.kind);
+  const printer = o.printer ?? resolvePrinter(cfg, doc.kind, format);
   const copies = Math.max(1, Math.round(o.copies ?? printer?.copies ?? cfg.printing.layout.copies ?? 1));
   const bridge = printBridge();
   if (bridge && printer?.deviceName) {
-    const { html, spec } = await renderPrint(doc, cfg, { format, template: o.template, copies: 1 });
+    const { html, spec } = await renderForPrinter(doc, cfg, { format, template: o.template, copies: 1 });
     const r = await bridge.print({ html, deviceName: printer.deviceName, widthMm: spec.widthMm, heightMm: spec.heightMm, copies, silent: true }).catch((e: unknown) => ({ ok: false, error: String(e) }));
     if (r.ok) return { via: "desktop", printer: printer.name };
     // silent print fail -> browser dialog fallback, error report
-    const fb = await renderPrint(doc, cfg, { format, template: o.template, copies });
+    const fb = await renderForPrinter(doc, cfg, { format, template: o.template, copies });
     await browserPrint(fb.html);
     return { via: "browser", printer: printer.name, error: r.error || "The printer did not respond" };
   }
-  const { html } = await renderPrint(doc, cfg, { format, template: o.template, copies });
+  const { html } = await renderForPrinter(doc, cfg, { format, template: o.template, copies });
   await browserPrint(html);
   return { via: "browser", printer: printer?.name };
 }
@@ -222,6 +239,11 @@ export async function buildPdfBlob(doc: PrintDoc, cfg: ResolvedCfg, o: { format?
       if (!first) pdf.addPage([spec.widthMm, pageH], orient);
       pdf.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, spec.widthMm, slice.height / s / pxPerMm);
       first = false;
+    }
+    const total = pdf.getNumberOfPages();
+    if (spec.heightMm && total > 1) {
+      pdf.setFontSize(7.5).setTextColor(70);
+      for (let i = 1; i <= total; i++) pdf.setPage(i).text(`Page ${i} of ${total}`, spec.widthMm - Math.max(8, m.padTop / pxPerMm), pageH - 4.5, { align: "right" });
     }
     return pdf.output("blob");
   } finally {
