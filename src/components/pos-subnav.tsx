@@ -1,3 +1,4 @@
+import type { SectionId } from "@/components/settings/schema";
 import { navAllowed } from "@/lib/plan-features";
 import { pf } from "@/lib/plan-gate";
 import { FirmSwitcher } from "@/components/firm-switcher";
@@ -70,7 +71,7 @@ const KEYWORDS: Record<string, string> = {
   "attendance-mark": "mark attendance check in",
 };
 // Every feature inside POS pages, so search finds it from anywhere.
-const FEATURES: { label: string; to: string; kw: string }[] = [
+const FEATURES: { label: string; to: string; kw: string; /** POS Settings section to open. */ section?: string }[] = [
   { label: "New sale / invoice", to: "/pos", kw: "bill sale invoice counter checkout new" },
   { label: "Barcode scan", to: "/pos", kw: "barcode scanner scan item code" },
   { label: "Estimate / quotation", to: "/pos", kw: "estimate quotation quote" },
@@ -120,11 +121,11 @@ const FEATURES: { label: string; to: string; kw: string }[] = [
   { label: "Bank accounts", to: "/accounting", kw: "bank account add adjust balance jazzcash easypaisa" },
   { label: "Chart of accounts / journal", to: "/accounting", kw: "chart accounts journal entry double entry" },
   { label: "Balance sheet / trial balance", to: "/accounting", kw: "balance sheet trial balance" },
-  { label: "Print / invoice design settings", to: "/pos-settings", kw: "print printing invoice design font template logo" },
-  { label: "Backup & restore", to: "/pos-settings", kw: "backup restore download save computer" },
-  { label: "Users & permissions", to: "/pos-settings", kw: "users permissions roles access pin" },
-  { label: "Document numbering", to: "/pos-settings", kw: "numbering prefix invoice number" },
-  { label: "Custom charges", to: "/pos-settings", kw: "custom charges delivery fee freight" },
+  { label: "Print / invoice design settings", to: "/pos-settings", section: "printing", kw: "print printing invoice design font template logo" },
+  { label: "Backup & restore", to: "/pos-settings", section: "backup", kw: "backup restore download save computer" },
+  { label: "Users & permissions", to: "/pos-settings", section: "users", kw: "users permissions roles access pin" },
+  { label: "Document numbering", to: "/pos-settings", section: "numbering", kw: "numbering prefix invoice number" },
+  { label: "Custom charges", to: "/pos-settings", section: "printing", kw: "custom charges delivery fee freight" },
 ];
 
 const LABELS: Record<string, string> = { items: "Items", "stock-transfer": "Stock transfer", "attendance-mark": "Mark attendance" };
@@ -299,7 +300,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="mt-3 space-y-0.5 border-t border-sidebar-border pt-2">
             <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-sidebar-muted">Features</p>
             {featHits.map((f, n) => (
-              <button key={n} type="button" onClick={() => openKey(f.to)} className={`${rowCls} ${idle} w-full text-left`}>
+              <button key={n} type="button" onClick={() => { if (f.section) { setQ(""); void navigate({ to: "/pos-settings", search: { s: f.section as SectionId } }); onNavigate?.(); } else openKey(f.to); }} className={`${rowCls} ${idle} w-full text-left`}>
                 <Search className="size-3.5 shrink-0" />
                 <span className="min-w-0 flex-1"><span className="block truncate">{f.label}</span><span className="block text-[11px] font-normal text-sidebar-muted">in {label(f.to)}</span></span>
               </button>

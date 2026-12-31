@@ -25,7 +25,7 @@ export type ColKey = "sku" | "barcode" | "unit" | "qty" | "rate" | "discount" | 
 export type FieldKey =
   | "logo" | "businessName" | "address" | "phone" | "email" | "website" | "taxId"
   | "title" | "number" | "dateTime" | "customer" | "customerPhone" | "customerAddress"
-  | "subtotal" | "paid" | "balance" | "paymentMethod" | "notes" | "terms" | "footer" | "signature";
+  | "subtotal" | "totals" | "grandTotal" | "paid" | "balance" | "paymentMethod" | "notes" | "terms" | "footer" | "signature";
 
 export const INVOICE_FONTS = {
   default: "Template default", arial: "Arial", georgia: "Georgia", times: "Times New Roman",

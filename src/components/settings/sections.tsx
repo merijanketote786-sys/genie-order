@@ -6,18 +6,20 @@ import { DriveBackup } from "@/components/settings/drive-backup";
 import { SalesmanCommissionSwitch } from "@/components/salesman-commission-switch";
 import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setManagerPin, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
 import { pf } from "@/lib/plan-gate";
-import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole } from "@/lib/pos-config";
+import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, resolveCfg, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole } from "@/lib/pos-config";
 import { exportData, getSyncOverview, listAuditLog, savePrinters } from "@/lib/print-admin.functions";
 import { printBridge, type BridgePrinter } from "@/lib/print/dispatch";
+import { SettingsCard, SettingRow, NumberBox, ToggleTile, inp } from "@/components/settings/ui";
 import type { PrintDoc } from "@/lib/print/render";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus, Printer, RefreshCw, Trash2, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Check, ChevronDown, Download, ImageIcon, KeyRound, Minus, Plus, Printer, RefreshCw, Trash2, Upload } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { permissionAwareError } from "@/lib/pos-errors";
 
-export const inp = "h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus:border-primary";
 type Upd = (path: string, v: unknown) => void;
 
 /* ------------------------------ Business logo ------------------------------ */
@@ -39,18 +41,24 @@ export function LogoField({ draft, upd, disabled }: { draft: PosConfig; upd: Upd
     };
     img.src = URL.createObjectURL(f);
   };
+  const b = resolveCfg(draft).business;
+  const contact = [b.phone, b.email, b.website].filter(Boolean).join(" · ");
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
-      <div className="grid size-20 place-items-center overflow-hidden rounded-md border border-dashed border-border bg-background">
-        {logo ? <img src={logo} alt="Business logo" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-muted-foreground">No logo</span>}
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-semibold text-foreground">Business logo</p>
-        <p className="text-xs text-muted-foreground">Prints on invoices/receipts (resized up to 400px).</p>
-        <div className="flex gap-2">
-          <label className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-border px-3 text-sm ${disabled ? "pointer-events-none opacity-50" : ""}`}><Upload className="size-4" /> Upload<input type="file" accept="image/*" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} /></label>
-          {logo ? <Button size="sm" variant="ghost" disabled={disabled} onClick={() => upd("business.logo", "")}>Remove</Button> : null}
+    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <div className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-white p-4 text-neutral-900 shadow-sm">
+        <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-md border border-dashed border-neutral-300">
+          {logo ? <img src={logo} alt="Shop logo" className="max-h-full max-w-full object-contain" /> : <ImageIcon className="size-6 text-neutral-400" aria-hidden="true" />}
         </div>
+        <div className="min-w-0 text-xs text-neutral-600">
+          <p className="break-words text-lg font-bold leading-tight text-neutral-900">{b.name || "Your shop name"}</p>
+          <p className="whitespace-pre-line break-words">{b.address || "Shop address"}</p>
+          <p className="break-words">{contact || "Phone · Email"}</p>
+          {b.taxId ? <p>{draft.tax?.registrationLabel?.trim() || "NTN/GST"}: {b.taxId}</p> : null}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 sm:flex-col">
+        <label className={`inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 text-sm font-semibold ${disabled ? "pointer-events-none opacity-50" : "hover:bg-accent"}`}><Upload className="size-4" /> {logo ? "Change logo" : "Add logo"}<input type="file" accept="image/*" className="sr-only" disabled={disabled} onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        {logo ? <Button size="sm" variant="ghost" disabled={disabled} onClick={() => upd("business.logo", "")}><Trash2 /> Remove</Button> : null}
       </div>
     </div>
   );
@@ -64,29 +72,28 @@ export function PaymentsEditor({ draft, upd, disabled }: { draft: PosConfig; upd
   const all = [...BASE_PAY_METHODS, ...custom];
   const active = all.filter((m) => enabled.includes(m) || custom.includes(m));
   const def = draft.payments?.default || draft.defaultPayMethod || "Cash";
+  const addNew = () => { const n = nm.trim(); if (!n || all.some((m) => m.toLowerCase() === n.toLowerCase())) return; upd("payments.custom", [...custom, n]); setNm(""); };
   return (
-    <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {BASE_PAY_METHODS.map((m) => (
-          <label key={m} className="flex items-center gap-2 rounded-lg border border-border p-2 text-sm">
-            <input type="checkbox" disabled={disabled || m === "Cash"} checked={enabled.includes(m)} onChange={(e) => upd("payments.enabled", e.target.checked ? [...enabled, m] : enabled.filter((x) => x !== m))} />
-            {m}{m === "Cash" ? <span className="text-xs text-muted-foreground">(always on)</span> : m === "Credit" ? <span className="text-xs text-muted-foreground">(credit)</span> : null}
-          </label>
-        ))}
-        {custom.map((m) => (
-          <div key={m} className="flex items-center justify-between rounded-lg border border-border p-2 text-sm">
-            <span>{m} <span className="text-xs text-muted-foreground">(custom)</span></span>
-            <Button size="icon" variant="ghost" disabled={disabled} aria-label={`Remove ${m}`} onClick={() => upd("payments.custom", custom.filter((x) => x !== m))}><Trash2 className="size-4" /></Button>
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <input className={`${inp} max-w-56`} value={nm} maxLength={30} onChange={(e) => setNm(e.target.value)} placeholder="New method (e.g. Meezan Bank)" aria-label="Custom payment method" disabled={disabled} />
-        <Button size="sm" variant="outline" disabled={disabled || !nm.trim() || all.includes(nm.trim())} onClick={() => { upd("payments.custom", [...custom, nm.trim()]); setNm(""); }}><Plus /> Add</Button>
-      </div>
-      <label className="block max-w-xs text-xs text-muted-foreground">Default payment method
-        <select className={inp} value={def} disabled={disabled} onChange={(e) => upd("payments.default", e.target.value)}>{active.map((m) => <option key={m}>{m}</option>)}</select>
-      </label>
+    <div className="divide-y divide-border">
+      {BASE_PAY_METHODS.map((m) => (
+        <SettingRow key={m} inline htmlFor={`pay-${m}`} label={m} help={m === "Cash" ? "Always on" : m === "Credit" ? "Udhaar, added to the customer's balance" : m === def ? "Selected first on a new bill" : undefined}>
+          <Switch id={`pay-${m}`} disabled={disabled || m === "Cash" || m === def} checked={enabled.includes(m)} onCheckedChange={(v) => upd("payments.enabled", v ? [...enabled, m] : enabled.filter((x) => x !== m))} />
+        </SettingRow>
+      ))}
+      {custom.map((m) => (
+        <SettingRow key={m} inline label={m} help={m === def ? "Your own method · selected first on a new bill" : "Your own method"}>
+          <Button size="icon-sm" variant="ghost" disabled={disabled || m === def} aria-label={`Remove ${m}`} onClick={() => upd("payments.custom", custom.filter((x) => x !== m))}><Trash2 /></Button>
+        </SettingRow>
+      ))}
+      <SettingRow label="Add your own method" help="A bank or wallet you use" htmlFor="pay-new">
+        <div className="flex gap-2">
+          <input id="pay-new" className={inp} value={nm} maxLength={30} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addNew(); }} placeholder="Meezan Bank" disabled={disabled} />
+          <Button size="sm" variant="outline" disabled={disabled || !nm.trim()} onClick={addNew}><Plus /> Add</Button>
+        </div>
+      </SettingRow>
+      <SettingRow label="Selected first on a new bill" htmlFor="pay-def">
+        <select id="pay-def" className={inp} value={def} disabled={disabled} onChange={(e) => upd("payments.default", e.target.value)}>{active.map((m) => <option key={m}>{m}</option>)}</select>
+      </SettingRow>
     </div>
   );
 }
@@ -94,62 +101,85 @@ export function PaymentsEditor({ draft, upd, disabled }: { draft: PosConfig; upd
 /* -------------------------------- Tax rates -------------------------------- */
 export function TaxRatesEditor({ draft, upd, disabled }: { draft: PosConfig; upd: Upd; disabled: boolean }) {
   const rates = draft.tax?.rates?.length ? draft.tax.rates : DEFAULT_TAX_RATES;
-  const set = (i: number, k: "name" | "pct", v: string) => upd("tax.rates", rates.map((r, j) => (j === i ? { ...r, [k]: k === "pct" ? Math.min(100, Math.max(0, Number(v) || 0)) : v.slice(0, 30) } : r)));
+  const set = (i: number, patch: Partial<(typeof rates)[number]>) => upd("tax.rates", rates.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <div className="space-y-2">
-      <p className="text-sm font-semibold text-foreground">Tax rates (for choosing at product level in POS)</p>
       {rates.map((r, i) => (
-        <div key={i} className="flex gap-2">
-          <input className={inp} value={r.name} onChange={(e) => set(i, "name", e.target.value)} aria-label="Tax name" disabled={disabled} />
-          <input className={`${inp} w-24`} inputMode="decimal" value={r.pct} onChange={(e) => set(i, "pct", e.target.value)} aria-label="Tax %" disabled={disabled} />
-          <Button size="icon" variant="ghost" disabled={disabled || rates.length <= 1} aria-label="Remove" onClick={() => upd("tax.rates", rates.filter((_, j) => j !== i))}><Trash2 className="size-4" /></Button>
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto_auto] items-center gap-2">
+          <input className={inp} value={r.name} maxLength={30} onChange={(e) => set(i, { name: e.target.value })} aria-label="Tax name" disabled={disabled} />
+          <NumberBox label={`${r.name} percent`} className="text-right" value={r.pct} min={0} max={100} disabled={disabled} onChange={(v) => set(i, { pct: v ?? 0 })} />
+          <span className="text-sm text-muted-foreground">%</span>
+          <Button size="icon-sm" variant="ghost" disabled={disabled || rates.length <= 1} aria-label={`Remove ${r.name}`} onClick={() => upd("tax.rates", rates.filter((_, j) => j !== i))}><Trash2 /></Button>
         </div>
       ))}
-      <Button size="sm" variant="outline" disabled={disabled || rates.length >= 12} onClick={() => upd("tax.rates", [...rates, { name: "New tax", pct: 0 }])}><Plus /> Rate add</Button>
+      <Button size="sm" variant="outline" disabled={disabled || rates.length >= 12} onClick={() => upd("tax.rates", [...rates, { name: "New tax", pct: 0 }])}><Plus /> Add a rate</Button>
     </div>
   );
+}
+
+/** Rs 1,000 worked out with the current tax settings. */
+export function TaxExample({ draft }: { draft: PosConfig }) {
+  const t = resolveCfg(draft).tax;
+  if (!t.enabled) return null;
+  const pct = t.defaultPct || t.rates.find((r) => r.pct > 0)?.pct || 0;
+  if (!pct) return null;
+  const n = (v: number) => `Rs ${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  const tax = t.inclusive ? 1000 - 1000 / (1 + pct / 100) : 10 * pct;
+  return <p className="px-4 py-3 text-xs text-muted-foreground"><b className="text-foreground">Example at {pct}%:</b> an item of {n(1000)} has {n(tax)} tax, and the customer pays <b className="text-foreground">{n(t.inclusive ? 1000 : 1000 + tax)}</b>.</p>;
 }
 
 /* ------------------------------ Invoice fields ------------------------------ */
 const FIELD_LABEL: Record<FieldKey, string> = {
   logo: "Logo", businessName: "Business name", address: "Business address", phone: "Phone", email: "Email", website: "Website", taxId: "NTN/GST",
   title: "Invoice title", number: "Invoice number", dateTime: "Time (with date)", customer: "Customer name", customerPhone: "Customer phone", customerAddress: "Customer address",
-  subtotal: "Subtotal", paid: "Paid", balance: "Balance", paymentMethod: "Payment method", notes: "Notes", terms: "Terms", footer: "Footer", signature: "Signature",
+  subtotal: "Subtotal", totals: "Tax, discount and other totals", grandTotal: "Grand total", paid: "Paid", balance: "Balance", paymentMethod: "Payment method", notes: "Notes", terms: "Terms", footer: "Last line", signature: "Signature",
 };
 const COL_LABEL: Record<ColKey, string> = { sku: "SKU", barcode: "Barcode", unit: "Unit", qty: "Quantity", rate: "Rate", discount: "Discount", tax: "Tax" };
+const FIELD_GROUPS: { title: string; keys: FieldKey[] }[] = [
+  { title: "Your shop", keys: ["logo", "businessName", "address", "phone", "email", "website", "taxId"] },
+  { title: "Bill and customer", keys: ["title", "number", "dateTime", "customer", "customerPhone", "customerAddress"] },
+  { title: "Totals and payment", keys: ["subtotal", "totals", "grandTotal", "paid", "balance", "paymentMethod"] },
+  { title: "Bottom of the page", keys: ["notes", "terms", "footer", "signature"] },
+];
+export const invoiceFieldCount = (cfg: PosConfig) => { const keys = FIELD_GROUPS.flatMap((g) => g.keys); return `${keys.filter((k) => cfg.printing?.fields?.[k] ?? true).length} of ${keys.length}`; };
+
 export function InvoiceFieldsEditor({ draft, upd, disabled }: { draft: PosConfig; upd: Upd; disabled: boolean }) {
   const f = draft.printing?.fields ?? {};
-  const c = { sku: false, barcode: false, unit: true, qty: true, rate: true, discount: true, tax: true, ...(draft.printing?.columns ?? {}) };
-  const a5c = { sku: false, barcode: false, unit: true, qty: true, rate: true, discount: false, tax: false, ...(draft.printing?.a5?.columns ?? {}) };
-  const w = draft.printing?.colWidths ?? {};
   return (
     <div className="space-y-4">
-      <div>
-        <p className="mb-2 text-sm font-semibold text-foreground">What to show on invoice</p>
-        <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-          {(Object.keys(FIELD_LABEL) as FieldKey[]).map((k) => (
-            <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={disabled} checked={f[k] ?? true} onChange={(e) => upd(`printing.fields.${k}`, e.target.checked)} />{FIELD_LABEL[k]}</label>
-          ))}
+      {FIELD_GROUPS.map((g) => (
+        <div key={g.title}>
+          <p className="mb-2 text-xs font-semibold text-muted-foreground">{g.title}</p>
+          <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+            {g.keys.map((k) => <ToggleTile key={k} label={FIELD_LABEL[k]} checked={f[k] ?? true} disabled={disabled} onChange={(v) => upd(`printing.fields.${k}`, v)} />)}
+          </div>
         </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div>
-          <p className="mb-2 text-sm font-semibold text-foreground">Table columns — A4 / custom (width %, empty = auto)</p>
+      ))}
+    </div>
+  );
+}
+
+export function InvoiceColumnsEditor({ draft, upd, disabled }: { draft: PosConfig; upd: Upd; disabled: boolean }) {
+  const cfg = resolveCfg(draft).printing;
+  const w = draft.printing?.colWidths ?? {};
+  const width = (k: "item" | ColKey, label: string, min: number, max: number) => <NumberBox label={`${label} width %`} className="h-9 text-center" value={w[k] ?? null} min={min} max={max} whole nullable placeholder="Auto" disabled={disabled} onChange={(v) => upd(`printing.colWidths.${k}`, v ?? undefined)} />;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr><th className="px-4 py-2 text-left">Column</th><th className="px-2 py-2 text-center">A4</th><th className="px-2 py-2 text-center">A5</th><th className="w-28 px-4 py-2 text-center">Width %</th></tr></thead>
+        <tbody className="divide-y divide-border">
+          <tr><td className="px-4 py-2 font-medium">Product name</td><td className="px-2 py-2 text-center text-xs text-muted-foreground" colSpan={2}>Always shown</td><td className="px-4 py-1.5">{width("item", "Product name", 10, 80)}</td></tr>
           {(Object.keys(COL_LABEL) as ColKey[]).map((k) => (
-            <div key={k} className="mb-1 flex items-center gap-2 text-sm">
-              <label className="flex flex-1 items-center gap-2"><input type="checkbox" disabled={disabled} checked={c[k]} onChange={(e) => upd(`printing.columns.${k}`, e.target.checked)} />{COL_LABEL[k]}</label>
-              <input className={`${inp} w-20`} inputMode="numeric" disabled={disabled} value={w[k] ?? ""} placeholder="auto" aria-label={`${COL_LABEL[k]} width`} onChange={(e) => upd(`printing.colWidths.${k}`, e.target.value ? Math.min(60, Math.max(3, Number(e.target.value) || 0)) : undefined)} />
-            </div>
+            <tr key={k}>
+              <td className="px-4 py-2 font-medium">{COL_LABEL[k]}</td>
+              <td className="px-2 py-2 text-center"><Switch aria-label={`${COL_LABEL[k]} on A4`} className="align-middle" disabled={disabled} checked={cfg.columns[k]} onCheckedChange={(v) => upd(`printing.columns.${k}`, v)} /></td>
+              <td className="px-2 py-2 text-center"><Switch aria-label={`${COL_LABEL[k]} on A5`} className="align-middle" disabled={disabled} checked={cfg.a5.columns[k]} onCheckedChange={(v) => upd(`printing.a5.columns.${k}`, v)} /></td>
+              <td className="px-4 py-1.5">{width(k, COL_LABEL[k], 3, 60)}</td>
+            </tr>
           ))}
-          <div className="flex items-center gap-2 text-sm"><span className="flex-1">Item name width %</span><input className={`${inp} w-20`} inputMode="numeric" disabled={disabled} value={w.item ?? ""} placeholder="auto" aria-label="Item width" onChange={(e) => upd("printing.colWidths.item", e.target.value ? Math.min(80, Math.max(10, Number(e.target.value) || 0)) : undefined)} /></div>
-        </div>
-        <div>
-          <p className="mb-2 text-sm font-semibold text-foreground">A5 columns (A5's own set)</p>
-          {(Object.keys(COL_LABEL) as ColKey[]).map((k) => (
-            <label key={k} className="mb-1 flex items-center gap-2 text-sm"><input type="checkbox" disabled={disabled} checked={a5c[k]} onChange={(e) => upd(`printing.a5.columns.${k}`, e.target.checked)} />{COL_LABEL[k]}</label>
-          ))}
-        </div>
-      </div>
+        </tbody>
+      </table>
+      <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">Width is for A4 and custom paper. Leave it empty to let the page decide.</p>
     </div>
   );
 }
@@ -178,7 +208,7 @@ const PRINTER_TYPES: { v: PrinterCfg["type"]; l: string; paper: PaperFormat; hin
   { v: "other", l: "Other printer", paper: "a4", hint: "Any other printer" },
 ];
 
-export function PrintersManager() {
+export function PrintersManager({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const qc = useQueryClient();
   const { cfg, can } = usePosAccess();
   const pc = usePrintCenter();
@@ -195,6 +225,7 @@ export function PrintersManager() {
   useEffect(() => { void refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   const dirty = JSON.stringify([list, defs]) !== JSON.stringify([cfg.printers, cfg.printerDefaults]);
+  useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
 
   const save = async () => {
     setSaving(true);
@@ -217,7 +248,7 @@ export function PrintersManager() {
   return (
     <div className="space-y-4">
       {/* How it works */}
-      <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+      <div className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground">
         {bridge ? (
           <p><b className="text-foreground">Desktop app:</b> your Windows printers are listed below — pick one in a printer card to print directly (no dialog).</p>
         ) : (
@@ -227,8 +258,8 @@ export function PrintersManager() {
 
       {/* Step 1 — add a printer */}
       {allowed ? (
-        <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
-          <p className="text-sm font-semibold text-foreground">Step 1 — Add a printer</p>
+        <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+          <p className="text-sm font-bold text-foreground">Add a printer</p>
           <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
             <label className="text-xs text-muted-foreground">Printer type
               <select className={inp} value={newType} onChange={(e) => { const t = e.target.value as PrinterCfg["type"]; setNewType(t); setNewPaper(PRINTER_TYPES.find((x) => x.v === t)!.paper); }}>
@@ -248,8 +279,8 @@ export function PrintersManager() {
 
       {/* Windows printers (desktop app) */}
       {bridge ? (
-        <div className="rounded-lg border border-border p-3">
-          <div className="mb-2 flex items-center justify-between"><p className="text-sm font-semibold text-foreground">Printers installed on this computer</p><Button size="sm" variant="ghost" onClick={refresh}><RefreshCw /> Refresh</Button></div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="mb-2 flex items-center justify-between"><p className="text-sm font-bold text-foreground">Printers installed on this computer</p><Button size="sm" variant="ghost" onClick={refresh}><RefreshCw /> Refresh</Button></div>
           {sys?.length ? sys.map((s) => (
             <div key={s.name} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1.5 text-sm">
               <span>{s.displayName || s.name}{s.isDefault ? <span className="ml-1 text-xs text-primary">(Windows default)</span> : null} <span className="text-xs text-muted-foreground">· {statusText(s.status)}</span></span>
@@ -261,13 +292,13 @@ export function PrintersManager() {
 
       {/* Step 2 — one card per printer */}
       <div className="space-y-3">
-        <p className="text-sm font-semibold text-foreground">Step 2 — Your printers <span className="text-xs font-normal text-muted-foreground">({list.length} configured)</span></p>
-        {list.length === 0 ? <p className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">No printer yet — use Step 1 above to add one.</p> : null}
+        <p className="text-sm font-semibold text-foreground">Your printers <span className="text-xs font-normal text-muted-foreground">({list.length} configured)</span></p>
+        {list.length === 0 ? <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">No printer yet. Add one above.</p> : null}
         {list.map((p, idx) => {
           const roles = (Object.keys(ROLE_LABEL) as PrinterRole[]).filter((r) => defs[r] === p.id);
           const win = p.deviceName && bridge ? sys?.find((s) => s.name === p.deviceName) : undefined;
           return (
-            <div key={p.id} className="overflow-hidden rounded-xl border border-border">
+            <div key={p.id} className="overflow-hidden rounded-xl border border-border bg-card">
               {/* Card header */}
               <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-3 py-2">
                 <Printer className="size-4 text-muted-foreground" />
@@ -323,8 +354,8 @@ export function PrintersManager() {
         })}
       </div>
 
-      {/* Step 3 — save */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-3">
+      {/* Save */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
         <Button disabled={!allowed || !dirty || saving} onClick={save}>{saving ? "Saving…" : "Save printers"}</Button>
         {dirty ? <span className="text-xs text-destructive">Unsaved changes — press Save printers</span> : <span className="text-xs text-muted-foreground">All changes saved</span>}
       </div>
@@ -351,6 +382,8 @@ const ROLE_PERMS: Record<string, string[]> = {
   cashier: ["view_pos", "create_sale", "quick_pos", "return_sale", "view_balances", "manage_expenses", "manage_customers"],
   staff: ["view_pos", "create_sale", "quick_pos"],
 };
+const ALL_PERMS = Object.keys(PERM_LABEL);
+const ROLE_ORDER = ["admin", "manager", "cashier", "salesman", "staff"];
 const ROLE_NAME: Record<string, string> = { admin: "Admin", manager: "Manager", cashier: "Cashier", salesman: "Salesman", staff: "Staff" };
 
 /** Commission % box for one staff member: saves when the user leaves the box or presses Enter. */
@@ -387,51 +420,81 @@ export function UsersSection() {
     try { await setManagerPin({ data: { pin: v, ...(currentPin ? { currentPin } : {}) } }); toast.success(v ? "PIN set" : "PIN removed"); setPin(""); setCurrentPin(""); qc.invalidateQueries({ queryKey: ["pos-access"] }); }
     catch (e) { const r = permissionAwareError(e, "Could not save PIN"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
   };
+  const members = mem?.members ?? [];
   return (
-    <div className="space-y-3">
-      <p className="text-sm">Your role: <b>{ROLE_NAME[access?.role ?? "staff"]}</b></p>
-      {can("manage_users") ? <div data-pf={pf("access", "Salesman commission")}><SalesmanCommissionSwitch /></div> : null}
+    <div className="space-y-4">
       {can("manage_users") ? (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
-            <thead><tr className="bg-muted/50 text-left text-xs text-muted-foreground"><th className="p-2">User</th><th className="p-2">Role</th><th className="p-2 whitespace-nowrap" data-pf={pf("access", "Salesman commission")}>Commission on profit</th><th className="p-2">Permissions</th></tr></thead>
-            <tbody>{(mem?.members ?? []).map((m) => (
-              <tr key={m.id} className="border-t border-border align-top">
-                <td className="p-2">{m.name}{!m.active ? <span className="ml-1 text-xs text-destructive">(inactive)</span> : null}</td>
-                <td className="p-2">{m.role === "admin" ? <b>Admin (owner)</b> : (
-                  <select className={inp} value={m.role} aria-label={`${m.name} role`} onChange={async (e) => {
-                    try { await setPosMemberRole({ data: { userId: m.id, role: e.target.value as (typeof POS_ROLES)[number] } }); toast.success("Role saved"); qc.invalidateQueries({ queryKey: ["pos-members"] }); } catch (er) { const r = permissionAwareError(er, "Could not save role"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
-                  }}>{POS_ROLES.map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}</select>
-                )}</td>
-                <td className="p-2" data-pf={pf("access", "Salesman commission")}><CommissionBox userId={m.id} name={m.name} value={m.commissionPct ?? 0} onSaved={() => { qc.invalidateQueries({ queryKey: ["pos-members"] }); qc.invalidateQueries({ queryKey: ["pos-salesmen"] }); }} /></td>
-                <td className="p-2 text-xs text-muted-foreground">{(ROLE_PERMS[m.role] ?? []).map((p) => PERM_LABEL[p]).join(", ")}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-          <p data-pf={pf("access", "Salesman commission")} className="border-t border-border p-2 text-xs text-muted-foreground"><b>Commission on profit:</b> the share of each bill's profit this person earns as salesman. Turn Salesman commission ON above to show the Salesman box on the billing screen; Reports show Salesman Commission. Leave empty for no commission — an admin or manager can still type a custom % on a bill.</p>
-        </div>
+        <>
+          <SettingsCard flush title="Staff" hint={`Your role: ${ROLE_NAME[access?.role ?? "staff"]}. Commission is the share of a bill's profit a person earns as salesman.`}
+            action={isOwner ? <Button asChild size="sm" variant="outline"><Link to="/admin">Add staff and set permissions</Link></Button> : undefined}>
+            {!mem ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : null}
+            <ul className="divide-y divide-border">
+              {members.map((m) => {
+                const perms = m.perms ?? ROLE_PERMS[m.role] ?? [];
+                return (
+                  <li key={m.id} className="space-y-2 px-4 py-3">
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 md:grid-cols-[auto_minmax(0,1fr)_11rem_auto]">
+                      <span className="grid size-10 place-items-center rounded-full bg-sidebar text-sm font-bold text-sidebar-foreground" aria-hidden="true">{m.name.trim().charAt(0).toUpperCase() || "?"}</span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">{m.name}</p>
+                        <p className="text-xs text-muted-foreground">{m.role === "admin" ? "Owner · can do everything" : `${perms.length} of ${ALL_PERMS.length} permissions${m.perms ? " · set by hand" : ""}`}{!m.active ? <span className="text-destructive"> · inactive</span> : null}</p>
+                      </div>
+                      <div className="col-span-2 md:col-span-1">{m.role === "admin" ? <span className="text-sm font-semibold text-foreground">Admin</span> : (
+                        <select className={inp} value={m.role} aria-label={`${m.name} role`} onChange={async (e) => {
+                          try { await setPosMemberRole({ data: { userId: m.id, role: e.target.value as (typeof POS_ROLES)[number] } }); toast.success("Role saved"); qc.invalidateQueries({ queryKey: ["pos-members"] }); } catch (er) { const r = permissionAwareError(er, "Could not save role"); toast.error(r.message); if (r.denied) qc.invalidateQueries({ queryKey: ["pos-access"] }); }
+                        }}>{POS_ROLES.map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}</select>
+                      )}</div>
+                      <div className="col-span-2 flex items-center justify-between gap-2 md:col-span-1" data-pf={pf("access", "Salesman commission")}><span className="text-xs text-muted-foreground">Commission</span><CommissionBox userId={m.id} name={m.name} value={m.commissionPct ?? 0} onSaved={() => { qc.invalidateQueries({ queryKey: ["pos-members"] }); qc.invalidateQueries({ queryKey: ["pos-salesmen"] }); }} /></div>
+                    </div>
+                    {m.role !== "admin" ? (
+                      <Fold label="See permissions"><ul className="flex flex-wrap gap-1.5">{perms.map((p) => <li key={p} className="rounded-full bg-muted px-2.5 py-1 text-xs text-foreground">{PERM_LABEL[p] ?? p}</li>)}</ul></Fold>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </SettingsCard>
+          <SettingsCard flush title="What each role can do" hint="The starting permissions of a role. You can change them for one person in the Admin panel.">
+            <div className="px-4 py-3"><Fold label="Compare roles">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead><tr><th className="p-2 text-left">Permission</th>{ROLE_ORDER.map((r) => <th key={r} className="p-2 text-center">{ROLE_NAME[r]}</th>)}</tr></thead>
+                  <tbody className="divide-y divide-border">{ALL_PERMS.map((p) => <tr key={p}><td className="p-2">{PERM_LABEL[p]}</td>{ROLE_ORDER.map((r) => <td key={r} className="p-2 text-center">{ROLE_PERMS[r]!.includes(p) ? <Check className="mx-auto size-4 text-success" aria-label="Yes" /> : <Minus className="mx-auto size-4 text-muted-foreground/50" aria-label="No" />}</td>)}</tr>)}</tbody>
+                </table>
+              </div>
+            </Fold></div>
+          </SettingsCard>
+          <div data-pf={pf("access", "Salesman commission")}><SalesmanCommissionSwitch /></div>
+        </>
       ) : (
-        <div className="space-y-2 rounded-lg border border-border p-3">
-          <p className="text-sm font-semibold">What you can do</p>
-          <ul className="flex flex-wrap gap-1.5">{(ROLE_PERMS[access?.role ?? "staff"] ?? []).filter((p) => can(p as never)).map((p) => <li key={p} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{PERM_LABEL[p] ?? p}</li>)}</ul>
-          <p className="text-xs text-muted-foreground">Only Admin can change roles and permissions. If you need more access, ask your Admin.</p>
-        </div>
+        <SettingsCard title="What you can do" hint={`Your role: ${ROLE_NAME[access?.role ?? "staff"]}`}>
+          <ul className="flex flex-wrap gap-1.5">{ALL_PERMS.filter((p) => can(p as never)).map((p) => <li key={p} className="rounded-full bg-muted px-2.5 py-1 text-xs text-foreground">{PERM_LABEL[p]}</li>)}</ul>
+          <p className="mt-3 text-xs text-muted-foreground">Only Admin can change roles and permissions. If you need more access, ask your Admin.</p>
+        </SettingsCard>
       )}
-      {!can("settings") ? <p className="rounded-lg border border-accent bg-accent/30 p-2 text-xs text-foreground"><b>Manager PIN:</b> changing a rate, giving a discount or cancelling a bill may ask for a PIN. Get it from your manager or Admin — every PIN use is recorded.</p> : null}
       {can("settings") ? (
-        <div className="space-y-2 rounded-lg border border-border p-3">
-          <p className="text-sm font-semibold">Manager PIN {access?.hasPin ? <span className="text-xs text-primary">(set)</span> : <span className="text-xs text-destructive">(not set)</span>}</p>
-          <p className="text-xs text-muted-foreground">PIN approval for those without permission (changing rate, discount, cancel). Every use is in the audit log.</p>
+        <SettingsCard title="Manager PIN" hint="Staff without permission can change a rate, give a discount or cancel a bill when a manager types this PIN. Every use is recorded."
+          action={<span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${access?.hasPin ? "bg-success/15 text-foreground" : "bg-muted text-muted-foreground"}`}><KeyRound className="size-3.5" />{access?.hasPin ? "PIN is set" : "No PIN yet"}</span>}>
           <div className="flex flex-wrap gap-2">
-            {!isOwner && access?.hasPin ? <input className={`${inp} w-40`} type="password" inputMode="numeric" maxLength={8} value={currentPin} onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ""))} placeholder="Current PIN" aria-label="Current PIN" /> : null}
-            <input className={`${inp} w-40`} type="password" inputMode="numeric" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="New PIN (4-8)" aria-label="New PIN" />
-            <Button disabled={pin.length < 4 || (!isOwner && !currentPin)} onClick={() => savePin(pin)}>PIN set</Button>
-            {access?.hasPin ? <Button variant="ghost" disabled={!isOwner && !currentPin} onClick={() => savePin("")}>Remove PIN</Button> : null}
+            {!isOwner && access?.hasPin ? <input className={`${inp} max-w-44`} type="password" autoComplete="off" inputMode="numeric" maxLength={8} value={currentPin} onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ""))} placeholder="Current PIN" aria-label="Current PIN" /> : null}
+            <input className={`${inp} max-w-44`} type="password" autoComplete="new-password" inputMode="numeric" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="New PIN (4-8 digits)" aria-label="New PIN" />
+            <Button size="sm" disabled={pin.length < 4 || (!isOwner && !currentPin)} onClick={() => savePin(pin)}>{access?.hasPin ? "Change PIN" : "Set PIN"}</Button>
+            {access?.hasPin ? <Button size="sm" variant="ghost" disabled={!isOwner && !currentPin} onClick={() => savePin("")}>Remove PIN</Button> : null}
           </div>
-        </div>
-      ) : null}
-      <p className="text-xs text-muted-foreground">All permissions are also checked on the server (sale, discount, return, cancel, stock, purchases, settings, printers).</p>
+          {!isOwner && !access?.hasPin ? <p className="mt-2 text-xs text-muted-foreground">Only the owner can set the first PIN.</p> : null}
+        </SettingsCard>
+      ) : <p className="rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground"><b className="text-foreground">Manager PIN:</b> changing a rate, giving a discount or cancelling a bill may ask for a PIN. Get it from your manager or Admin. Every use is recorded.</p>}
     </div>
+  );
+}
+
+/** Opens and closes a longer part of a card. */
+export function Fold({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 text-xs font-semibold text-foreground [&::-webkit-details-marker]:hidden"><ChevronDown className="size-4 transition-transform group-open:rotate-180" />{label}</summary>
+      <div className="pt-2">{children}</div>
+    </details>
   );
 }
 
@@ -519,11 +582,11 @@ export function BackupSection() {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Restore failed"); } finally { setBusy(null); }
   };
   return (
-    <div className="space-y-3">
-      {!can("settings") ? <p className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">Backup and restore are for Admin only. You can still export the lists below.</p> : <>
+    <div className="space-y-4">
+      {!can("settings") ? <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">Backup and restore are for Admin only. You can still export the lists below.</p> : <>
       <DriveBackup />
-      <div className="space-y-2 rounded-lg border border-border p-3">
-        <div><p className="text-sm font-semibold">Full POS backup</p><p className="text-xs text-muted-foreground">Last backup: {data?.lastBackup ? new Date(data.lastBackup).toLocaleString("en-PK") : "never"} · Includes items, stock per store, parties, sales, purchases, payments, expenses, accounting, attendance and POS settings. No password/PIN included.</p></div>
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div><p className="text-sm font-bold">Full backup, now</p><p className="text-xs text-muted-foreground">Last backup: {data?.lastBackup ? new Date(data.lastBackup).toLocaleString("en-PK") : "never"} · Includes items, stock per store, parties, sales, purchases, payments, expenses, accounting, attendance and POS settings. No password/PIN included.</p></div>
         <div className="flex flex-wrap gap-2">
           <Button disabled={!can("settings") || busy === "backup"} onClick={() => backup(true)}><Download /> Save to computer folder</Button>
           <Button variant="outline" disabled={!can("settings") || busy === "backup"} onClick={() => backup(false)}><Download /> Download backup</Button>
@@ -534,8 +597,8 @@ export function BackupSection() {
         </div>
         <p className="text-xs text-muted-foreground">Import full backup: choose a POS backup file — all items, parties, sales, purchases, payments, expenses, stock, accounting, attendance and settings are added back. Existing records stay unchanged.</p>
       </div>
-      <div className="space-y-2 rounded-lg border border-border p-3">
-        <p className="text-sm font-semibold">Restore from backup</p>
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div><p className="text-sm font-bold">Restore from a backup</p><p className="text-xs text-muted-foreground">Take a fresh backup first.</p></div>
         <Input type="file" accept=".json,application/json" disabled={!can("settings")} onChange={(e) => { setRestoreFile(e.target.files?.[0] ?? null); setConfirmText(""); }} />
         <div className="grid gap-2 sm:grid-cols-2">
           <label className={`cursor-pointer rounded-lg border p-2 text-xs ${mode === "merge" ? "border-primary bg-primary/5" : "border-border"}`}>
@@ -549,9 +612,9 @@ export function BackupSection() {
         <Button variant={mode === "replace" ? "destructive" : "default"} disabled={!can("settings") || !restoreFile || busy === "restore" || (mode === "replace" && confirmText !== "REPLACE")} onClick={restore}>
           {busy === "restore" ? "Restoring…" : "Restore backup"}
         </Button>
-        <p className="text-xs text-muted-foreground">Tip: take a fresh backup before restoring.</p>
       </div>
       </>}
+      <SettingsCard title="Download lists" hint="Open them in Excel or keep them for your records">
       <div className="grid gap-2 sm:grid-cols-2">
         {EXPORT_ITEMS.map(([k, l]) => (
           <div key={k} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2 text-sm">
@@ -560,34 +623,47 @@ export function BackupSection() {
           </div>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Import: products/rates from the inventory and bulk item update pages. Importing sales/payments is deliberately disabled to keep the books accurate.</p>
+      <p className="mt-3 text-xs text-muted-foreground">Import: products/rates from the inventory and bulk item update pages. Importing sales/payments is deliberately disabled to keep the books accurate.</p>
+      </SettingsCard>
     </div>
   );
 }
 
 /* -------------------------------- Audit log -------------------------------- */
-const AUDIT_ACTIONS = ["", "create", "cancel", "settings_change", "printer_change", "reprint", "pin_override", "adjust_in", "adjust_out", "damage", "update", "backup", "export", "print_error"];
+const AUDIT_ACTIONS: Record<string, string> = {
+  create: "Created", update: "Changed", cancel: "Cancelled", settings_change: "Settings changed", printer_change: "Printers changed", reprint: "Reprinted", pin_override: "Manager PIN used",
+  adjust_in: "Stock added", adjust_out: "Stock removed", damage: "Damaged stock", backup: "Backup", export: "List downloaded", print_error: "Print problem",
+};
+/** {"total": 500, "paid": 100} → "total: 500 · paid: 100"; anything else is shown as it is. */
+function auditDetails(raw: string): string {
+  if (!raw || raw === "{}") return "";
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    if (!o || typeof o !== "object" || Array.isArray(o)) return raw;
+    return Object.entries(o).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(" · ");
+  } catch { return raw; }
+}
 export function AuditSection() {
   const [action, setAction] = useState("");
   const [entity, setEntity] = useState("");
-  const { data, isFetching, refetch } = useQuery({ queryKey: ["audit", action, entity], queryFn: () => listAuditLog({ data: { action: action || undefined, entity: entity || undefined, limit: 300 } }) });
+  const { data, isFetching, error, refetch } = useQuery({ queryKey: ["audit", action, entity], queryFn: () => listAuditLog({ data: { action: action || undefined, entity: entity || undefined, limit: 300 } }) });
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">Audit logging is always on and cannot be turned off (records are read-only — no edit/delete). Tracked: sales, returns, cancellations, discounts, payments, stock adjustments, product/price changes, settings, printer changes, role changes, PIN approvals, reprints, backups.</p>
-      <div className="flex flex-wrap gap-2">
-        <select className={`${inp} max-w-48`} value={action} onChange={(e) => setAction(e.target.value)} aria-label="Action filter">{AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{a || "All actions"}</option>)}</select>
-        <input className={`${inp} max-w-48`} value={entity} onChange={(e) => setEntity(e.target.value)} placeholder="Entity (sale, stock...)" aria-label="Entity filter" />
-        <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching}><RefreshCw /> Refresh</Button>
+    <SettingsCard flush title="History of changes" hint="Always on. Nobody can edit or delete these records.">
+      <div className="flex flex-wrap gap-2 border-b border-border p-4">
+        <select className={`${inp} sm:max-w-52`} value={action} onChange={(e) => setAction(e.target.value)} aria-label="Action filter"><option value="">Everything</option>{Object.entries(AUDIT_ACTIONS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <input className={`${inp} sm:max-w-52`} value={entity} onChange={(e) => setEntity(e.target.value)} placeholder="Record type: sale, stock…" aria-label="Record type filter" />
+        <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isFetching}><RefreshCw className={isFetching ? "animate-spin" : ""} /> Refresh</Button>
       </div>
-      <div className="max-h-[480px] overflow-auto rounded-lg border border-border">
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-card"><tr className="text-left text-muted-foreground"><th className="p-2">Time</th><th className="p-2">User</th><th className="p-2">Action</th><th className="p-2">Entity</th><th className="p-2">Details</th></tr></thead>
-          <tbody>{(data?.rows ?? []).map((r) => (
-            <tr key={r.id} className="border-t border-border align-top"><td className="whitespace-nowrap p-2">{new Date(r.at).toLocaleString("en-PK")}</td><td className="p-2">{r.user}</td><td className="p-2 font-medium">{r.action}</td><td className="p-2">{r.entity}</td><td className="max-w-md break-all p-2 text-muted-foreground">{r.details === "{}" ? "" : r.details}</td></tr>
-          ))}{data && !data.rows.length ? <tr><td colSpan={5} className="p-3 text-center text-muted-foreground">No entries</td></tr> : null}</tbody>
-        </table>
-      </div>
-    </div>
+      {error ? <p className="p-4 text-sm text-destructive">{error.message}</p> : !data ? <p className="p-4 text-sm text-muted-foreground">Loading…</p> : !data.rows.length ? <p className="p-6 text-center text-sm text-muted-foreground">Nothing found</p> : (
+        <ul className="max-h-[60dvh] divide-y divide-border overflow-auto">{data.rows.map((r) => (
+          <li key={r.id} className="grid gap-x-4 gap-y-0.5 px-4 py-2.5 text-sm md:grid-cols-[11rem_minmax(0,1fr)]">
+            <span className="text-xs tabular-nums text-muted-foreground">{new Date(r.at).toLocaleString("en-PK")}</span>
+            <span className="min-w-0"><b className="font-semibold text-foreground">{AUDIT_ACTIONS[r.action] ?? r.action}</b> <span className="text-muted-foreground">· {r.entity.replace(/^pos_/, "").replace(/_/g, " ")} · {r.user}</span>
+              {auditDetails(r.details) ? <span className="block break-words text-xs text-muted-foreground">{auditDetails(r.details)}</span> : null}</span>
+          </li>
+        ))}</ul>
+      )}
+    </SettingsCard>
   );
 }
 
@@ -595,9 +671,8 @@ export function AuditSection() {
 export function AdvancedStatus() {
   const bridge = printBridge();
   return (
-    <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
-      <p className="font-semibold">System status</p>
-      <ul className="space-y-1 text-xs text-muted-foreground">
+    <div>
+      <ul className="space-y-2 text-xs text-muted-foreground">
         <li>Backend: connected (records and settings on the server, consistent across every device)</li>
         <li>Printing: {bridge ? "Desktop bridge active — silent print available" : "Browser print window (silent print only in desktop app)"}</li>
         <li>Transaction safety: every bill/payment happens in one database transaction, duplicate-submit protection on</li>

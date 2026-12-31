@@ -132,9 +132,9 @@ export function WhatsAppPdfSection({ doc, phone: initial }: { doc: PrintDoc; pho
   }, []);
 
   // Plan switches off: no shared link in the text, no PDF file.
-  const planOn = usePlanOn();
-  const link = planOn("documents", "Shared PDF links") ? pdf.link : null;
-  const file = planOn("documents", "PDF download") ? pdf.file : null;
+  const pfOn = usePlanOn();
+  const link = pfOn("documents", "Shared PDF links") ? pdf.link : null;
+  const file = pfOn("documents", "PDF download") ? pdf.file : null;
   const ready = pdf.linkDone && (!!pdf.file || pdf.failed);
   const text = withPdfLink(waMessage(doc, cfg.business.name), link);
   const pdfText = withPdfLink(waHeading(doc, cfg.business.name), link);
