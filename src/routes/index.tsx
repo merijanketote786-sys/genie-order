@@ -191,7 +191,11 @@ function HomePage() {
       <footer className="border-t border-border bg-card">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-muted-foreground sm:px-6">
           <span>HB POS — Smart POS & business management</span>
-          <Link to="/auth" className="font-medium text-foreground hover:underline">Sign in</Link>
+          <span className="flex flex-wrap gap-4">
+            <Link to="/privacy" className="hover:underline">Privacy</Link>
+            <Link to="/terms" className="hover:underline">Terms</Link>
+            <Link to="/auth" className="font-medium text-foreground hover:underline">Sign in</Link>
+          </span>
         </div>
       </footer>
     </div>
