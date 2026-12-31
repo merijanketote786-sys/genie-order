@@ -7,6 +7,7 @@
 import type { DocKind, PaperFormat, PrinterCfg, PrinterRole, ResolvedCfg } from "@/lib/pos-config";
 import { deviceFormat, devicePrinter, readDevicePrinters, ROLE_FOR_KIND } from "./device-printers";
 import { flowMargins, layoutPages, obeysPageSize } from "./paginate";
+import { takesPaper } from "./printer-setup";
 import { renderPrint, type PrintDoc } from "./render";
 
 export type BridgePrinter = { name: string; displayName: string; description?: string; isDefault: boolean; status: number };
@@ -25,7 +26,11 @@ const ROLE_FOR_FORMAT: Record<PaperFormat, PrinterRole | null> = { a4: "a4", a5:
 /** Document + format ke liye saved printer: pehle format-role (A4/A5/thermal), phir document-role. */
 export function resolvePrinter(cfg: ResolvedCfg, kind: DocKind, format: PaperFormat): PrinterCfg | null {
   const mine = devicePrinter(cfg, ROLE_FOR_KIND[kind]);
-  if (mine && mine.paper === format) return mine;
+  return mine && takesPaper(mine.paper, format) ? mine : shopPrinter(cfg, kind, format);
+}
+
+/** The same without this device's own choices. */
+export function shopPrinter(cfg: ResolvedCfg, kind: DocKind, format: PaperFormat): PrinterCfg | null {
   const d = cfg.printerDefaults;
   const byId = (id?: string) => (id ? cfg.printers.find((p) => p.id === id) ?? null : null);
   const fr = ROLE_FOR_FORMAT[format];
@@ -71,9 +76,9 @@ async function renderForPrinter(doc: PrintDoc, cfg: ResolvedCfg, o: Parameters<t
 
 export type PrintResult = { via: "desktop" | "browser"; printer?: string; error?: string };
 
-export async function printDocument(doc: PrintDoc, cfg: ResolvedCfg, o: { format?: PaperFormat; copies?: number; template?: import("@/lib/pos-config").TemplateId } = {}): Promise<PrintResult> {
+export async function printDocument(doc: PrintDoc, cfg: ResolvedCfg, o: { format?: PaperFormat; copies?: number; template?: import("@/lib/pos-config").TemplateId; /** test print: this printer, whatever the settings say */ printer?: PrinterCfg } = {}): Promise<PrintResult> {
   const format = o.format ?? deviceFormat(cfg, doc.kind);
-  const printer = resolvePrinter(cfg, doc.kind, format);
+  const printer = o.printer ?? resolvePrinter(cfg, doc.kind, format);
   const copies = Math.max(1, Math.round(o.copies ?? printer?.copies ?? cfg.printing.layout.copies ?? 1));
   const bridge = printBridge();
   if (bridge && printer?.deviceName) {

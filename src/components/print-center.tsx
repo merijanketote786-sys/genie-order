@@ -6,7 +6,7 @@ import { deviceFormat } from "@/lib/print/device-printers";
 import { doOutput } from "@/lib/print/do";
 import { layoutPages } from "@/lib/print/paginate";
 import { usePosAccess } from "@/components/pos-access";
-import { FORMAT_LABEL, TEMPLATE_LABEL, barcodePageOf, type PaperFormat, type TemplateId } from "@/lib/pos-config";
+import { FORMAT_LABEL, TEMPLATE_LABEL, barcodePageOf, type PaperFormat, type PrinterCfg, type TemplateId } from "@/lib/pos-config";
 import { logPosEvent } from "@/lib/print-admin.functions";
 import { downloadPdf, printBridge, printDocument, resolvePrinter } from "@/lib/print/dispatch";
 import { renderPrint, type PrintDoc } from "@/lib/print/render";
@@ -36,7 +36,7 @@ export function usePrintCenter() {
     if (reprint) logPosEvent({ data: { action: "reprint", entity: doc.kind, entityId: doc.id, details: { number: doc.number } } }).catch(() => null);
   }, [cfg.notify.printErrors]);
 
-  const print = useCallback(async (doc: PrintDoc, o: { reprint?: boolean; duplicate?: boolean; format?: PaperFormat; template?: TemplateId; copies?: number } = {}) => {
+  const print = useCallback(async (doc: PrintDoc, o: { reprint?: boolean; duplicate?: boolean; format?: PaperFormat; template?: TemplateId; copies?: number; printer?: PrinterCfg } = {}) => {
     try {
       const res = await printDocument(o.duplicate ?? (!!o.reprint && cfg.printing.markDuplicate) ? { ...doc, duplicate: true } : doc, cfg, o);
       await report(doc, !!o.reprint, res);
