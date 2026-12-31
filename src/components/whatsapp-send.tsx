@@ -5,10 +5,10 @@ import { usePosAccess } from "@/components/pos-access";
 import { buildPdfBlob, pdfFileName } from "@/lib/print/dispatch";
 import type { ResolvedCfg } from "@/lib/pos-config";
 import type { PrintDoc } from "@/lib/print/render";
-import { Download, FileText, Loader2, Mail, MessageCircle, X } from "lucide-react";
+import { FileText, Loader2, Mail, MessageCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { waDigits, withPdfLink } from "@/lib/whatsapp-link";
-import { waMessage } from "@/lib/whatsapp-message";
+import { waHeading, waMessage } from "@/lib/whatsapp-message";
 import { isMobileDevice, openWhatsApp, uploadSharedPdf } from "@/lib/whatsapp-open";
 import { toast } from "sonner";
 
@@ -110,100 +110,81 @@ function usePreparedPdf(doc: PrintDoc, cfg: ResolvedCfg): Ready {
 }
 
 /**
- * Sends the PDF file itself, with the bill text and the PDF link. Used by every PDF WhatsApp popup.
- * Phone: the share list opens with the file (the person picks WhatsApp and the chat). iPhones often drop the text that goes with a
- * file, so a second button then sends the text to the customer's chat. PC: a browser cannot put a file into a chat, so the PDF is
- * saved and the customer's chat opens with the text; the file is dragged in.
+ * Four WhatsApp buttons, used by every PDF WhatsApp popup.
+ * "To this customer" opens that number's chat at once. A link that opens a chosen chat can carry text only, so its PDF button sends
+ * the PDF as a link (on a PC the file is saved too, to drag in). "Choose the chat" ignores the number: on a phone the PDF button
+ * hands the file itself to the share list. The popup stays open so both buttons can be pressed one after the other.
  */
-export function WhatsAppPdfSection({ doc, phone: initial, onSent }: { doc: PrintDoc; phone?: string | null; onSent?: () => void }) {
+export function WhatsAppPdfSection({ doc, phone: initial }: { doc: PrintDoc; phone?: string | null }) {
   const { cfg } = usePosAccess();
   const [phone, setPhone] = useState(initial ?? doc.party?.phone ?? "");
   const pdf = usePreparedPdf(doc, cfg);
   const [canAttach, setCanAttach] = useState(false);
-  const [fileSent, setFileSent] = useState(false);
-  const typed = phone.replace(/\D/g, "").length > 0;
+  const [phoneDevice, setPhoneDevice] = useState(false);
   const num = waDigits(phone);
-  const badNumber = typed && !num;
+  const badNumber = phone.replace(/\D/g, "").length > 0 && !num;
 
   useEffect(() => {
     const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
     const probe = new File([new Blob(["%PDF"], { type: "application/pdf" })], "x.pdf", { type: "application/pdf" });
+    setPhoneDevice(isMobileDevice());
     setCanAttach(isMobileDevice() && typeof nav.share === "function" && !!nav.canShare?.({ files: [probe] }));
   }, []);
 
-  // Plan switch off: the bill goes as text only, without the shared PDF link.
+  // Plan switches off: no shared link in the text, no PDF file.
   const planOn = usePlanOn();
-  const linkOn = planOn("documents", "Shared PDF links");
-  const fileOn = planOn("documents", "PDF download");
-  const text = withPdfLink(waMessage(doc, cfg.business.name), linkOn ? pdf.link : null);
+  const link = planOn("documents", "Shared PDF links") ? pdf.link : null;
+  const file = planOn("documents", "PDF download") ? pdf.file : null;
+  const ready = pdf.linkDone && (!!pdf.file || pdf.failed);
+  const text = withPdfLink(waMessage(doc, cfg.business.name), link);
+  const pdfText = withPdfLink(waHeading(doc, cfg.business.name), link);
+  const attach = canAttach && !!file;
+  const saves = !phoneDevice && !!file;
 
-  const openChat = () => {
-    if (badNumber) return toast.error("Enter a valid WhatsApp number, or clear it to choose the chat in WhatsApp");
-    openWhatsApp(num, text);
-    onSent?.();
-  };
-
-  const sendFile = () => {
-    const file = pdf.file;
-    if (!file) return;
-    const nav = navigator as Navigator & { canShare?: (d: { files: File[]; text?: string }) => boolean };
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
-    const data = nav.canShare?.({ files: [file], text }) ? { files: [file], text } : { files: [file] };
-    navigator.share(data).then(
-      () => setFileSent(true),
-      (e) => { if (!(e instanceof Error && e.name === "AbortError")) toast.error("Could not open the share list. Use Send details + link instead."); },
-    );
-  };
-
-  const saveAndOpenChat = () => {
-    if (badNumber) return openChat();
-    if (pdf.file) {
-      downloadBlob(pdf.file, pdf.file.name);
+  /** Opens the chat (or WhatsApp's chat list without a number) with the PDF link; on a PC the file is saved as well. */
+  const openPdf = (to: string) => {
+    if (saves && file) {
+      downloadBlob(file, file.name);
       toast.success("PDF saved — drag it into the WhatsApp chat", { duration: 10000 });
     }
-    openChat();
+    openWhatsApp(to, pdfText);
   };
 
-  const attachMode = canAttach && fileOn;
-  const saveMode = !canAttach && fileOn && !pdf.failed;
-  const ready = pdf.linkDone && (!!pdf.file || pdf.failed);
-  const spinner = <Loader2 className="animate-spin" />;
+  const shareFile = () => {
+    if (!file) return;
+    const nav = navigator as Navigator & { canShare?: (d: { files: File[]; text?: string }) => boolean };
+    const data = nav.canShare?.({ files: [file], text }) ? { files: [file], text } : { files: [file] };
+    navigator.share(data).catch((e) => {
+      if (!(e instanceof Error && e.name === "AbortError")) toast.error("Could not open the share list. Use Details + link instead.");
+    });
+  };
+
+  const pdfIcon = ready ? <FileText /> : <Loader2 className="animate-spin" />;
+  const noPdf = !ready || (!link && !saves);
 
   return (
     <div className="space-y-3">
-      <label className="block text-xs text-muted-foreground">WhatsApp number (optional)
-        <input className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground" value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ready && !attachMode) (saveMode ? saveAndOpenChat : openChat)(); }} placeholder="03xx xxxxxxx — leave empty to pick the chat" inputMode="tel" />
-      </label>
-      {badNumber ? <p className="text-xs text-destructive">This number looks incomplete.</p> : null}
-      {attachMode ? (
-        <>
-          <Button variant={fileSent ? "outline" : "default"} className="h-11 w-full gap-1.5" disabled={!ready || !pdf.file} onClick={sendFile}>
-            {ready ? <FileText /> : spinner} {!ready ? "Preparing PDF…" : fileSent ? "Send PDF again" : "1. Send PDF file"}
-          </Button>
-          <Button variant={fileSent ? "default" : "outline"} className="h-11 w-full gap-1.5" disabled={!ready} onClick={openChat}>
-            <MessageCircle /> 2. Send details + link
-          </Button>
-        </>
-      ) : (
-        <>
-          <Button className="h-11 w-full gap-1.5" disabled={!ready} onClick={saveMode ? saveAndOpenChat : openChat}>
-            {ready ? <MessageCircle /> : spinner} {!ready ? "Preparing PDF…" : num ? "Open WhatsApp chat" : "Open WhatsApp & choose chat"}
-          </Button>
-          {saveMode ? (
-            <Button variant="outline" className="h-11 w-full gap-1.5" disabled={!pdf.file} onClick={() => pdf.file && downloadBlob(pdf.file, pdf.file.name)}><Download /> Download PDF file</Button>
-          ) : null}
-        </>
-      )}
-      <p className="rounded-xl border border-border bg-surface-2/60 p-3 text-xs text-muted-foreground">
-        {attachMode
-          ? fileSent
-            ? <>If the bill details did not go with the PDF, press <b>Send details + link</b>.</>
-            : <><b>Send PDF file</b>: pick WhatsApp, then the customer. <b>Send details + link</b> opens the customer&apos;s chat with the full bill written out.</>
-          : saveMode
-            ? <>The chat opens with the full bill written out, and the PDF is saved on this PC — <b>drag it into the chat</b> to send the file.</>
-            : "The chat opens with the full bill written out."}
-        {ready && linkOn && !pdf.link ? " The PDF link is not available right now, so only the details are sent as text." : null}
-      </p>
+      <div className="space-y-2 rounded-xl border border-border p-3" role="group" aria-label="To this customer">
+        <label className="block text-xs text-muted-foreground"><b className="text-sm text-foreground">To this customer</b>
+          <input className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground" value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ready && num) openWhatsApp(num, text); }} placeholder="WhatsApp number 03xx xxxxxxx" inputMode="tel" />
+        </label>
+        {badNumber ? <p className="text-xs text-destructive">This number looks incomplete.</p> : null}
+        <div className="grid grid-cols-2 gap-2">
+          <Button className="h-11 gap-1.5 px-2" disabled={noPdf || !num} onClick={() => openPdf(num)}>{pdfIcon} {saves ? "PDF" : "PDF link"}</Button>
+          <Button className="h-11 gap-1.5 px-2" disabled={!ready || !num} onClick={() => openWhatsApp(num, text)}><MessageCircle /> Details + link</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{num ? "The customer's chat opens at once." : "Enter the number to open the customer's chat."}</p>
+      </div>
+      <div className="space-y-2 rounded-xl border border-border p-3" role="group" aria-label="Choose the chat in WhatsApp">
+        <p className="text-sm font-bold text-foreground">Choose the chat in WhatsApp</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" className="h-11 gap-1.5 px-2" disabled={attach ? !ready : noPdf} onClick={attach ? shareFile : () => openPdf("")}>{pdfIcon} {attach ? "PDF file" : saves ? "PDF" : "PDF link"}</Button>
+          <Button variant="outline" className="h-11 gap-1.5 px-2" disabled={!ready} onClick={() => openWhatsApp("", text)}><MessageCircle /> Details + link</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{attach ? <><b>PDF file</b> sends the file itself: pick WhatsApp, then the chat.</> : "WhatsApp opens and you pick the chat. The number above is not used."}</p>
+      </div>
+      {saves ? <p className="text-xs text-muted-foreground">On a PC, <b>PDF</b> also saves the file — drag it into the chat to send the file itself.</p> : null}
+      {ready && !link ? <p className="text-xs text-muted-foreground">The PDF link is not available right now, so the details go as text only.</p> : null}
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer font-semibold">See the message</summary>
         <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background p-3 font-sans text-foreground">{text}</pre>
@@ -223,7 +204,7 @@ export function WhatsAppSendDialog({ doc, onClose }: { doc: PrintDoc; business?:
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X /></Button>
         </div>
         <p className="mb-3 text-sm font-semibold text-foreground">{doc.title} {doc.number}</p>
-        <WhatsAppPdfSection doc={doc} onSent={onClose} />
+        <WhatsAppPdfSection doc={doc} />
       </div>
     </div>
   );
