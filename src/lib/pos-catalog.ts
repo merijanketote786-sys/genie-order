@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAll } from "./fetch-all";
 
 export type PosUnit = { id: string; name: string; short_name: string | null; parent_id: string | null; factor: number };
 export type PosCategory = { id: string; name: string };
@@ -22,10 +23,9 @@ export function useProductUnits() {
     queryKey: ["pos-product-units"],
     staleTime: 60_000,
     queryFn: async (): Promise<string[]> => {
-      const { data: rows, error } = await supabase.from("products").select("unit").eq("is_active", true).limit(5000);
-      if (error) throw error;
+      const rows = await fetchAll<{ unit: string | null }>(() => supabase.from("products").select("id,unit").eq("is_active", true));
       const m = new Map<string, string>();
-      for (const r of rows ?? []) { const t = String(r.unit ?? "").trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }
+      for (const r of rows) { const t = String(r.unit ?? "").trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }
       return [...m.values()];
     },
   });

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { fetchAll } from "./fetch-all";
 import { friendlyDbError } from "./pos-errors";
 
 type Sb = any;
@@ -141,26 +142,26 @@ export const getSalarySheet = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ from: z.string().regex(dateRe), to: z.string().regex(dateRe) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: lab }, { data: days }, { data: pays }] = await Promise.all([
+    const [{ data: lab }, days, pays] = await Promise.all([
       sb.from("att_labour").select("*").order("name"),
-      sb.from("att_days").select("labour_id, status, ot_hours").gte("day", data.from).lte("day", data.to).limit(50000),
-      sb.from("att_payments").select("id, labour_id, kind, amount, pay_date, method, note, expense_posted").gte("pay_date", data.from).lte("pay_date", data.to).order("pay_date").limit(10000),
+      fetchAll(() => sb.from("att_days").select("id, labour_id, status, ot_hours").gte("day", data.from).lte("day", data.to)),
+      fetchAll(() => sb.from("att_payments").select("id, labour_id, kind, amount, pay_date, method, note, expense_posted").gte("pay_date", data.from).lte("pay_date", data.to)),
     ]);
     const months = Math.max(1, Math.round((Date.parse(data.to) - Date.parse(data.from)) / 86400000 / 30));
     const rows: SalaryRow[] = ((lab ?? []) as any[]).map(mapLabour).map((l) => {
-      const ds = ((days ?? []) as any[]).filter((d) => d.labour_id === l.id);
+      const ds = days.filter((d) => d.labour_id === l.id);
       const c = (s: string) => ds.filter((d) => d.status === s).length;
       const full = c("full"), half = c("half"), leave = c("leave"), absent = c("absent");
       const otHours = r2(ds.reduce((s, d) => s + Number(d.ot_hours ?? 0), 0));
       const paidLeaveUsed = Math.min(leave, l.paidLeaves * months);
       const pd = perDayRate(l);
       const earned = r2(full * pd + half * pd / 2 + paidLeaveUsed * pd + otHours * l.otRate);
-      const ps = ((pays ?? []) as any[]).filter((p) => p.labour_id === l.id);
+      const ps = pays.filter((p) => p.labour_id === l.id);
       const advances = r2(ps.filter((p) => p.kind === "advance").reduce((s, p) => s + Number(p.amount), 0));
       const paid = r2(ps.filter((p) => p.kind === "salary").reduce((s, p) => s + Number(p.amount), 0));
       return { ...l, full, half, leave, absent, paidLeaveUsed, otHours, perDay: r2(pd), earned, advances, paid, net: r2(earned - advances - paid) };
     });
-    const payments = ((pays ?? []) as any[]).map((p) => ({ id: p.id as string, labourId: p.labour_id as string, kind: p.kind as string, amount: Number(p.amount), date: p.pay_date as string, method: p.method as string, note: (p.note ?? "") as string, posted: !!p.expense_posted }));
+    const payments = pays.sort((a, b) => a.pay_date.localeCompare(b.pay_date)).map((p) => ({ id: p.id as string, labourId: p.labour_id as string, kind: p.kind as string, amount: Number(p.amount), date: p.pay_date as string, method: p.method as string, note: (p.note ?? "") as string, posted: !!p.expense_posted }));
     return { rows, payments };
   });
 

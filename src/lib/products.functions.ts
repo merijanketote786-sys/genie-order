@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { byName, fetchAll, fetchAllIn } from "./fetch-all";
 
 export type DbProduct = {
   /** Database id of the product; lines picked from the list carry it so the server never has to guess from the name. */
@@ -81,22 +82,21 @@ export const getProducts = createServerFn({ method: "GET" })
     if (await blocked(context)) return { products: [] as DbProduct[], ok: false };
     if (input?.scope === "pos" && !(await posAllowed(context))) return { products: [] as DbProduct[], ok: false };
   const { supabaseAdmin: supabase } = await import("@/integrations/supabase/client.server");
-  const { data, error } = await supabase
+  const ws = await workspaceOf(context.userId);
+  const data = await fetchAll(() => supabase
     .from("products")
     .select(
       "id, name, unit, sale_price, purchase_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, custom_sale_price, custom_p100_price, custom_p250_price, custom_p500_price, sku, barcode, category, tags, wholesale_price, wholesale_min_qty, min_sale_price, tax_percent, min_stock, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to",
     )
     .eq("is_active", true)
     .eq("scope", input?.scope ?? "rates")
-    .eq("workspace_id", await workspaceOf(context.userId))
-    .order("name", { ascending: true })
-    .limit(5000);
+    .eq("workspace_id", ws)).catch(() => null);
 
-  if (error || !data) return { products: [] as DbProduct[], ok: false };
+  if (!data) return { products: [] as DbProduct[], ok: false };
 
   return {
     ok: true,
-    products: data.map((r: Record<string, unknown>) => {
+    products: data.sort(byName).map((r: Record<string, unknown>) => {
       const customSale = num(r["custom_sale_price"]);
       const customP100 = num(r["custom_p100_price"]);
       const customP250 = num(r["custom_p250_price"]);
@@ -247,9 +247,9 @@ export const getCustomerLastRates = createServerFn({ method: "GET" })
     const ids = ((sales ?? []) as { id: string }[]).map((s) => s.id);
     if (!ids.length) return { rates: {} as Record<string, number> };
     const order = new Map(ids.map((id, i) => [id, i]));
-    const { data: items } = await sb.from("pos_sale_items").select("sale_id, name, rate").in("sale_id", ids).limit(3000);
+    const items = await fetchAllIn(ids, (part) => sb.from("pos_sale_items").select("id, sale_id, name, rate").in("sale_id", part));
     const best: Record<string, { rate: number; at: number }> = {};
-    for (const it of (items ?? []) as { sale_id: string; name: string; rate: number }[]) {
+    for (const it of items as { sale_id: string; name: string; rate: number }[]) {
       const k = String(it.name ?? "").trim().toLowerCase();
       const r = Number(it.rate);
       if (!k || !Number.isFinite(r) || r <= 0) continue;
