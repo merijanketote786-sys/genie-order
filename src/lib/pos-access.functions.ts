@@ -2,6 +2,7 @@ import { withStore } from "@/lib/pos-store.server";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { fetchAll } from "./fetch-all";
 import { weightBarcodeError } from "@/lib/weight-barcode";
 import type { WeightBarcodeConfig } from "@/lib/weight-barcode";
 
@@ -280,16 +281,14 @@ export const exportPosBackup = createServerFn({ method: "GET" })
     if (!ok) throw new Error("Not allowed");
     const out: Record<string, unknown[]> = {};
     for (const t of BACKUP_TABLES) {
-      const rows: unknown[] = [];
-      for (let from = 0; ; from += 1000) {
-        let q = sb.from(t).select("*").range(from, from + 999);
-        if (t === "customers") q = q.eq("pos_scoped", true);
-        const { data, error } = await q;
-        if (error) throw new Error(`Backup failed (${t})`);
-        rows.push(...(data ?? []));
-        if (!data || data.length < 1000) break;
-      }
-      out[t] = rows;
+      const all = () => { const q = sb.from(t).select("*"); return t === "customers" ? q.eq("pos_scoped", true) : q; };
+      try {
+        if (t === "pos_store_stock") {
+          // Product ids repeat between stores, so read this one store by store.
+          out[t] = [];
+          for (const s of out["pos_stores"] as { id: string }[]) for (const r of await fetchAll(() => all().eq("store_id", s.id), "product_id")) out[t].push(r);
+        } else out[t] = await fetchAll(all, t === "acc_settings" ? "workspace_id" : "id");
+      } catch { throw new Error(`Backup failed (${t})`); }
     }
     const { data: st } = await sb.from("pos_settings").select("config").maybeSingle();
     await sb.rpc("pos_log_event", { _action: "backup", _entity: "pos", _entity_id: null, _details: { tables: BACKUP_TABLES.length } });

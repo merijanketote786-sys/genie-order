@@ -10,8 +10,9 @@ import { PAY_OPTS, PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { ALL_DATES, DateRangeFilter, rangeToIso, type DateRange } from "@/components/date-range-filter";
 import { Button } from "@/components/ui/button";
 import { cancelDoc, getSaleForReturn, listProductsLite, listReturns, saveSalesReturn, saveUnlinkedSalesReturn, searchSales } from "@/lib/business.functions";
+import { LIST_FIRST, LIST_MAX, LIST_STEP } from "@/lib/fetch-all";
 import { isQueued, runOrQueue } from "@/lib/offline-sync";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ScanBarcode, Search, Trash2, Undo2, Zap } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
@@ -86,7 +87,8 @@ function ReturnsPage() {
   const { data: found } = useQuery({ queryKey: ["ret-search", dq], queryFn: () => searchSales({ data: { q: dq } }) });
   const { data: sale } = useQuery({ queryKey: ["ret-sale", saleId], queryFn: () => getSaleForReturn({ data: { id: saleId! } }), enabled: !!saleId });
   const [range, setRange] = useState<DateRange>(ALL_DATES);
-  const { data: hist } = useQuery({ queryKey: ["ret-list", range], queryFn: () => listReturns({ data: rangeToIso(range) }) });
+  const [limit, setLimit] = useState(LIST_FIRST);
+  const { data: hist, isFetching: histBusy } = useQuery({ queryKey: ["ret-list", range, limit], queryFn: () => listReturns({ data: { ...rangeToIso(range), limit } }), placeholderData: limit > LIST_FIRST ? keepPreviousData : undefined });
   const { data: prod } = useQuery({ queryKey: ["products-lite"], queryFn: () => listProductsLite(), staleTime: 60_000 });
   const products = prod?.products ?? [];
 
@@ -301,7 +303,7 @@ function ReturnsPage() {
         <section className="rounded-xl border border-border bg-card p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-bold text-foreground">Return history</p>
-            <DateRangeFilter value={range} onChange={setRange} />
+            <DateRangeFilter value={range} onChange={(r) => { setRange(r); setLimit(LIST_FIRST); }} />
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -317,6 +319,8 @@ function ReturnsPage() {
               </tbody>
             </table>
             {hist && !hist.returns.length ? <p className="py-3 text-center text-xs text-muted-foreground">No returns yet.</p> : null}
+            {hist?.more && limit < LIST_MAX ? <div className="pt-2 text-center"><Button type="button" size="sm" variant="outline" disabled={histBusy} onClick={() => setLimit((n) => Math.min(LIST_MAX, n + LIST_STEP))}>{histBusy ? "Loading…" : "Show more"}</Button></div> : null}
+            {hist?.more && limit >= LIST_MAX ? <p className="pt-2 text-center text-xs text-muted-foreground">Showing the newest {LIST_MAX}. Choose dates to see older records.</p> : null}
           </div>
         </section>
         </>

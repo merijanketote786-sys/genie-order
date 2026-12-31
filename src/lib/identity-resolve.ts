@@ -21,14 +21,14 @@ export async function resolveIdentity(sb: IdentityClient, userId: string): Promi
   const rows = await sb.listStores(workspaceId); // active stores in this firm only
   if (rows.error || !rows.data) return { userId, workspaceId, defaultStoreId: null, stores: [] };
 
-  const stores: string[] = [];
-  for (const r of rows.data) {
-    const a = await sb.rpc("pos_store_allowed", { _store: r.id });
-    if (!a.error && a.data === true) stores.push(r.id);
-  }
+  // Asked together, not one after another: each question is a full trip to the database.
+  const [u, ...allowed] = await Promise.all([
+    sb.rpc("pos_user_default_store", { _ws: workspaceId }),
+    ...rows.data.map((r) => sb.rpc("pos_store_allowed", { _store: r.id })),
+  ]);
+  const stores = rows.data.filter((_, i) => !allowed[i]!.error && allowed[i]!.data === true).map((r) => r.id);
 
   let candidate: string | null = null;
-  const u = await sb.rpc("pos_user_default_store", { _ws: workspaceId });
   if (!u.error && typeof u.data === "string" && u.data) candidate = u.data;
   if (!candidate) {
     const d = rows.data.find((r) => r.is_default);

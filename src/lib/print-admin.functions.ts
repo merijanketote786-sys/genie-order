@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { byCreated, byName, fetchAll } from "./fetch-all";
 
 type Sb = any;
 
@@ -75,10 +76,9 @@ export const exportData = createServerFn({ method: "POST" })
     const { data: ok } = await sb.rpc("pos_can", { _perm: "settings" });
     const { data: ok2 } = await sb.rpc("pos_can", { _perm: "view_reports" });
     if (!ok && !ok2) throw new Error("Not allowed to export");
-    const { data: rows, error } = await sb.from(TABLE[data.what]).select(EXPORTS[data.what]).limit(50000);
-    if (error) throw new Error("Export failed");
-    await sb.rpc("pos_log_event", { _action: "export", _entity: data.what, _entity_id: null, _details: { rows: (rows ?? []).length } });
-    return { columns: EXPORTS[data.what].split(",").map((c) => c.trim()), rows: ((rows ?? []) as Record<string, unknown>[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? "" : String(v)]))) as Record<string, string>[] };
+    const rows = (await fetchAll(() => sb.from(TABLE[data.what]).select(`id, ${EXPORTS[data.what]}`))).sort(data.what === "products" ? byName : byCreated).map(({ id: _id, ...r }) => r as Record<string, unknown>);
+    await sb.rpc("pos_log_event", { _action: "export", _entity: data.what, _entity_id: null, _details: { rows: rows.length } });
+    return { columns: EXPORTS[data.what].split(",").map((c) => c.trim()), rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? "" : String(v)]))) as Record<string, string>[] };
   });
 
 export const getSyncOverview = createServerFn({ method: "GET" })

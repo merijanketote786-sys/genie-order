@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { byCreated, byName, fetchAll } from "./fetch-all";
 
 import { isDemoUser } from "@/lib/demo-guard";
 
@@ -491,20 +492,19 @@ export const getAdminStats = createServerFn({ method: "GET" })
         .eq("doc_type", "sale")
         .neq("status", "cancelled");
 
-    const [customers, products, { count: invoices }, { count: invoicesToday }, { data: unpaid }, { data: lastSync }, { data: profiles }, { data: roles }] =
+    const [customers, products, { count: invoices }, { count: invoicesToday }, unpaid, { data: lastSync }, { data: profiles }, { data: roles }] =
       await Promise.all([
         count("customers"),
         count("products"),
         sales(),
         sales().gte("created_at", startOfDay.toISOString()),
-        supabaseAdmin
+        fetchAll<{ balance: number }>(() => supabaseAdmin
           .from("pos_sales")
-          .select("balance")
+          .select("id, balance")
           .eq("workspace_id", ws)
           .eq("doc_type", "sale")
           .neq("status", "cancelled")
-          .gt("balance", 0)
-          .limit(5000),
+          .gt("balance", 0)),
         supabaseAdmin
           .from("sync_logs")
           .select("synced_at")
@@ -525,8 +525,8 @@ export const getAdminStats = createServerFn({ method: "GET" })
       invoices: invoices ?? 0,
       invoicesToday: invoicesToday ?? 0,
       customers,
-      unpaidInvoices: unpaid?.length ?? 0,
-      unpaidAmount: (unpaid ?? []).reduce((sum, r) => sum + Number(r.balance ?? 0), 0),
+      unpaidInvoices: unpaid.length,
+      unpaidAmount: unpaid.reduce((sum, r) => sum + Number(r.balance ?? 0), 0),
       products,
       lastSyncAt: lastSync?.synced_at ?? null,
     };
@@ -689,18 +689,15 @@ export const exportRecordsCsv = createServerFn({ method: "POST" })
       products: "name, unit, sale_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, updated_at",
     };
 
-    const { data: rows, error } = await supabaseAdmin
-      .from(data.kind)
-      .select(columns[data.kind]!)
-      .eq("workspace_id", ws)
-      .limit(5000);
-    if (error) return { ok: false as const, message: error.message };
+    const found = await fetchAll(() => supabaseAdmin.from(data.kind).select(`id, ${columns[data.kind]!}`).eq("workspace_id", ws)).catch((e: Error) => e);
+    if (found instanceof Error) return { ok: false as const, message: found.message };
+    const rows = found.sort(data.kind === "products" ? byName : byCreated).map(({ id: _id, ...r }) => r);
 
     return {
       ok: true as const,
       fileName: `${data.kind === "pos_sales" ? "pos-invoices" : data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: toCsv((rows ?? []) as unknown as Record<string, unknown>[]),
-      rows: rows?.length ?? 0,
+      csv: toCsv(rows),
+      rows: rows.length,
       message: "",
     };
   });

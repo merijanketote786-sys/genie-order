@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { fetchAll } from "./fetch-all";
 
 type Sb = any;
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -17,11 +18,8 @@ export const listMoneyAccounts = createServerFn({ method: "GET" })
     const ids = list.map((a) => a.id);
     const bal = new Map<string, number>();
     if (ids.length) {
-      for (let from = 0; ; from += 1000) {
-        const { data: lines } = await sb.from("acc_journal_lines").select("account_id, debit, credit, acc_journals!inner(status)").in("account_id", ids).eq("acc_journals.status", "posted").range(from, from + 999);
-        for (const l of (lines ?? []) as any[]) bal.set(l.account_id, (bal.get(l.account_id) ?? 0) + Number(l.debit) - Number(l.credit));
-        if (!lines || lines.length < 1000) break;
-      }
+      const lines = await fetchAll(() => sb.from("acc_journal_lines").select("id, account_id, debit, credit, acc_journals!inner(status)").in("account_id", ids).eq("acc_journals.status", "posted"));
+      for (const l of lines) bal.set(l.account_id, (bal.get(l.account_id) ?? 0) + Number(l.debit) - Number(l.credit));
     }
     const accounts: MoneyAccount[] = list.map((a) => ({ id: a.id, code: a.code, name: a.system_key === "cash" ? "Cash in hand" : a.name, kind: a.system_key === "cash" ? "cash" : "bank", balance: r2(Number(a.opening_balance ?? 0) + (bal.get(a.id) ?? 0)) }));
     return { accounts };
