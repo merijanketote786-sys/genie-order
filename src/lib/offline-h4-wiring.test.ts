@@ -2,7 +2,8 @@ import "fake-indexeddb/auto";
 import { describe, test } from "node:test";
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
-import { createCacheScope, cacheKeyFor, clearAllSavedCaches, CACHE_PREFIX, LEGACY_CACHE_KEY } from "./query-cache-scope";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { clearCacheFor, createCacheScope, cacheKeyFor, clearAllSavedCaches, CACHE_PREFIX, LEGACY_CACHE_KEY } from "./query-cache-scope";
 import { createStore, set as idbSet, get as idbGet, keys as idbKeys, del as idbDel } from "idb-keyval";
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
@@ -30,6 +31,32 @@ describe("H4 query cache isolation", () => {
     assert.ok(t.log.indexOf("stop:" + cacheKeyFor("A")) < t.log.lastIndexOf("clear")); // stopped writing BEFORE clearing, so A's saved copy is not overwritten
     await t.s.bind("A");
     assert.equal(t.memory, "A's customers");                // the same user still gets their own copy back
+  });
+  test("opening the app does not throw away the screen's own running requests", async () => {
+    const t = scope();
+    await t.s.bind("A");
+    assert.equal(t.log.includes("clear"), false);           // clearing here left the screen on "Loading…" for a minute
+  });
+  test("a different user after release() still starts with empty memory", async () => {
+    const t = scope();
+    await t.s.bind("A");
+    t.s.release();
+    await t.s.bind("B");
+    assert.equal(t.log.filter((x) => x === "clear").length, 1);
+  });
+  test("someone else signing in without a sign-out: open screens lose the old data and ask again", async () => {
+    const qc = new QueryClient();
+    let who = "A";
+    const obs = new QueryObserver(qc, { queryKey: ["x"], queryFn: async () => who });
+    const off = obs.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(obs.getCurrentResult().data, "A");
+    who = "B";
+    clearCacheFor(qc, "B");
+    assert.equal(obs.getCurrentResult().data, undefined);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(obs.getCurrentResult().data, "B");
+    off(); qc.clear();
   });
   test("the same user signing in again changes nothing", async () => {
     const t = scope();
