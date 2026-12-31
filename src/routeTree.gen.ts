@@ -12,9 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
-import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as AuthenticatedAccountingRouteImport } from './routes/_authenticated/accounting'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAttendanceRouteImport } from './routes/_authenticated/attendance'
@@ -47,7 +45,6 @@ import { Route as DIdRouteImport } from './routes/d.$id'
 import { Route as IclockCdataRouteImport } from './routes/iclock/cdata'
 import { Route as IclockDevicecmdRouteImport } from './routes/iclock/devicecmd'
 import { Route as IclockGetrequestRouteImport } from './routes/iclock/getrequest'
-import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as ApiPublicAttendanceRouteImport } from './routes/api/public/attendance'
 import { Route as ApiPublicConfirmflowTokenRouteImport } from './routes/api/public/confirmflow/$token'
 import { Route as TTokenIclockCdataRouteImport } from './routes/t/$token/iclock/cdata'
@@ -68,22 +65,11 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const McpRoute = McpRouteImport.update({
-  id: '/mcp',
-  path: '/mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const Char91DotwellKnownChar93OauthProtectedResourceRoute =
-  Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
-    id: '/.well-known/oauth-protected-resource',
-    path: '/.well-known/oauth-protected-resource',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const AuthenticatedAccountingRoute = AuthenticatedAccountingRouteImport.update({
   id: '/accounting',
   path: '/accounting',
@@ -250,11 +236,6 @@ const IclockGetrequestRoute = IclockGetrequestRouteImport.update({
   path: '/iclock/getrequest',
   getParentRoute: () => rootRouteImport,
 } as any)
-const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
-  id: '/.lovable/oauth/consent',
-  path: '/.lovable/oauth/consent',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicAttendanceRoute = ApiPublicAttendanceRouteImport.update({
   id: '/api/public/attendance',
   path: '/api/public/attendance',
@@ -285,9 +266,7 @@ const TTokenIclockGetrequestRoute = TTokenIclockGetrequestRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/accounting': typeof AuthenticatedAccountingRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
@@ -320,7 +299,6 @@ export interface FileRoutesByFullPath {
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
-  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
@@ -330,9 +308,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
-  '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/accounting': typeof AuthenticatedAccountingRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
@@ -365,7 +341,6 @@ export interface FileRoutesByTo {
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
-  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
@@ -377,9 +352,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
-  '/mcp': typeof McpRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/_authenticated/accounting': typeof AuthenticatedAccountingRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/attendance': typeof AuthenticatedAttendanceRoute
@@ -412,7 +385,6 @@ export interface FileRoutesById {
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
-  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
@@ -424,9 +396,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
-    | '/mcp'
     | '/reset-password'
-    | '/.well-known/oauth-protected-resource'
     | '/accounting'
     | '/admin'
     | '/attendance'
@@ -459,7 +429,6 @@ export interface FileRouteTypes {
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
-    | '/.lovable/oauth/consent'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
     | '/t/$token/iclock/cdata'
@@ -469,9 +438,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
-    | '/mcp'
     | '/reset-password'
-    | '/.well-known/oauth-protected-resource'
     | '/accounting'
     | '/admin'
     | '/attendance'
@@ -504,7 +471,6 @@ export interface FileRouteTypes {
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
-    | '/.lovable/oauth/consent'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
     | '/t/$token/iclock/cdata'
@@ -515,9 +481,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
-    | '/mcp'
     | '/reset-password'
-    | '/.well-known/oauth-protected-resource'
     | '/_authenticated/accounting'
     | '/_authenticated/admin'
     | '/_authenticated/attendance'
@@ -550,7 +514,6 @@ export interface FileRouteTypes {
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
-    | '/.lovable/oauth/consent'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
     | '/t/$token/iclock/cdata'
@@ -562,15 +525,12 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
-  McpRoute: typeof McpRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
-  Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   ConfirmTokenRoute: typeof ConfirmTokenRoute
   DIdRoute: typeof DIdRoute
   IclockCdataRoute: typeof IclockCdataRoute
   IclockDevicecmdRoute: typeof IclockDevicecmdRoute
   IclockGetrequestRoute: typeof IclockGetrequestRoute
-  DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   ApiPublicAttendanceRoute: typeof ApiPublicAttendanceRoute
   ApiPublicConfirmflowTokenRoute: typeof ApiPublicConfirmflowTokenRoute
   TTokenIclockCdataRoute: typeof TTokenIclockCdataRoute
@@ -601,25 +561,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/mcp': {
-      id: '/mcp'
-      path: '/mcp'
-      fullPath: '/mcp'
-      preLoaderRoute: typeof McpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/.well-known/oauth-protected-resource': {
-      id: '/.well-known/oauth-protected-resource'
-      path: '/.well-known/oauth-protected-resource'
-      fullPath: '/.well-known/oauth-protected-resource'
-      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/accounting': {
@@ -846,13 +792,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IclockGetrequestRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/.lovable/oauth/consent': {
-      id: '/.lovable/oauth/consent'
-      path: '/.lovable/oauth/consent'
-      fullPath: '/.lovable/oauth/consent'
-      preLoaderRoute: typeof DotlovableOauthConsentRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/attendance': {
       id: '/api/public/attendance'
       path: '/api/public/attendance'
@@ -958,16 +897,12 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
-  McpRoute: McpRoute,
   ResetPasswordRoute: ResetPasswordRoute,
-  Char91DotwellKnownChar93OauthProtectedResourceRoute:
-    Char91DotwellKnownChar93OauthProtectedResourceRoute,
   ConfirmTokenRoute: ConfirmTokenRoute,
   DIdRoute: DIdRoute,
   IclockCdataRoute: IclockCdataRoute,
   IclockDevicecmdRoute: IclockDevicecmdRoute,
   IclockGetrequestRoute: IclockGetrequestRoute,
-  DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   ApiPublicAttendanceRoute: ApiPublicAttendanceRoute,
   ApiPublicConfirmflowTokenRoute: ApiPublicConfirmflowTokenRoute,
   TTokenIclockCdataRoute: TTokenIclockCdataRoute,

@@ -11,11 +11,6 @@ const SW_URL = "/sw.js";
 function swRefused() {
   if (!import.meta.env.PROD) return true;
   try { if (window.self !== window.top) return true; } catch { return true; }
-  const h = window.location.hostname.toLowerCase();
-  if (/^(?:id-preview|preview)(?:-[a-z0-9]+)?--.+\.(?:lovable\.app|gpt-eng\.com|gptengineer\.run)$/.test(h)) return true;
-  if (/^project--.+-dev\.(?:lovable\.app|gpt-eng\.com|gptengineer\.run)$/.test(h)) return true;
-  if (/(^|\.)lovableproject(-dev)?\.com$/.test(h)) return true;
-  if (h === "beta.lovable.dev" || h.endsWith(".beta.lovable.dev")) return true;
   if (new URLSearchParams(window.location.search).get("sw") === "off") return true;
   return false;
 }

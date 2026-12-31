@@ -16,7 +16,7 @@ the repository (who actually runs the migrations in production) it says so. Noth
 ## 2. How migrations are executed (verified in `drizzle-orm` 0.45.2 / `drizzle-kit` 0.31.10)
 
 - There is **no migration script** in `package.json` and no CI/CD step that migrates. `drizzle.config.ts` reads the connection from the
-  environment variable named `LOVABLE_DB_MIGRATION_URL`; `drizzle-kit migrate` hands the folder to `drizzle-orm`'s `dialect.migrate`.
+  environment variable named `DB_MIGRATION_URL`; `drizzle-kit migrate` hands the folder to `drizzle-orm`'s `dialect.migrate`.
   Migration headers (0121+) say "Not applied automatically". The repository does not show who runs it in production (Lovable's publish
   step, an operator, or the SQL editor). **Do not assume; ask and write it down in section 8 before any production run.**
 - `dialect.migrate` (pg-core/dialect.js):
@@ -129,17 +129,17 @@ Before any staging or production run: a verified backup / restore point and a wr
 ## 8. Exact staging procedure (nothing below has been executed)
 
 Assumptions to confirm first and record: staging is currently at 0130 (this section applies 0131, 0132 and 0133 as one batch; if staging is already at 0132, use predecessor 0132 and only 0133), the connection string is held in the shell variable named
-`LOVABLE_DB_MIGRATION_URL` (name only; never print or paste its value), and `.env` is not trusted to point at staging.
+`DB_MIGRATION_URL` (name only; never print or paste its value), and `.env` is not trusted to point at staging.
 
 1. Working copy at the reviewed state. `npm ci`; `npm run migrations:check`; `npx tsx --test src/lib/migration-chain.test.ts` all pass.
 2. Backup / restore point of staging taken; its id written down.
 3. Look up the numbers: `npx tsx tools/migrations/audit-migrations.ts --target 0131` (and `--target 0133` for the last step).
 4. Predecessor state proven (the ledger can lie): 
-   `psql "$LOVABLE_DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v through=0130 -v expected_count=131 -v expected_when=1797980000000 -f tools/migrations/post-apply-verify.sql` (last row `ALL CHECKS OK`).
-5. `psql "$LOVABLE_DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v target=0131 -v expected_count=131 -v expected_when=1797980000000 -v confirm_db=<staging database name> -f tools/migrations/pre-apply-check.sql` (every statement `ok`).
+   `psql "$DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v through=0130 -v expected_count=131 -v expected_when=1797980000000 -f tools/migrations/post-apply-verify.sql` (last row `ALL CHECKS OK`).
+5. `psql "$DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v target=0131 -v expected_count=131 -v expected_when=1797980000000 -v confirm_db=<staging database name> -f tools/migrations/pre-apply-check.sql` (every statement `ok`).
    Use the same variable for step 6, so the check and the migration hit the same server.
 6. Apply 0131, 0132 and 0133 as ONE batch (strict number order; 0133 needs 0132 and 0055) with `npx drizzle-kit migrate` (single transaction). Do not run any `.sql` file by hand.
-7. `psql "$LOVABLE_DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v through=0133 -v expected_count=134 -v expected_when=1798010000000 -v owner_email=<the platform owner's login address> -f tools/migrations/post-apply-verify.sql` -> `ALL CHECKS OK (n checks)`. For a staging copy that had the old demo seed: this proves the demo login is disabled. Before step 6 also run `pre-apply-check.sql` with `-v target=0133 -v expected_count=133 -v expected_when=1798000000000` on the 0132 state, and `pre-apply-info-0133.sql` (in the Supabase SQL editor as postgres, because it reads row-level-security tables) to read the three information rows (owner backfill count, pending signups, demo account).
+7. `psql "$DB_MIGRATION_URL" -v ON_ERROR_STOP=1 -v through=0133 -v expected_count=134 -v expected_when=1798010000000 -v owner_email=<the platform owner's login address> -f tools/migrations/post-apply-verify.sql` -> `ALL CHECKS OK (n checks)`. For a staging copy that had the old demo seed: this proves the demo login is disabled. Before step 6 also run `pre-apply-check.sql` with `-v target=0133 -v expected_count=133 -v expected_when=1798000000000` on the 0132 state, and `pre-apply-info-0133.sql` (in the Supabase SQL editor as postgres, because it reads row-level-security tables) to read the three information rows (owner backfill count, pending signups, demo account).
 8. Application checks on staging only: the existing `tools/staging` stock and PIN concurrency tests (disposable workspace), then one Standard POS sale, one Quick POS sale, one offline-replayed sale, one return, one purchase, one invoice edit.
 9. Keep the outputs of steps 4, 5, 7 with the restore point id. Production follows the same steps with a second person confirming the database name; production is not touched until staging sign-off.
 

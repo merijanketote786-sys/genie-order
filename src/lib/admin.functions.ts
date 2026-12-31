@@ -33,19 +33,14 @@ type RpcClient = { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin
 
 /** Password reset links may only point at this app's own sites; anything else falls back to the main domain. */
 const RESET_DEFAULT_ORIGIN = "https://www.hbpos.click";
-const RESET_HOSTS = new Set(["www.hbpos.click", "hbpos.click", "hbpos.lovable.app"]);
-const PROJECT_ID = "988812f0-d856-4d93-97c8-0a6c99308d58";
+const RESET_HOSTS = new Set(["www.hbpos.click", "hbpos.click"]);
 export function resetOrigin(requested: string): string {
   try {
     const u = new URL(requested);
     const host = u.hostname.toLowerCase();
     if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) return u.origin;
     if (u.protocol !== "https:" || u.port) return RESET_DEFAULT_ORIGIN;
-    if (RESET_HOSTS.has(host)) return u.origin;
-    const ownPreview =
-      (host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com")) &&
-      new RegExp(`^(?:id-preview--|preview--)?${PROJECT_ID}$`).test(host.split(".")[0] ?? "");
-    return ownPreview ? u.origin : RESET_DEFAULT_ORIGIN;
+    return RESET_HOSTS.has(host) ? u.origin : RESET_DEFAULT_ORIGIN;
   } catch {
     return RESET_DEFAULT_ORIGIN;
   }
@@ -582,13 +577,12 @@ export const createAppUser = createServerFn({ method: "POST" })
     let userId: string | null = null;
     if (invite) {
       // Invite links may only return to this app's own sites.
-      const ALLOWED_ORIGINS = ["https://www.hbpos.click", "https://hbpos.click", "https://hbpos.lovable.app"];
+      const ALLOWED_ORIGINS = ["https://www.hbpos.click", "https://hbpos.click"];
       let redirectTo: string | undefined;
       if (data.redirectTo) {
         try {
           const u = new URL(data.redirectTo);
-          const okHost = ALLOWED_ORIGINS.includes(u.origin) || /^https:\/\/[a-z0-9-]+\.lovable\.app$/.test(u.origin) || /^https:\/\/[a-z0-9-]+\.lovableproject\.com$/.test(u.origin);
-          if (okHost) redirectTo = u.origin + u.pathname;
+          if (ALLOWED_ORIGINS.includes(u.origin)) redirectTo = u.origin + u.pathname;
         } catch { /* ignored */ }
         if (!redirectTo) return { ok: false as const, message: "Invalid invite return link." };
       }

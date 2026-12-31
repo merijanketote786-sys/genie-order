@@ -1,4 +1,4 @@
-// HB POS desktop loads the published app: all secrets and server functions stay in Lovable Cloud.
+// HB POS desktop loads the published app: all secrets and server functions stay on the server.
 const { app, BrowserWindow, Menu, shell, ipcMain, dialog, screen } = require('electron');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
