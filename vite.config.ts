@@ -7,10 +7,17 @@ import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import tsConfigPaths from "vite-tsconfig-paths";
 
-export default defineConfig(({ command, mode }) => ({
+const LIVE_DATABASE = "ljyhcttatsikdrowoicp";
+
+export default defineConfig(({ command, mode }) => {
+  const viteEnv = loadEnv(mode, process.cwd(), "VITE_");
+  // The test website (Worker hb-pos-test) must never be built against the real shop's database, and needs no backup timer.
+  const testSite = viteEnv["VITE_TEST_SITE"] === "1";
+  if (testSite && (!viteEnv["VITE_SUPABASE_URL"] || JSON.stringify(viteEnv).includes(LIVE_DATABASE))) throw new Error("The test website must use the staging database, not the live one");
+  return ({
   // Inline every VITE_* value in the server bundle too: src/lib/env-fallback.ts depends on it.
   define: Object.fromEntries(
-    Object.entries(loadEnv(mode, process.cwd(), "VITE_")).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)]),
+    Object.entries(viteEnv).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)]),
   ),
   css: { transformer: "lightningcss" },
   resolve: {
@@ -34,7 +41,7 @@ export default defineConfig(({ command, mode }) => ({
     // `previews` lets Cloudflare's branch builds run `wrangler preview`; the live deploy does not use it.
     // `placement` runs the server code next to the Supabase database (Singapore), so its many small queries do not each cross the sea.
     // `crons` wakes the app every 10 minutes for the Google Drive backups (src/nitro/drive-backup-timer.ts); a tick with nothing due does one small query.
-    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module", plugins: ["./src/nitro/drive-backup-timer.ts"], cloudflare: { wrangler: { previews: {}, placement: { region: "aws:ap-southeast-1" }, triggers: { crons: ["*/10 * * * *"] } } } })] : []),
+    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module", plugins: ["./src/nitro/drive-backup-timer.ts"], cloudflare: { wrangler: { previews: {}, placement: { region: "aws:ap-southeast-1" }, triggers: { crons: testSite ? [] : ["*/10 * * * *"] } } } })] : []),
     viteReact(),
     VitePWA({
       strategies: "generateSW",
@@ -81,4 +88,5 @@ export default defineConfig(({ command, mode }) => ({
       },
     }),
   ],
-}));
+  });
+});
