@@ -7,11 +7,11 @@ the repository (who actually runs the migrations in production) it says so. Noth
 
 | Item | Role |
 |---|---|
-| `drizzle/migrations/NNNN_name.sql` in the order of `drizzle/migrations/meta/_journal.json` | **The one sequence.** 134 migrations, 0000-0133. |
+| `drizzle/migrations/NNNN_name.sql` in the order of `drizzle/migrations/meta/_journal.json` | **The one sequence.** 135 migrations, 0000-0134. |
 | `tools/migrations/migration-manifest.json` | Fingerprint (sha256, line-ending neutral) and journal stamp of every migration. Detects an edit made after a migration was recorded. |
 | `supabase/migrations/*` (22 files, 2026-09-13 to 2026-09-16) | **Frozen pre-Drizzle baseline** made by Lovable. Drizzle 0000 starts on 2026-09-17. Never re-run; never add files here. |
-| `self-hosting/complete_schema.sql` | One-time schema for a NEW empty project, **generated** by `tools/migrations/build-fresh-install.ts` from the sequence above, current through 0133 (section 11). It is not a migration and never hand-edited. |
-| `drizzle/migrations/meta/*_snapshot.json` | Stops at 0120. Migrations 0121-0132 are hand-written and have no snapshot. **Never run `drizzle-kit generate` in this repository**: it would diff `schema.ts` against the 0120 snapshot and write a migration that re-creates 0121+ objects. Write migrations by hand. |
+| `self-hosting/complete_schema.sql` | One-time schema for a NEW empty project, **generated** by `tools/migrations/build-fresh-install.ts` from the sequence above, current through 0134 (section 11). It is not a migration and never hand-edited. |
+| `drizzle/migrations/meta/*_snapshot.json` | Stops at 0120. Migrations 0121-0134 are hand-written and have no snapshot. **Never run `drizzle-kit generate` in this repository**: it would diff `schema.ts` against the 0120 snapshot and write a migration that re-creates 0121+ objects. Write migrations by hand. |
 
 ## 2. How migrations are executed (verified in `drizzle-orm` 0.45.2 / `drizzle-kit` 0.31.10)
 
@@ -57,6 +57,7 @@ the repository (who actually runs the migrations in production) it says so. Noth
 | 0131 | product mapping guard (H3) | 0128, 0130 | `pos_check_sale_payload` wrapper, `pos_move_stock` renamed `_h3_inner`, `pos_save_purchase` / `pos_save_unlinked_return` renamed `_h3_inner`, wrappers |
 | 0132 | explicit custom lines (H3) | 0131 | `pos_check_line_products` |
 | 0133 | owner / signup / demo hardening (H6/H7) | 0132 (own pre-check), 0055 (`signup_requests`) | `is_platform_owner`, `handle_new_user`, `grant_admin_for_owner_email` (retired), `current_workspace`; new: `platform_owners`, `is_platform_owner_user`, `bootstrap_platform_owner`, `demo_account_set_enabled`; disables the demo login |
+| 0134 | demo switch works on Supabase; daily demo reset no longer restores the known password | 0133 (own pre-check) | `demo_account_set_enabled`; patches `pos_reset_demo_workspace` in place |
 
 The audit prints the full replacement history of 16 security functions and every dependency it can read from the headers
 (`npx tsx tools/migrations/audit-migrations.ts`).
@@ -204,7 +205,7 @@ sources produce, so after adding a migration run `--write` in the same change.
 
 Fresh-install state after loading it: the demo login is seeded by 0079 and then disabled by 0133 in the same run, `platform_owners` is empty
 and no e-mail address has any privilege, so the first owner is created with the bootstrap in section 9. The file contains **all** migrations through
-0133, so apply nothing from `drizzle/migrations` on top of it. Loading it writes no `drizzle.__drizzle_migrations` row: before running
+0134, so apply nothing from `drizzle/migrations` on top of it. Loading it writes no `drizzle.__drizzle_migrations` row: before running
 `drizzle-kit migrate` for a later migration, decide how the ledger of that database is established (section 6, point 3); do not write ledger
 rows by hand. The snapshot has not been executed against any database by this repository (it needs a real Supabase project); run it on an
 empty staging project first and then `post-apply-verify.sql -v through=0133 ...`, which needs the ledger values to match, so for a snapshot
@@ -214,7 +215,7 @@ install expect only the ledger rows to differ and every definition / platform_ow
 
 **Verified facts (read-only queries run in the Supabase SQL editor on production):** there is no Drizzle ledger and no `supabase_migrations` history;
 every table / function that migrations 0062-0120 create exists, with 61 public tables (a rebuild through 0120 gives about 61) and the 0121 behaviour is not
-present. Conclusion: production stands at 0120 and has never had a ledger. 0121-0133 (13 migrations) are still to be applied. Nothing has been applied.
+present. Conclusion: production stands at 0120 and has never had a ledger. 0121-0133 (13 migrations) are still to be applied, plus 0134 added later (14 in all). Nothing has been applied.
 
 **Order for any such database (staging first, production only after staging sign-off):**
 1. Prove the state: `post-apply-verify.sql` needs the ledger table to exist, so first create it EMPTY
@@ -223,8 +224,8 @@ present. Conclusion: production stands at 0120 and has never had a ledger. 0121-
 2. Create the ledger once: `npx tsx tools/migrations/seed-ledger-baseline.ts --through 0120 > ledger-0120.sql`, read it, run it (it is one transaction,
    refuses to run if the ledger has any row, and checks the row count and the newest stamp itself). Rows = journal `when`; hash = manifest sha256.
 3. Re-run `post-apply-verify.sql -v through=0120 -v expected_count=121 -v expected_when=1797883721225`: everything passes, including the ledger rows.
-4. Apply 0121-0133 as ONE batch with `drizzle-kit migrate` (Drizzle sees the ledger at 0120 and runs only the newer ones), then
-   `post-apply-verify.sql -v through=0133 -v expected_count=134 -v expected_when=1798010000000`.
+4. Apply 0121-0134 as ONE batch with `drizzle-kit migrate` (Drizzle sees the ledger at 0120 and runs only the newer ones), then
+   `post-apply-verify.sql -v through=0134 -v expected_count=135 -v expected_when=1798020000000`.
 
 **Rehearsal done on staging (HB POS STAGING), evidence:** the 0120 snapshot loaded in 18 s to 61 public tables and 169 functions (identical to production's 61 / 169);
 empty ledger + verify through 0120 (only the 2 ledger rows failed) -> seed 121 rows -> verify OK (8 checks) -> `drizzle-kit migrate` applied 0121-0133 in one batch
@@ -235,3 +236,16 @@ empty ledger + verify through 0120 (only the 2 ledger rows failed) -> seed 121 r
 empty staging project, then follow steps 1-4 above. Staging then travels the same road production will.
 
 Not done by any tool here: connecting, loading, seeding or applying. Each of those is run by a person, on the named database, after the checks above.
+
+## 13. 0134 and the second rehearsal (2026-12-30)
+
+The staging rehearsal in section 12 ended at 0133. **0134 has not been applied to the staging project yet; do that before production.**
+
+A throw-away local PostgreSQL 16 database (stubbed Supabase `auth` / `storage`, `pgcrypto` in the `extensions` schema, invented data) was built
+through 0120, given an empty ledger, seeded with 121 rows, and migrated 0121-0134 in one batch: ALL CHECKS OK (91 checks). Restoring a `pg_dump`
+taken before the batch brought back the same row counts in every table and the 0120 functions. Two faults in 0133 were found this way and are
+repaired by 0134: `demo_account_set_enabled` could not find `crypt()` on Supabase, and the daily demo reset wrote the known password back.
+**Changing the demo password by hand is therefore not enough before 0134; ban the account.**
+
+App and database must change together. The app from before this work, on a database with 0121-0134, cannot save custom (non-product) lines and
+cannot cancel a bill with the manager PIN (`pos_cancel_sale_pin` is revoked). Rolling back only the app after the batch leaves those two faults.
