@@ -1,9 +1,9 @@
+import { fetchAll, fetchAllIn, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 import { withStore } from "@/lib/pos-store.server";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
-import { fetchAll, fetchAllIn, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 
 const money = z.number().min(0).max(1e9);
 const docInput = z.object({
