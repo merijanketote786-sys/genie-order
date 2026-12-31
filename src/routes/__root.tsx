@@ -11,7 +11,6 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
-import { reportLovableError } from "../lib/lovable-error-reporting";
 import { MODULE_RECOVERY_SCRIPT } from "../lib/module-recovery";
 import { Button } from "@/components/ui/button";
 
@@ -41,7 +40,6 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   console.error(error);
   const router = useRouter();
   useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
     window.dispatchEvent(new CustomEvent("pos:module-error", { detail: error }));
   }, [error]);
 

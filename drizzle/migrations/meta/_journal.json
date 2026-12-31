@@ -848,6 +848,104 @@
       "when": 1797883721225,
       "tag": "0120_salesman_commission_switch_custom_pct",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1797890000000,
+      "tag": "0121_pos_default_role_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0122_pos_server_side_sale_validation",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1797910000000,
+      "tag": "0123_pos_c2_stock_returns_customer_rate",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797920000000,
+      "tag": "0124_pos_unlinked_return_price_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1797930000000,
+      "tag": "0125_pos_pin_bruteforce_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797940000000,
+      "tag": "0126_pos_secret_pin_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797950000000,
+      "tag": "0127_pos_firm_pin_reauth_audit_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1797960000000,
+      "tag": "0128_pos_negative_stock_enforcement",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1797970000000,
+      "tag": "0129_pos_manufacture_v2_unit_ambiguity_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1797980000000,
+      "tag": "0130_pos_stock_lock_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1797990000000,
+      "tag": "0131_pos_product_mapping_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0132_pos_explicit_custom_lines",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1798010000000,
+      "tag": "0133_owner_signup_demo_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1798020000000,
+      "tag": "0134_demo_login_stays_off",
+      "breakpoints": true
     }
   ]
 }

@@ -7,9 +7,10 @@ import { PAY_OPTS, PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { ALL_DATES, DateRangeFilter, rangeToIso, type DateRange } from "@/components/date-range-filter";
 import { Button } from "@/components/ui/button";
 import { cancelPurchase, cancelPurchaseOrder, convertPurchaseOrder, ensurePurchaseParty, saveSupplier, getPurchaseItems, listProductsLite, listPurchases, listSuppliers, savePurchase, savePurchaseOrder } from "@/lib/business.functions";
+import { LIST_FIRST, LIST_MAX, LIST_STEP } from "@/lib/fetch-all";
 import { listCustomerBalances } from "@/lib/ledger.functions";
 import { isOnline, isQueued, runOrQueue } from "@/lib/offline-sync";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { PackagePlus, Trash2, Undo2, Zap, MoreVertical, ReceiptText, Printer, Download, Share2, Pencil, Ban, ClipboardList, ArrowRightLeft } from "lucide-react";
 import { ShareDialog } from "@/components/share-dialog";
@@ -77,7 +78,8 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
    const { data: parties } = useQuery({ queryKey: ["customer-balances", "pos"], queryFn: () => listCustomerBalances({ data: { posOnly: true } }) });
   const { data: prod } = useQuery({ queryKey: ["products-lite"], queryFn: () => listProductsLite(), staleTime: 60_000 });
   const [range, setRange] = useState<DateRange>(ALL_DATES);
-  const { data: hist } = useQuery({ queryKey: ["purchases", range], queryFn: () => listPurchases({ data: rangeToIso(range) }) });
+  const [limit, setLimit] = useState(LIST_FIRST);
+  const { data: hist, isFetching: histBusy } = useQuery({ queryKey: ["purchases", range, limit], queryFn: () => listPurchases({ data: { ...rangeToIso(range), limit } }), placeholderData: limit > LIST_FIRST ? keepPreviousData : undefined });
   const [histParty, setHistParty] = useState("");
   const [histType, setHistType] = useState<"all" | "purchase" | "order" | "return">("all");
   const histRows = useMemo(() => {
@@ -512,7 +514,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
         <section data-pf={pf("purchases", "Purchase history")} className="rounded-xl border border-border bg-card p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-bold text-foreground">Purchase history</p>
-            <DateRangeFilter value={range} onChange={setRange} />
+            <DateRangeFilter value={range} onChange={(r) => { setRange(r); setLimit(LIST_FIRST); }} />
           </div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <input className={`${posInput} min-w-0 flex-1 sm:max-w-xs`} value={histParty} onChange={(e) => setHistParty(e.target.value)} placeholder="Search party name or bill no." aria-label="Search history by party" />
@@ -555,6 +557,8 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
               </tbody>
             </table>
             {hist && !histRows.length ? <p className="py-3 text-center text-xs text-muted-foreground">{hist.purchases.length ? "Nothing matches this search / type." : "No purchases yet."}</p> : null}
+            {hist?.more && limit < LIST_MAX ? <div className="pt-2 text-center"><Button type="button" size="sm" variant="outline" disabled={histBusy} onClick={() => setLimit((n) => Math.min(LIST_MAX, n + LIST_STEP))}>{histBusy ? "Loading…" : "Show more"}</Button></div> : null}
+            {hist?.more && limit >= LIST_MAX ? <p className="pt-2 text-center text-xs text-muted-foreground">Showing the newest {LIST_MAX}. Choose dates to see older records.</p> : null}
           </div>
         </section>
       </div>

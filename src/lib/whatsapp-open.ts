@@ -42,10 +42,10 @@ export function openWhatsApp(phone: string | null | undefined, text: string) {
   }, 2200);
 }
 
-/** Origin used in shared PDF links — the published app, never the editor preview. */
+/** Origin used in shared PDF links — the published app, never a local copy. */
 function shareOrigin() {
   const h = window.location.hostname;
-  if (h === "localhost" || h.startsWith("127.") || h.startsWith("id-preview--") || h.startsWith("preview--") || h.endsWith(".lovableproject.com")) return "https://hbpos.lovable.app";
+  if (h === "localhost" || h.startsWith("127.")) return "https://www.hbpos.click";
   return window.location.origin;
 }
 

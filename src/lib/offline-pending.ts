@@ -4,6 +4,9 @@
  */
 import type { OutboxItem } from "@/lib/offline-sync";
 
+/** The few fields a list needs (the real entries carry more: owner, attempts...). */
+export type PendingSource = Pick<OutboxItem, "id" | "kind" | "number" | "data" | "createdAt"> & { error?: string };
+
 export type PendingDoc = {
   id: string;
   number: string;
@@ -18,7 +21,7 @@ export type PendingDoc = {
 
 const TYPES = ["sale", "quotation", "held", "return"] as const;
 
-export function pendingDocs(items: OutboxItem[], docTypes: PendingDoc["docType"][], search = ""): PendingDoc[] {
+export function pendingDocs(items: PendingSource[], docTypes: PendingDoc["docType"][], search = ""): PendingDoc[] {
   const t = search.trim().toLowerCase();
   const out: PendingDoc[] = [];
   for (const i of items) {

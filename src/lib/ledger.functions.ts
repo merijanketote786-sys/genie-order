@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
+import { byCreated, byName, fetchAll, fetchAllIn } from "./fetch-all";
 
 type Sb = any;
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -16,11 +17,10 @@ function payloadCharges(payload: unknown): number {
 }
 
 async function customerFlows(sb: Sb, customerId?: string) {
-  let s = sb.from("pos_sales").select("id, customer_id, doc_type, doc_number, grand_total, payload, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").not("customer_id", "is", null);
-  let p = sb.from("pos_payments").select("id, customer_id, kind, direction, method, amount, note, created_at, sale_id").eq("status", "completed").not("customer_id", "is", null);
-  if (customerId) { s = s.eq("customer_id", customerId); p = p.eq("customer_id", customerId); }
-  const [{ data: sales }, { data: pays }] = await Promise.all([s.limit(20000), p.limit(20000)]);
-  return { sales: (sales ?? []) as any[], pays: (pays ?? []) as any[] };
+  const saleQ = () => { const s = sb.from("pos_sales").select("id, customer_id, doc_type, doc_number, grand_total, payload, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").not("customer_id", "is", null); return customerId ? s.eq("customer_id", customerId) : s; };
+  const payQ = () => { const p = sb.from("pos_payments").select("id, customer_id, kind, direction, method, amount, note, created_at, sale_id").eq("status", "completed").not("customer_id", "is", null); return customerId ? p.eq("customer_id", customerId) : p; };
+  const [sales, pays] = await Promise.all([fetchAll(saleQ), fetchAll(payQ)]);
+  return { sales, pays };
 }
 
 export type CustomerBal = { id: string; name: string; phone: string; city: string; address: string; opening: number; creditLimit: number | null; sales: number; paid: number; balance: number };
@@ -30,8 +30,8 @@ export const listCustomerBalances = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ posOnly: z.boolean().optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: custs }, flows] = await Promise.all([
-      sb.from("customers").select("id, name, phone, city, address, opening_balance, credit_limit, pos_scoped").order("name").limit(5000),
+    const [custs, flows] = await Promise.all([
+      fetchAll(() => sb.from("customers").select("id, name, phone, city, address, opening_balance, credit_limit, pos_scoped")),
       customerFlows(sb),
     ]);
     const agg = new Map<string, { sales: number; paid: number; bal: number }>();
@@ -40,7 +40,7 @@ export const listCustomerBalances = createServerFn({ method: "GET" })
     for (const p of flows.pays) { const a = g(p.customer_id); const v = Number(p.amount); if (p.direction === "in") { a.paid += v; a.bal -= v; } else a.bal += v; }
     // posOnly: sirf woh customers jo POS mein use hue (sale/return/payment) — baqi workspace customers chhupa do.
     const posIds = data.posOnly ? new Set<string>([...flows.sales.map((s) => s.customer_id), ...flows.pays.map((p) => p.customer_id)]) : null;
-    const customers: CustomerBal[] = ((custs ?? []) as any[]).filter((c) => !posIds || c.pos_scoped || posIds.has(c.id)).map((c) => {
+    const customers: CustomerBal[] = custs.sort(byName).filter((c) => !posIds || c.pos_scoped || posIds.has(c.id)).map((c) => {
       const a = agg.get(c.id) ?? { sales: 0, paid: 0, bal: 0 };
       return { id: c.id, name: c.name ?? "", phone: c.phone ?? "", city: c.city ?? "", address: c.address ?? "", opening: Number(c.opening_balance ?? 0), creditLimit: c.credit_limit == null ? null : Number(c.credit_limit), sales: r2(a.sales), paid: r2(a.paid), balance: r2(Number(c.opening_balance ?? 0) + a.bal) };
     });
@@ -92,16 +92,15 @@ export const listExpenses = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ from: z.string().max(10), to: z.string().max(10), storeId: z.string().uuid().optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    let q = sb.from("expenses").select("id, category, amount, expense_date, method, description, status, created_at, store_id").gte("expense_date", data.from).lte("expense_date", data.to);
-    if (data.storeId) q = q.eq("store_id", data.storeId);
-    const [{ data: rows }, { data: cats }] = await Promise.all([
-      q.order("expense_date", { ascending: false }).order("created_at", { ascending: false }).limit(1000),
-      sb.from("expenses").select("category").order("created_at", { ascending: false }).limit(5000),
+    const expQ = () => { const q = sb.from("expenses").select("id, category, amount, expense_date, method, description, status, created_at, store_id").gte("expense_date", data.from).lte("expense_date", data.to); return data.storeId ? q.eq("store_id", data.storeId) : q; };
+    const [rows, { data: cats }] = await Promise.all([
+      fetchAll(expQ),
+      sb.from("expenses").select("category").order("created_at", { ascending: false }).limit(1000),
     ]);
     const used = Array.from(new Set(((cats ?? []) as any[]).map((c) => String(c.category)))).filter((c) => !EXPENSE_CATEGORIES.includes(c)).sort();
     return {
       categories: [...EXPENSE_CATEGORIES, ...used],
-      expenses: ((rows ?? []) as any[]).map((r) => ({ id: r.id as string, category: r.category as string, amount: Number(r.amount), date: r.expense_date as string, method: r.method as string, description: (r.description ?? "") as string, status: r.status as string, storeId: (r.store_id ?? null) as string | null })),
+      expenses: rows.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || byCreated(b, a)).map((r) => ({ id: r.id as string, category: r.category as string, amount: Number(r.amount), date: r.expense_date as string, method: r.method as string, description: (r.description ?? "") as string, status: r.status as string, storeId: (r.store_id ?? null) as string | null })),
     };
   });
 
@@ -152,26 +151,27 @@ export const getDayBook = createServerFn({ method: "GET" })
     // Local din ki shuruaat UTC me
     const start = new Date(Date.parse(`${data.date}T00:00:00Z`) + data.tzOffsetMin * 60000).toISOString();
     const end = new Date(Date.parse(start) + 86400000).toISOString();
-    const [{ data: before }, { data: today }, { data: expBefore }, { data: expToday }, { data: manBefore }, { data: manToday }, { data: salesToday }, { data: purToday }, { data: accs }] = await Promise.all([
-      sb.from("pos_payments").select("direction, amount").eq("status", "completed").eq("method", "Cash").lt("created_at", start).limit(50000),
-      sb.from("pos_payments").select("direction, kind, method, amount, note, created_at, customer_id, supplier_id").eq("status", "completed").gte("created_at", start).lt("created_at", end).order("created_at"),
-      sb.from("expenses").select("amount").eq("status", "completed").eq("method", "Cash").lt("expense_date", data.date).limit(50000),
-      sb.from("expenses").select("category, amount, method, description, created_at").eq("status", "completed").eq("expense_date", data.date),
-      sb.from("pos_cash_entries").select("direction, amount").eq("status", "completed").eq("method", "Cash").lt("entry_date", data.date).limit(50000),
-      sb.from("pos_cash_entries").select("id, direction, method, category, party, amount, note, status, created_at, account_id").eq("entry_date", data.date).order("created_at"),
-      sb.from("pos_sales").select("doc_type, doc_number, customer_name, grand_total, paid_total, balance, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end).order("created_at"),
-      sb.from("purchases").select("doc_type, doc_number, supplier_name, grand_total, paid_total, balance, created_at").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end).order("created_at"),
+    const [before, today, expBefore, expToday, manBefore, manToday, salesToday, purToday, { data: accs }] = await Promise.all([
+      fetchAll(() => sb.from("pos_payments").select("id, direction, amount").eq("status", "completed").eq("method", "Cash").lt("created_at", start)),
+      fetchAll(() => sb.from("pos_payments").select("id, direction, kind, method, amount, note, created_at, customer_id, supplier_id").eq("status", "completed").gte("created_at", start).lt("created_at", end)),
+      fetchAll(() => sb.from("expenses").select("id, amount").eq("status", "completed").eq("method", "Cash").lt("expense_date", data.date)),
+      fetchAll(() => sb.from("expenses").select("id, category, amount, method, description, created_at").eq("status", "completed").eq("expense_date", data.date)),
+      fetchAll(() => sb.from("pos_cash_entries").select("id, direction, amount").eq("status", "completed").eq("method", "Cash").lt("entry_date", data.date)),
+      fetchAll(() => sb.from("pos_cash_entries").select("id, direction, method, category, party, amount, note, status, created_at, account_id").eq("entry_date", data.date)),
+      fetchAll(() => sb.from("pos_sales").select("id, doc_type, doc_number, customer_name, grand_total, paid_total, balance, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end)),
+      fetchAll(() => sb.from("purchases").select("id, doc_type, doc_number, supplier_name, grand_total, paid_total, balance, created_at").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end)),
       sb.from("acc_accounts").select("id, code, name, type").eq("is_active", true).order("code"),
     ]);
-    const manSum = ((manBefore ?? []) as any[]).reduce((s, m) => s + (m.direction === "in" ? 1 : -1) * Number(m.amount), 0);
-    const opening = r2(((before ?? []) as any[]).reduce((s, p) => s + (p.direction === "in" ? 1 : -1) * Number(p.amount), 0) - ((expBefore ?? []) as any[]).reduce((s, e) => s + Number(e.amount), 0) + manSum);
+    manToday.sort(byCreated);
+    const manSum = manBefore.reduce((s, m) => s + (m.direction === "in" ? 1 : -1) * Number(m.amount), 0);
+    const opening = r2(before.reduce((s, p) => s + (p.direction === "in" ? 1 : -1) * Number(p.amount), 0) - expBefore.reduce((s, e) => s + Number(e.amount), 0) + manSum);
     const LABEL: Record<string, string> = { sale: "Cash sale", receipt: "Customer payment", refund: "Sale refund", purchase: "Cash purchase", supplier_payment: "Supplier payment", purchase_refund: "Purchase refund", expense: "Expense" };
     const accName = new Map(((accs ?? []) as any[]).map((a) => [a.id, `${a.code} ${a.name}`]));
     type Row = { time: string; kind: string; method: string; note: string; cashIn: number; cashOut: number; amount: number; dir: string; manualId?: string };
     const rows: Row[] = [
-      ...((today ?? []) as any[]).map((p) => ({ time: p.created_at as string, kind: LABEL[p.kind] ?? p.kind, method: p.method as string, note: (p.note ?? "") as string, cashIn: p.method === "Cash" && p.direction === "in" ? Number(p.amount) : 0, cashOut: p.method === "Cash" && p.direction === "out" ? Number(p.amount) : 0, amount: Number(p.amount), dir: p.direction as string })),
-      ...((expToday ?? []) as any[]).map((e) => ({ time: e.created_at as string, kind: `Expense: ${e.category}`, method: e.method as string, note: (e.description ?? "") as string, cashIn: 0, cashOut: e.method === "Cash" ? Number(e.amount) : 0, amount: Number(e.amount), dir: "out" })),
-      ...((manToday ?? []) as any[]).filter((m) => m.status === "completed").map((m) => ({ time: m.created_at as string, kind: `Manual: ${m.category}`, method: m.method as string, note: [m.party, m.account_id ? accName.get(m.account_id) : null, m.note].filter(Boolean).join(" · "), cashIn: m.method === "Cash" && m.direction === "in" ? Number(m.amount) : 0, cashOut: m.method === "Cash" && m.direction === "out" ? Number(m.amount) : 0, amount: Number(m.amount), dir: m.direction as string, manualId: m.id as string })),
+      ...today.map((p) => ({ time: p.created_at as string, kind: LABEL[p.kind] ?? p.kind, method: p.method as string, note: (p.note ?? "") as string, cashIn: p.method === "Cash" && p.direction === "in" ? Number(p.amount) : 0, cashOut: p.method === "Cash" && p.direction === "out" ? Number(p.amount) : 0, amount: Number(p.amount), dir: p.direction as string })),
+      ...expToday.map((e) => ({ time: e.created_at as string, kind: `Expense: ${e.category}`, method: e.method as string, note: (e.description ?? "") as string, cashIn: 0, cashOut: e.method === "Cash" ? Number(e.amount) : 0, amount: Number(e.amount), dir: "out" })),
+      ...manToday.filter((m) => m.status === "completed").map((m) => ({ time: m.created_at as string, kind: `Manual: ${m.category}`, method: m.method as string, note: [m.party, m.account_id ? accName.get(m.account_id) : null, m.note].filter(Boolean).join(" · "), cashIn: m.method === "Cash" && m.direction === "in" ? Number(m.amount) : 0, cashOut: m.method === "Cash" && m.direction === "out" ? Number(m.amount) : 0, amount: Number(m.amount), dir: m.direction as string, manualId: m.id as string })),
     ].sort((a, b) => a.time.localeCompare(b.time));
     const byKind: Record<string, number> = {};
     for (const r of rows) if (r.cashIn || r.cashOut) { const k = r.kind.startsWith("Expense") ? "Expenses" : r.kind.startsWith("Manual") ? "Manual entries" : r.kind; byKind[k] = r2((byKind[k] ?? 0) + r.cashIn - r.cashOut); }
@@ -180,12 +180,12 @@ export const getDayBook = createServerFn({ method: "GET" })
     const byMethod: Record<string, number> = {};
     for (const r of rows) byMethod[r.method] = r2((byMethod[r.method] ?? 0) + (r.dir === "in" ? r.amount : -r.amount));
     const docs = [
-      ...((salesToday ?? []) as any[]).map((s) => ({ time: s.created_at as string, type: s.doc_type === "sale" ? "Sale" : "Sale return", number: s.doc_number as string, party: (s.customer_name ?? "Walk-in") as string, total: Number(s.grand_total), paid: Number(s.paid_total), balance: Number(s.balance) })),
-      ...((purToday ?? []) as any[]).map((p) => ({ time: p.created_at as string, type: p.doc_type === "purchase" ? "Purchase" : "Purchase return", number: p.doc_number as string, party: (p.supplier_name ?? "") as string, total: Number(p.grand_total), paid: Number(p.paid_total), balance: Number(p.balance) })),
+      ...salesToday.map((s) => ({ time: s.created_at as string, type: s.doc_type === "sale" ? "Sale" : "Sale return", number: s.doc_number as string, party: (s.customer_name ?? "Walk-in") as string, total: Number(s.grand_total), paid: Number(s.paid_total), balance: Number(s.balance) })),
+      ...purToday.map((p) => ({ time: p.created_at as string, type: p.doc_type === "purchase" ? "Purchase" : "Purchase return", number: p.doc_number as string, party: (p.supplier_name ?? "") as string, total: Number(p.grand_total), paid: Number(p.paid_total), balance: Number(p.balance) })),
     ].sort((a, b) => a.time.localeCompare(b.time));
     const sum = (t: string, f: "total" | "balance") => r2(docs.filter((d) => d.type === t).reduce((s, d) => s + d[f], 0));
-    const summary = { sales: sum("Sale", "total"), creditSales: sum("Sale", "balance"), salesReturns: sum("Sale return", "total"), purchases: sum("Purchase", "total"), creditPurchases: sum("Purchase", "balance"), expenses: r2(((expToday ?? []) as any[]).reduce((s, e) => s + Number(e.amount), 0)) };
-    const manual = ((manToday ?? []) as any[]).map((m) => ({ id: m.id as string, direction: m.direction as string, method: m.method as string, category: m.category as string, party: (m.party ?? "") as string, amount: Number(m.amount), note: (m.note ?? "") as string, status: m.status as string, account: m.account_id ? accName.get(m.account_id) ?? "" : "" }));
+    const summary = { sales: sum("Sale", "total"), creditSales: sum("Sale", "balance"), salesReturns: sum("Sale return", "total"), purchases: sum("Purchase", "total"), creditPurchases: sum("Purchase", "balance"), expenses: r2(expToday.reduce((s, e) => s + Number(e.amount), 0)) };
+    const manual = manToday.map((m) => ({ id: m.id as string, direction: m.direction as string, method: m.method as string, category: m.category as string, party: (m.party ?? "") as string, amount: Number(m.amount), note: (m.note ?? "") as string, status: m.status as string, account: m.account_id ? accName.get(m.account_id) ?? "" : "" }));
     return { opening, cashIn, cashOut, closing: r2(opening + cashIn - cashOut), byKind, byMethod, rows, docs, summary, manual, accounts: ((accs ?? []) as any[]).map((a) => ({ id: a.id as string, label: `${a.code} ${a.name}`, type: a.type as string })) };
   });
 
@@ -220,19 +220,19 @@ export const getPartyStatementItems = createServerFn({ method: "GET" })
       for (const i of items) { const n = byId.get(i.parent); if (!n) continue; (out[n] ??= []).push({ name: i.name, unit: i.unit ?? "", qty: Number(i.qty), rate: Number(i.rate), total: Number(i.line_total) }); }
     };
     if (data.customerId) {
-      const { data: s } = await sb.from("pos_sales").select("id, doc_number").eq("customer_id", data.customerId);
-      const ids = (s ?? []).map((x: { id: string }) => x.id);
+      const s = await fetchAll(() => sb.from("pos_sales").select("id, doc_number").eq("customer_id", data.customerId));
+      const ids = s.map((x: { id: string }) => x.id);
       if (ids.length) {
-        const { data: it } = await sb.from("pos_sale_items").select("sale_id, name, unit, qty, rate, line_total").in("sale_id", ids);
-        add(s ?? [], (it ?? []).map((x: { sale_id: string; name: string; unit: string | null; qty: number; rate: number; line_total: number }) => ({ ...x, parent: x.sale_id })));
+        const it = await fetchAllIn(ids, (part) => sb.from("pos_sale_items").select("id, sale_id, name, unit, qty, rate, line_total").in("sale_id", part));
+        add(s, it.map((x: { sale_id: string; name: string; unit: string | null; qty: number; rate: number; line_total: number }) => ({ ...x, parent: x.sale_id })));
       }
     }
     if (data.supplierId) {
-      const { data: p } = await sb.from("purchases").select("id, doc_number").eq("supplier_id", data.supplierId);
-      const ids = (p ?? []).map((x: { id: string }) => x.id);
+      const p = await fetchAll(() => sb.from("purchases").select("id, doc_number").eq("supplier_id", data.supplierId));
+      const ids = p.map((x: { id: string }) => x.id);
       if (ids.length) {
-        const { data: it } = await sb.from("purchase_items").select("purchase_id, name, unit, qty, rate, line_total").in("purchase_id", ids);
-        add(p ?? [], (it ?? []).map((x: { purchase_id: string; name: string; unit: string | null; qty: number; rate: number; line_total: number }) => ({ ...x, parent: x.purchase_id })));
+        const it = await fetchAllIn(ids, (part) => sb.from("purchase_items").select("id, purchase_id, name, unit, qty, rate, line_total").in("purchase_id", part));
+        add(p, it.map((x: { purchase_id: string; name: string; unit: string | null; qty: number; rate: number; line_total: number }) => ({ ...x, parent: x.purchase_id })));
       }
     }
     return { items: out };

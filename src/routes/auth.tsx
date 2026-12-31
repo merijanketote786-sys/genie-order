@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { Eye, EyeOff, Loader2, LogIn, PlayCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { storedOfflineUser } from "@/lib/offline-sync";
@@ -19,6 +19,7 @@ import { SupportWhatsAppButton } from "@/components/support-whatsapp";
 import { SUPPORT_TEXT } from "@/lib/support";
 import { AndroidDownloadButton } from "@/components/android-download";
 import { WindowsDownloadButton } from "@/components/windows-download";
+import { demoConfig } from "@/lib/demo-guard";
 
 function PlansHeader() {
   const plans = useQuery(plansQuery);
@@ -101,13 +102,20 @@ export const Route = createFileRoute("/auth")({
 
 type Mode = "signin" | "signup" | "forgot";
 
-// Shared demo workspace credentials — intentionally public so any visitor can try the POS.
-const DEMO_EMAIL = "demo@hbpos.demo";
-const DEMO_PASSWORD = "hbpos-demo-2026";
+// The demo is OFF unless the build enables it (VITE_DEMO_ENABLED / VITE_DEMO_EMAIL / VITE_DEMO_PASSWORD). No credentials live in the source,
+// and production databases keep the demo account disabled (migration 0133).
+const DEMO = demoConfig(import.meta.env as Record<string, string | undefined>);
 
 function AuthPage() {
   const navigate = useNavigate();
   const { next } = Route.useSearch();
+  const router = useRouter();
+  // While the person types their password, download the dashboard's code so it opens at once after sign-in.
+  // Only the code: preloading the route itself would remember "nobody is signed in".
+  useEffect(() => {
+    const t = setTimeout(() => { void router.loadRouteChunk(router.routesByPath["/pos-dashboard"])?.catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, [router]);
   const goNext = () => {
     if (next) window.location.href = next;
     else navigate({ to: "/pos-dashboard", replace: true });
@@ -158,13 +166,13 @@ function AuthPage() {
   };
 
   // Mobile signups wait for owner approval before they can sign in.
-  const isPending = async (): Promise<boolean> => {
-    const { data: u } = await supabase.auth.getUser();
-    if (!u.user) return false;
+  // The user comes straight from the sign-in answer, so no extra trip is needed to ask who signed in.
+  const isPending = async (userId: string | undefined): Promise<boolean> => {
+    if (!userId) return false;
     const { data: req } = await (supabase as any)
       .from("signup_requests")
       .select("approved_at")
-      .eq("user_id", u.user.id)
+      .eq("user_id", userId)
       .maybeSingle();
     if (req && !req.approved_at) {
       pendingRef.current = true;
@@ -178,11 +186,11 @@ function AuthPage() {
 
   // One shared demo workspace — real login, sample data, no signup needed.
   const startDemo = async () => {
-    if (busy) return;
+    if (busy || !DEMO) return;
     setBusy(true);
     busyRef.current = true;
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
+      const { error } = await supabase.auth.signInWithPassword({ email: DEMO.email, password: DEMO.password });
       if (error) throw error;
       toast.info("Demo POS opened — sample data; try everything freely.");
     } catch (err) {
@@ -207,9 +215,9 @@ function AuthPage() {
     try {
       const loginEmail = resolveEmail();
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
+        const { data: signed, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
         if (error) throw error;
-        if (await isPending()) return;
+        if (await isPending(signed.user?.id)) return;
         toast.success("Welcome back");
       } else if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
@@ -222,9 +230,9 @@ function AuthPage() {
         });
         if (error) throw error;
         if (!data.session && usePhone) {
-          const { error: signErr } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
+          const { data: signed, error: signErr } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
           if (!signErr) {
-            await isPending();
+            await isPending(signed.user?.id);
             return;
           }
         }
@@ -437,7 +445,7 @@ function AuthPage() {
             )}
           </div>
 
-          {mode !== "forgot" ? (
+          {mode !== "forgot" && DEMO ? (
             <div className="mt-5 rounded-2xl border border-gold/40 bg-gold/10 p-3 sm:p-4">
               <p className="text-xs text-muted-foreground">
                 New here? Explore the full POS with sample data — no account needed.

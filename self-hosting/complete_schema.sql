@@ -1,6 +1,6 @@
 -- =====================================================================
 -- HB POS - complete database structure (tables, rules, functions)
--- Snapshot of every database change up to 0120_salesman_commission_switch_custom_pct.
+-- Snapshot of every database change up to 0134_demo_login_stays_off.
 -- Run ONCE on a NEW, EMPTY Supabase project: SQL Editor -> New query -> paste -> Run.
 -- It creates structure only. Business data and user logins are moved separately.
 -- Database changes made after this snapshot are separate files in drizzle/migrations
@@ -9409,5 +9409,2602 @@ GRANT EXECUTE ON FUNCTION public.next_invoice_number() TO authenticated;
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
 VALUES ('shared-docs', 'shared-docs', false, 10485760)
 ON CONFLICT (id) DO NOTHING;
+
+-- >>> FILE: drizzle/migrations/0121_pos_default_role_staff.sql <<<
+-- C1: a user with no explicit POS role used to be treated as "manager" (pos_role fallback in 0020).
+-- This migration (1) records today's effective role of every existing member explicitly, so nobody
+-- loses access, then (2) makes the fallback the lowest role ("staff"), so anyone added later
+-- without an explicit role gets least privilege. Nothing is deleted or downgraded.
+
+-- 1) Backfill (insert-only). Existing non-admin members without a row were effectively managers;
+--    keep exactly that, but as a visible row an admin can review and change in Settings > Users.
+--    Admins are skipped: pos_role/pos_user_perms always resolve them to "admin".
+INSERT INTO public.pos_member_roles (workspace_id, user_id, role, perms)
+SELECT p.workspace_id, p.id, 'manager', NULL
+FROM public.profiles p
+WHERE p.workspace_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM public.pos_member_roles m WHERE m.workspace_id = p.workspace_id AND m.user_id = p.id)
+  AND NOT EXISTS (SELECT 1 FROM public.user_roles r WHERE r.user_id = p.id AND r.workspace_id = p.workspace_id AND r.role = 'admin')
+ON CONFLICT (workspace_id, user_id) DO NOTHING;
+
+-- 2) Least-privilege fallback.
+CREATE OR REPLACE FUNCTION public.pos_role(_uid uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE WHEN public.has_role(_uid, 'admin') THEN 'admin'
+    ELSE coalesce((SELECT role FROM public.pos_member_roles WHERE user_id = _uid AND workspace_id = public.current_workspace()), 'staff') END
+$$;
+
+-- 3) Rows created as a side effect of saving permissions / store access start as "staff", not "manager".
+--    (Existing users already have a row from step 1, so only genuinely new rows are affected.)
+CREATE OR REPLACE FUNCTION public.pos_set_member_perms(_user uuid, _perms text[])
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE ws uuid := public.current_workspace(); clean text[];
+BEGIN
+  IF NOT public.pos_can('manage_users') THEN RAISE EXCEPTION 'Ijazat nahi'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = _user AND workspace_id = ws) THEN RAISE EXCEPTION 'user not in workspace'; END IF;
+  SELECT coalesce(array_agg(DISTINCT p), '{}') INTO clean FROM unnest(_perms) p WHERE p = ANY(public.pos_perms('admin'));
+  INSERT INTO public.pos_member_roles(workspace_id, user_id, role, perms) VALUES (ws, _user, 'staff', clean)
+  ON CONFLICT (workspace_id, user_id) DO UPDATE SET perms = EXCLUDED.perms, updated_at = now();
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by) VALUES (ws, 'set_perms', 'pos_member', _user, jsonb_build_object('perms', clean), auth.uid());
+END $$;
+
+CREATE OR REPLACE FUNCTION public.pos_set_member_stores(_user uuid, _stores uuid[], _default uuid)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); clean uuid[];
+BEGIN
+  IF NOT public.pos_can('manage_users') THEN RAISE EXCEPTION 'Ijazat nahi'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = _user AND workspace_id = ws) THEN RAISE EXCEPTION 'user not in workspace'; END IF;
+  IF public.has_role(_user, 'admin') THEN RAISE EXCEPTION 'Admin ke paas hamesha sab stores hain'; END IF;
+  IF _stores IS NOT NULL THEN
+    SELECT coalesce(array_agg(DISTINCT s.id), '{}') INTO clean FROM public.pos_stores s WHERE s.workspace_id = ws AND s.id = ANY(_stores);
+    IF cardinality(clean) = 0 THEN RAISE EXCEPTION 'Kam az kam aik store on rakhein'; END IF;
+  END IF;
+  IF _default IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stores WHERE id = _default AND workspace_id = ws AND is_active) THEN RAISE EXCEPTION 'Default store nahi mila'; END IF;
+    IF clean IS NOT NULL AND NOT (_default = ANY(clean)) THEN RAISE EXCEPTION 'Default store ki access on honi chahiye'; END IF;
+  END IF;
+  INSERT INTO public.pos_member_roles(workspace_id, user_id, role, store_ids, default_store_id) VALUES (ws, _user, 'staff', clean, _default)
+  ON CONFLICT (workspace_id, user_id) DO UPDATE SET store_ids = EXCLUDED.store_ids, default_store_id = EXCLUDED.default_store_id, updated_at = now();
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+  VALUES (ws, 'set_stores', 'pos_member', _user, jsonb_build_object('stores', clean, 'default', _default), auth.uid());
+END $function$;
+
+-- CREATE OR REPLACE keeps each function's existing grants, so none are touched here.
+
+-- >>> FILE: drizzle/migrations/0122_pos_server_side_sale_validation.sql <<<
+-- C2: the server used to accept the browser's rates, line totals, discounts and grand total as sent.
+-- This migration adds an authoritative check that runs on EVERY way a sale/estimate/held bill is saved:
+--   * pos_save_sale, pos_save_doc_v2 and pos_save_doc_v3 keep their names and signatures, but are now thin
+--     wrappers. The original bodies are kept untouched under *_unchecked (renamed, not rewritten) and are
+--     no longer callable by app users, so a direct RPC call cannot skip the check.
+--   * Rules enforced (documents of type sale / quotation / held; returns keep their own rules):
+--       - every line total and tax is recomputed from rate x qty - line discount (+ tax), 2-decimal half-up
+--       - subtotal, tax total, discount total, delivery and grand total must add up; the only difference
+--         allowed is the charges the bill itself lists (custom invoice charges / credit charge), never negative
+--       - no negative amounts; line discount cannot exceed the line; bill discount cannot exceed the bill
+--       - a rate must be a catalog rate (sale, wholesale at/above its minimum qty, staff pack rates), a price the
+--         product had within the last 7 days (offline sync drift), the customer's last invoiced rate, or the
+--         rate on the document being edited/converted. Anything else needs edit_price or a manager PIN
+--       - discounts need apply_discount or a manager PIN; the configured cashier cap still applies
+--       - minimum sale price is enforced on the net unit price after line and bill discounts
+--       - products must belong to the caller's business
+--   * The manager PIN travels with the bill as _p->>'manager_pin' (never stored) and is verified here.
+-- Nothing is deleted. Existing grants on the public names are unchanged.
+
+-- 1) Price history, so a bill saved offline a few days ago still syncs after a price change.
+CREATE TABLE IF NOT EXISTS public.pos_price_history (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  workspace_id uuid NOT NULL,
+  product_id uuid NOT NULL,
+  price numeric NOT NULL,
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS pos_price_history_product_idx ON public.pos_price_history (product_id, changed_at DESC);
+ALTER TABLE public.pos_price_history ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pos_price_history FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.pos_price_history TO service_role;
+
+CREATE OR REPLACE FUNCTION public.pos_log_price_change() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+BEGIN
+  IF OLD.sale_price IS DISTINCT FROM NEW.sale_price AND OLD.sale_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.sale_price); END IF;
+  IF OLD.custom_sale_price IS DISTINCT FROM NEW.custom_sale_price AND OLD.custom_sale_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.custom_sale_price); END IF;
+  IF OLD.wholesale_price IS DISTINCT FROM NEW.wholesale_price AND OLD.wholesale_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.wholesale_price); END IF;
+  IF OLD.p100_staff_price IS DISTINCT FROM NEW.p100_staff_price AND OLD.p100_staff_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.p100_staff_price); END IF;
+  IF OLD.p250_staff_price IS DISTINCT FROM NEW.p250_staff_price AND OLD.p250_staff_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.p250_staff_price); END IF;
+  IF OLD.p500_staff_price IS DISTINCT FROM NEW.p500_staff_price AND OLD.p500_staff_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.p500_staff_price); END IF;
+  IF OLD.custom_p100_price IS DISTINCT FROM NEW.custom_p100_price AND OLD.custom_p100_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.custom_p100_price); END IF;
+  IF OLD.custom_p250_price IS DISTINCT FROM NEW.custom_p250_price AND OLD.custom_p250_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.custom_p250_price); END IF;
+  IF OLD.custom_p500_price IS DISTINCT FROM NEW.custom_p500_price AND OLD.custom_p500_price IS NOT NULL THEN INSERT INTO public.pos_price_history(workspace_id, product_id, price) VALUES (OLD.workspace_id, OLD.id, OLD.custom_p500_price); END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.pos_log_price_change() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS pos_products_price_history ON public.products;
+CREATE TRIGGER pos_products_price_history AFTER UPDATE ON public.products FOR EACH ROW
+  WHEN (OLD.sale_price IS DISTINCT FROM NEW.sale_price OR OLD.custom_sale_price IS DISTINCT FROM NEW.custom_sale_price
+     OR OLD.wholesale_price IS DISTINCT FROM NEW.wholesale_price
+     OR OLD.p100_staff_price IS DISTINCT FROM NEW.p100_staff_price OR OLD.p250_staff_price IS DISTINCT FROM NEW.p250_staff_price OR OLD.p500_staff_price IS DISTINCT FROM NEW.p500_staff_price
+     OR OLD.custom_p100_price IS DISTINCT FROM NEW.custom_p100_price OR OLD.custom_p250_price IS DISTINCT FROM NEW.custom_p250_price OR OLD.custom_p500_price IS DISTINCT FROM NEW.custom_p500_price)
+  EXECUTE FUNCTION public.pos_log_price_change();
+
+-- 2) pos_can: a manager PIN verified by the sale check lifts ONLY edit_price / apply_discount, for the current
+--    transaction and only for the user who typed it. Everything else is exactly as before (0040).
+CREATE OR REPLACE FUNCTION public.pos_can(_perm text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+  SELECT auth.uid() IS NOT NULL AND public.is_active_team_member(auth.uid()) AND (
+    _perm = ANY(public.pos_user_perms(auth.uid()))
+    OR (_perm IN ('apply_discount','edit_price') AND coalesce(current_setting('pos.pin_override', true), '') = auth.uid()::text)
+  )
+$$;
+
+-- 3) The authoritative check.
+CREATE OR REPLACE FUNCTION public.pos_check_sale_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  dtype text := coalesce(_p->>'doc_type','sale');
+  ui jsonb := CASE WHEN jsonb_typeof(_p->'ui') = 'object' THEN _p->'ui' ELSE '{}'::jsonb END;
+  it jsonb; fld jsonb; pid uuid;
+  p_sale numeric; p_csale numeric; p_wp numeric; p_wmq numeric; p_p100 numeric; p_c100 numeric; p_p250 numeric; p_c250 numeric; p_p500 numeric; p_c500 numeric; p_min numeric;
+  qty numeric; rt_rate numeric; ld numeric; tp numeric; ta numeric; lt numeric; gross numeric; rt text; v numeric; pct numeric;
+  s_sub numeric := 0; s_tax numeric := 0; s_ld numeric := 0;
+  gt numeric; sub numeric; disc numeric; tax_t numeric; deliv numeric;
+  bill_disc numeric; core numeric; declared numeric := 0; f numeric := 1; total_disc numeric;
+  has_price boolean; has_disc boolean; need_price boolean := false; need_disc boolean := false;
+  pin text := nullif(btrim(coalesce(_p->>'manager_pin','')), '');
+  src uuid := nullif(_p->>'convert_from_id','')::uuid;
+  cid uuid := nullif(_p->>'customer_id','')::uuid;
+  phone text := right(regexp_replace(coalesce(_p->>'customer_phone',''), '\D', '', 'g'), 10);
+  cref uuid := nullif(_p->>'client_ref','')::uuid;
+  minon boolean; creditchk boolean; allowed boolean; base numeric; maxd numeric; cfg jsonb; role text; paid numeric := 0; credit_min numeric;
+  tol constant numeric := 0.011;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  IF dtype NOT IN ('sale','quotation','held') THEN RETURN; END IF;
+  -- A retry of a bill that is already saved is answered by the save itself (duplicate), not re-judged.
+  IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN RETURN; END IF;
+
+  gt := coalesce(nullif(_p->>'grand_total','')::numeric, 0);
+  sub := coalesce(nullif(_p->>'subtotal','')::numeric, 0);
+  disc := coalesce(nullif(_p->>'discount_total','')::numeric, 0);
+  tax_t := coalesce(nullif(_p->>'tax_total','')::numeric, 0);
+  deliv := coalesce(nullif(_p->>'delivery','')::numeric, 0);
+  IF least(gt, sub, disc, tax_t, deliv) < 0 THEN RAISE EXCEPTION 'Invalid amount: negative values are not allowed'; END IF;
+  IF jsonb_typeof(coalesce(_p->'items','[]'::jsonb)) <> 'array' THEN RAISE EXCEPTION 'Invalid amount: items must be a list'; END IF;
+
+  has_price := public.pos_can('edit_price');
+  has_disc := public.pos_can('apply_discount');
+  minon := NOT EXISTS (SELECT 1 FROM public.workspace_subscriptions w WHERE w.workspace_id = public.firm_root(ws)
+                       AND (w.features_off ? 'billing' OR w.features_off ? 'detail:billing:minimum-sale-price'));
+  creditchk := NOT EXISTS (SELECT 1 FROM public.workspace_subscriptions w WHERE w.workspace_id = public.firm_root(ws)
+                       AND (w.features_off ? 'billing' OR w.features_off ? 'detail:billing:credit-charge-on-remaining-amount'));
+
+  -- Pass 1: line arithmetic (same rounding as the browser: half-up to 2 decimals).
+  FOR it IN SELECT * FROM jsonb_array_elements(coalesce(_p->'items','[]'::jsonb)) LOOP
+    qty := nullif(it->>'qty','')::numeric; rt_rate := nullif(it->>'rate','')::numeric; lt := nullif(it->>'line_total','')::numeric;
+    ld := coalesce(nullif(it->>'discount','')::numeric, 0); tp := coalesce(nullif(it->>'tax_percent','')::numeric, 0); ta := coalesce(nullif(it->>'tax_amount','')::numeric, 0);
+    IF qty IS NULL OR rt_rate IS NULL OR lt IS NULL THEN RAISE EXCEPTION 'Invalid line: quantity, rate and line total are required (%)', it->>'name'; END IF;
+    IF least(qty, rt_rate, lt, ld, ta, tp) < 0 OR tp > 100 THEN RAISE EXCEPTION 'Invalid line: negative or impossible value (%)', it->>'name'; END IF;
+    IF ld > rt_rate * qty + 0.005 THEN RAISE EXCEPTION 'Invalid line: discount is more than the line amount (%)', it->>'name'; END IF;
+    gross := round(greatest(0, rt_rate * qty - ld), 2);
+    IF NOT ((abs(ta - round(gross * tp / 100, 2)) <= tol AND abs(lt - round(gross + ta, 2)) <= tol)
+         OR (abs(ta - round(gross * tp / (100 + tp), 2)) <= tol AND abs(lt - gross) <= tol)) THEN
+      RAISE EXCEPTION 'Line total does not match rate x quantity for %', it->>'name';
+    END IF;
+    s_sub := s_sub + (lt - ta); s_tax := s_tax + ta; s_ld := s_ld + ld;
+  END LOOP;
+
+  IF abs(sub - s_sub) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (subtotal)'; END IF;
+  IF abs(tax_t - s_tax) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (tax)'; END IF;
+  bill_disc := greatest(0, disc - s_ld);
+  IF disc + 0.02 < s_ld THEN RAISE EXCEPTION 'Bill total does not match its items (discount)'; END IF;
+  IF bill_disc > s_sub + s_tax + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the bill total'; END IF;
+  total_disc := s_ld + bill_disc;
+  IF s_sub + s_tax > 0 THEN f := 1 - least(bill_disc, s_sub + s_tax) / (s_sub + s_tax); END IF;
+
+  -- Percentage / fixed bill discount, as entered on the bill.
+  IF ui->>'discType' = 'pct' AND coalesce(ui->>'billDiscount','') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+    pct := (ui->>'billDiscount')::numeric;
+    IF pct > 100 THEN RAISE EXCEPTION 'Discount exceeds 100 percent'; END IF;
+    IF bill_disc > round((s_sub + s_tax) * pct / 100, 2) + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the percentage entered'; END IF;
+  ELSIF ui->>'discType' = 'amt' AND coalesce(ui->>'billDiscount','') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+    IF bill_disc > (ui->>'billDiscount')::numeric + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the amount entered'; END IF;
+  END IF;
+
+  -- Charges the bill lists itself (custom invoice charges, credit charge): the only thing allowed on top of the items.
+  FOR fld IN SELECT * FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ui->'customFields') = 'array' THEN ui->'customFields' ELSE '[]'::jsonb END) LOOP
+    IF coalesce(fld->>'show','true') <> 'false' AND coalesce(fld->>'addToTotal','false') = 'true'
+       AND replace(coalesce(fld->>'value',''), ',', '') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+      v := replace(fld->>'value', ',', '')::numeric;
+      IF v > 0 THEN declared := declared + v; END IF;
+    END IF;
+  END LOOP;
+  core := s_sub + s_tax - bill_disc + deliv;
+  IF abs(gt - (core + declared)) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (grand total)'; END IF;
+
+  -- Credit charge cannot be understated when the bill switched it on.
+  IF dtype = 'sale' AND creditchk AND jsonb_typeof(ui->'creditTax') = 'object' AND (ui->'creditTax'->>'enabled') = 'true' THEN
+    pct := coalesce(nullif(ui->'creditTax'->>'percent','')::numeric, 0);
+    IF pct < 0 OR pct > 100 THEN RAISE EXCEPTION 'Invalid amount: credit charge percent'; END IF;
+    SELECT coalesce(sum(greatest(coalesce(nullif(x->>'amount','')::numeric, 0), 0)), 0) INTO paid
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_p->'payments') = 'array' THEN _p->'payments' ELSE '[]'::jsonb END) x WHERE x->>'method' <> 'Credit';
+    credit_min := round(greatest(0, core - paid) * pct / 100, 2);
+    IF declared + 0.02 < credit_min THEN RAISE EXCEPTION 'Bill total does not match its items (credit charge)'; END IF;
+  END IF;
+
+  -- Pass 2: products, rates and minimum prices.
+  FOR it IN SELECT * FROM jsonb_array_elements(coalesce(_p->'items','[]'::jsonb)) LOOP
+    qty := (it->>'qty')::numeric; rt_rate := (it->>'rate')::numeric; ld := coalesce(nullif(it->>'discount','')::numeric, 0);
+    rt := coalesce(nullif(it->>'rate_type',''), 'sale');
+    pid := nullif(it->>'product_id','')::uuid;
+    p_sale := NULL; p_csale := NULL; p_wp := NULL; p_wmq := NULL; p_p100 := NULL; p_c100 := NULL; p_p250 := NULL; p_c250 := NULL; p_p500 := NULL; p_c500 := NULL; p_min := NULL;
+    IF pid IS NOT NULL THEN
+      SELECT p.sale_price, p.custom_sale_price, p.wholesale_price, p.wholesale_min_qty, p.p100_staff_price, p.custom_p100_price,
+             p.p250_staff_price, p.custom_p250_price, p.p500_staff_price, p.custom_p500_price, p.min_sale_price
+        INTO p_sale, p_csale, p_wp, p_wmq, p_p100, p_c100, p_p250, p_c250, p_p500, p_c500, p_min FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND p.scope = 'pos';
+      IF NOT FOUND THEN
+        IF EXISTS (SELECT 1 FROM public.products WHERE id = pid) THEN RAISE EXCEPTION 'Product does not belong to this business'; END IF;
+        pid := NULL; -- a product that no longer exists is a typed line, like before
+      END IF;
+    END IF;
+
+    IF NOT has_price THEN
+      IF pid IS NULL THEN
+        need_price := true;
+      ELSE
+        base := CASE rt WHEN 'p100' THEN coalesce(p_c100, p_p100)
+                        WHEN 'p250' THEN coalesce(p_c250, p_p250)
+                        WHEN 'p500' THEN coalesce(p_c500, p_p500)
+                        ELSE coalesce(p_csale, p_sale) END;
+        allowed := base IS NOT NULL AND abs(round(rt_rate, 2) - round(base, 2)) <= 0.005;
+        IF NOT allowed AND rt NOT IN ('p100','p250','p500') AND coalesce(p_wp, 0) > 0 AND coalesce(p_wmq, 0) > 0 AND qty >= p_wmq THEN
+          allowed := abs(round(rt_rate, 2) - round(p_wp, 2)) <= 0.005;
+        END IF;
+        IF NOT allowed THEN
+          allowed := EXISTS (SELECT 1 FROM public.pos_price_history h WHERE h.workspace_id = ws AND h.product_id = pid
+                               AND h.changed_at > now() - interval '7 days' AND abs(round(rt_rate, 2) - round(h.price, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed AND src IS NOT NULL THEN
+          allowed := EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                              WHERE s.id = src AND s.workspace_id = ws AND lower(btrim(i.name)) = lower(btrim(it->>'name'))
+                                AND abs(round(i.rate, 2) - round(rt_rate, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed AND (cid IS NOT NULL OR length(phone) >= 10) THEN
+          allowed := EXISTS (
+            SELECT 1 FROM public.pos_sale_items i
+            WHERE i.sale_id IN (SELECT s.id FROM public.pos_sales s
+                                 WHERE s.workspace_id = ws AND s.doc_type = 'sale' AND s.status <> 'cancelled'
+                                   AND ((cid IS NOT NULL AND s.customer_id = cid)
+                                     OR (length(phone) >= 10 AND right(regexp_replace(coalesce(s.customer_phone,''), '\D', '', 'g'), 10) = phone))
+                                 ORDER BY s.created_at DESC LIMIT 60)
+              AND lower(btrim(i.name)) = lower(btrim(it->>'name')) AND abs(round(i.rate, 2) - round(rt_rate, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed THEN need_price := true; END IF;
+      END IF;
+    END IF;
+
+    -- Minimum sale price applies to everyone, after line discount and the bill discount's share.
+    IF minon AND pid IS NOT NULL AND rt = 'sale' AND coalesce(p_min, 0) > 0 AND qty > 0 THEN
+      IF round(greatest(0, rt_rate * qty - ld) / qty * f, 2) < round(p_min, 2) - 0.01 THEN
+        RAISE EXCEPTION 'Price of % is below its minimum sale price (%)', it->>'name', round(p_min, 2);
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- Discount permission and the configured cashier cap (same rule the save function applies).
+  IF dtype = 'sale' AND total_disc > 0.005 THEN
+    IF NOT has_disc THEN need_disc := true; END IF;
+    SELECT config INTO cfg FROM public.pos_settings WHERE workspace_id = ws;
+    maxd := nullif(coalesce(cfg, '{}'::jsonb)->'sales'->>'maxCashierDiscountPct', '')::numeric;
+    role := public.pos_role(uid);
+    IF maxd IS NOT NULL AND role NOT IN ('admin','manager') AND disc > round((sub * maxd / 100) + 0.005, 2) THEN
+      RAISE EXCEPTION 'Discount exceeds the allowed maximum of %', maxd::text || '%';
+    END IF;
+  END IF;
+
+  -- Custom rates / discounts without the permission need a correct manager PIN sent with this bill.
+  IF need_price OR need_disc THEN
+    IF pin IS NULL THEN
+      IF need_price THEN RAISE EXCEPTION 'Rate change needs the edit-price permission or a manager PIN'; END IF;
+      RAISE EXCEPTION 'Discount permission required';
+    END IF;
+    IF NOT public.pos_verify_pin(pin) THEN RAISE EXCEPTION 'Incorrect manager PIN'; END IF;
+    PERFORM set_config('pos.pin_override', uid::text, true);
+  END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- 4) Keep the original save functions untouched, but unreachable from app users, and put the check in front.
+DO $mig$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'pos_save_sale_unchecked' AND pronamespace = 'public'::regnamespace) THEN
+    ALTER FUNCTION public.pos_save_sale(jsonb) RENAME TO pos_save_sale_unchecked;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'pos_save_doc_v3_unchecked' AND pronamespace = 'public'::regnamespace) THEN
+    ALTER FUNCTION public.pos_save_doc_v3(jsonb) RENAME TO pos_save_doc_v3_unchecked;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'pos_save_doc_v2_unchecked' AND pronamespace = 'public'::regnamespace) THEN
+    ALTER FUNCTION public.pos_save_doc_v2(jsonb) RENAME TO pos_save_doc_v2_unchecked;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_save_sale_unchecked(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.pos_save_doc_v3_unchecked(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.pos_save_doc_v2_unchecked(jsonb) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_save_sale(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE r jsonb;
+BEGIN
+  PERFORM public.pos_check_sale_payload(_p);
+  r := public.pos_save_sale_unchecked(_p - 'manager_pin');
+  PERFORM set_config('pos.pin_override', '', true);
+  RETURN r;
+END $function$;
+
+-- Estimates edited in place do not go through pos_save_sale, so they get the same check here.
+CREATE OR REPLACE FUNCTION public.pos_save_doc_v3(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE r jsonb;
+BEGIN
+  IF coalesce(_p->>'doc_type','sale') = 'quotation' AND nullif(_p->>'convert_from_id','') IS NOT NULL THEN
+    PERFORM public.pos_check_sale_payload(_p);
+    r := public.pos_save_doc_v3_unchecked(_p - 'manager_pin');
+    PERFORM set_config('pos.pin_override', '', true);
+    RETURN r;
+  END IF;
+  RETURN public.pos_save_doc_v3_unchecked(_p); -- pos_save_sale (checked) runs inside
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.pos_save_doc_v2(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE r jsonb;
+BEGIN
+  IF coalesce(_p->>'doc_type','sale') = 'quotation' AND nullif(_p->>'convert_from_id','') IS NOT NULL THEN
+    PERFORM public.pos_check_sale_payload(_p);
+    r := public.pos_save_doc_v2_unchecked(_p - 'manager_pin');
+    PERFORM set_config('pos.pin_override', '', true);
+    RETURN r;
+  END IF;
+  RETURN public.pos_save_doc_v2_unchecked(_p);
+END $function$;
+
+REVOKE ALL ON FUNCTION public.pos_save_sale(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_sale(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.pos_save_doc_v3(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_doc_v3(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.pos_save_doc_v2(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_doc_v2(jsonb) TO authenticated;
+
+-- >>> FILE: drizzle/migrations/0123_pos_c2_stock_returns_customer_rate.sql <<<
+-- C2 follow-up (additive; applies after 0122, nothing is dropped or rewritten):
+--   * stock_qty is checked against qty x pack size (a shortfall would let goods leave without stock moving)
+--   * return documents are checked against the invoice they refer to (rates, quantities, stock, refund total, customer, payments)
+--   * "customer's last rate" only follows a saved customer of this business, never a phone number typed on the bill
+-- Not applied automatically. Read-only pre-flight: scripts/sql/pos-c2-preflight.sql
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_save_sale_unchecked(jsonb)') IS NULL OR to_regprocedure('public.pos_check_sale_payload(jsonb)') IS NULL THEN
+    RAISE EXCEPTION 'Migration 0122 must be applied before 0123';
+  END IF;
+  IF to_regclass('public.customers') IS NULL OR to_regprocedure('public.pos_find_customer(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION 'customers / pos_find_customer are missing - check the database before applying 0123';
+  END IF;
+END
+$pre$;
+
+-- Return documents. Mirrors how saveSalesReturn builds them from the original invoice (business.functions.ts returnable()).
+CREATE OR REPLACE FUNCTION public.pos_check_return_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  refs record; si record;
+  its jsonb := coalesce(_p->'items', '[]'::jsonb);
+  lns jsonb := CASE WHEN jsonb_typeof(_p->'ui'->'lines') = 'array' THEN _p->'ui'->'lines' ELSE NULL END;
+  n int; i int; it jsonb; ln jsonb; iid uuid; pay jsonb;
+  lsum numeric; factor numeric; unit_refund numeric; rq numeric; rr numeric; lt numeric; sq numeric; want_sq numeric;
+  done numeric; here numeric; total numeric := 0; paid numeric := 0; credit numeric := 0;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  SELECT * INTO refs FROM public.pos_sales WHERE id = nullif(_p->>'ref_sale_id','')::uuid AND workspace_id = ws;
+  IF NOT FOUND OR refs.doc_type <> 'sale' OR refs.status = 'cancelled' THEN RAISE EXCEPTION 'Original invoice not found or cancelled'; END IF;
+  IF jsonb_typeof(its) <> 'array' OR jsonb_array_length(its) = 0 THEN RAISE EXCEPTION 'Invalid return: no items'; END IF;
+  IF lns IS NULL OR jsonb_array_length(lns) <> jsonb_array_length(its) THEN
+    RAISE EXCEPTION 'Invalid return: every item must refer to a line of the original invoice';
+  END IF;
+  IF coalesce(nullif(_p->>'customer_id',''), '') <> coalesce(refs.customer_id::text, '') THEN
+    RAISE EXCEPTION 'Invalid return: the customer must be the customer of the original invoice';
+  END IF;
+  IF coalesce(nullif(_p->>'discount_total','')::numeric, 0) <> 0 OR coalesce(nullif(_p->>'tax_total','')::numeric, 0) <> 0 OR coalesce(nullif(_p->>'delivery','')::numeric, 0) <> 0 THEN
+    RAISE EXCEPTION 'Invalid return: a return carries no discount, tax or delivery of its own';
+  END IF;
+
+  SELECT coalesce(sum(line_total), 0) INTO lsum FROM public.pos_sale_items WHERE sale_id = refs.id;
+  factor := CASE WHEN lsum > 0 THEN greatest(0, (refs.grand_total - coalesce(refs.delivery, 0)) / lsum) ELSE 1 END;
+  n := jsonb_array_length(its);
+  FOR i IN 0 .. n - 1 LOOP
+    it := its -> i; ln := lns -> i;
+    iid := nullif(ln->>'itemId','')::uuid;
+    SELECT * INTO si FROM public.pos_sale_items WHERE id = iid AND sale_id = refs.id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Invalid return: item is not on the original invoice'; END IF;
+    rq := nullif(it->>'qty','')::numeric; rr := nullif(it->>'rate','')::numeric; lt := nullif(it->>'line_total','')::numeric; sq := nullif(it->>'stock_qty','')::numeric;
+    IF rq IS NULL OR rr IS NULL OR lt IS NULL OR sq IS NULL OR rq <= 0 OR rr < 0 OR lt < 0 OR sq < 0 THEN RAISE EXCEPTION 'Invalid return: quantity, rate, stock and total are required (%)', it->>'name'; END IF;
+    IF abs(rq - coalesce(nullif(ln->>'qty','')::numeric, -1)) > 0.0001 THEN RAISE EXCEPTION 'Invalid return: quantity does not match its invoice line (%)', it->>'name'; END IF;
+    IF (it->>'name') IS DISTINCT FROM si.name OR nullif(it->>'product_id','')::uuid IS DISTINCT FROM si.product_id THEN
+      RAISE EXCEPTION 'Invalid return: item does not match the original invoice (%)', it->>'name';
+    END IF;
+    SELECT coalesce(sum((l->>'qty')::numeric), 0) INTO done
+      FROM public.pos_sales r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.payload->'lines') = 'array' THEN r.payload->'lines' ELSE '[]'::jsonb END) l
+     WHERE r.ref_sale_id = refs.id AND r.workspace_id = ws AND r.doc_type = 'return' AND r.status <> 'cancelled' AND l->>'itemId' = iid::text;
+    SELECT coalesce(sum((l->>'qty')::numeric), 0) INTO here FROM jsonb_array_elements(lns) l WHERE l->>'itemId' = iid::text;
+    IF done + here > si.qty + 0.0001 THEN RAISE EXCEPTION 'Return quantity exceeds sold quantity for %', it->>'name'; END IF;
+    unit_refund := CASE WHEN si.qty > 0 THEN round(si.line_total / si.qty * factor, 2) ELSE 0 END;
+    IF abs(rr - unit_refund) > 0.0101 THEN RAISE EXCEPTION 'Return rate does not match the original invoice for %', it->>'name'; END IF;
+    IF abs(lt - round(rr * rq, 2)) > 0.011 THEN RAISE EXCEPTION 'Line total does not match rate x quantity for %', it->>'name'; END IF;
+    want_sq := CASE WHEN si.qty > 0 THEN si.stock_qty / si.qty * rq ELSE 0 END;
+    IF abs(sq - want_sq) > 0.0015 THEN RAISE EXCEPTION 'Return stock quantity does not match the original invoice for %', it->>'name'; END IF;
+    total := total + lt;
+  END LOOP;
+
+  IF abs(coalesce(nullif(_p->>'grand_total','')::numeric, 0) - total) > 0.02 OR abs(coalesce(nullif(_p->>'subtotal','')::numeric, 0) - total) > 0.02 THEN
+    RAISE EXCEPTION 'Bill total does not match its items';
+  END IF;
+  FOR pay IN SELECT * FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_p->'payments') = 'array' THEN _p->'payments' ELSE '[]'::jsonb END) LOOP
+    IF coalesce(nullif(pay->>'amount','')::numeric, 0) < 0 THEN RAISE EXCEPTION 'Invalid amount: negative values are not allowed'; END IF;
+    IF pay->>'method' = 'Credit' THEN credit := credit + coalesce(nullif(pay->>'amount','')::numeric, 0);
+    ELSE paid := paid + coalesce(nullif(pay->>'amount','')::numeric, 0); END IF;
+  END LOOP;
+  IF abs(paid + credit - total) > 0.02 THEN RAISE EXCEPTION 'Refund amount does not match the returned items'; END IF;
+  IF credit > 0.005 AND (paid > 0.005 OR refs.customer_id IS NULL) THEN RAISE EXCEPTION 'Account credit needs a saved customer and cannot be mixed with a cash refund'; END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_return_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- The main check (0122 body) with: return dispatch, stock quantity rule, and customer-bound last-rate lookup.
+CREATE OR REPLACE FUNCTION public.pos_check_sale_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  dtype text := coalesce(_p->>'doc_type','sale');
+  ui jsonb := CASE WHEN jsonb_typeof(_p->'ui') = 'object' THEN _p->'ui' ELSE '{}'::jsonb END;
+  it jsonb; fld jsonb; pid uuid;
+  p_sale numeric; p_csale numeric; p_wp numeric; p_wmq numeric; p_p100 numeric; p_c100 numeric; p_p250 numeric; p_c250 numeric; p_p500 numeric; p_c500 numeric; p_min numeric;
+  qty numeric; rt_rate numeric; ld numeric; tp numeric; ta numeric; lt numeric; gross numeric; rt text; v numeric; pct numeric;
+  s_sub numeric := 0; s_tax numeric := 0; s_ld numeric := 0;
+  gt numeric; sub numeric; disc numeric; tax_t numeric; deliv numeric;
+  bill_disc numeric; core numeric; declared numeric := 0; f numeric := 1; total_disc numeric;
+  has_price boolean; has_disc boolean; need_price boolean := false; need_disc boolean := false;
+  pin text := nullif(btrim(coalesce(_p->>'manager_pin','')), '');
+  src uuid := nullif(_p->>'convert_from_id','')::uuid;
+  cid uuid := nullif(_p->>'customer_id','')::uuid;
+  phone text := right(regexp_replace(coalesce(_p->>'customer_phone',''), '\D', '', 'g'), 10);
+  cref uuid := nullif(_p->>'client_ref','')::uuid;
+  minon boolean; creditchk boolean; allowed boolean; base numeric; maxd numeric; cfg jsonb; role text; paid numeric := 0; credit_min numeric;
+  tol constant numeric := 0.011;
+  p_unit text; sq numeric; f_stock numeric; rate_cust uuid;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  IF dtype NOT IN ('sale','quotation','held','return') THEN RETURN; END IF;
+  -- A retry of a bill that is already saved is answered by the save itself (duplicate), not re-judged.
+  IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN RETURN; END IF;
+
+  -- Returns are checked against the invoice they refer to (rates, quantities, stock, refund total and customer).
+  IF dtype = 'return' THEN PERFORM public.pos_check_return_payload(_p); RETURN; END IF;
+
+  gt := coalesce(nullif(_p->>'grand_total','')::numeric, 0);
+  sub := coalesce(nullif(_p->>'subtotal','')::numeric, 0);
+  disc := coalesce(nullif(_p->>'discount_total','')::numeric, 0);
+  tax_t := coalesce(nullif(_p->>'tax_total','')::numeric, 0);
+  deliv := coalesce(nullif(_p->>'delivery','')::numeric, 0);
+  IF least(gt, sub, disc, tax_t, deliv) < 0 THEN RAISE EXCEPTION 'Invalid amount: negative values are not allowed'; END IF;
+  IF jsonb_typeof(coalesce(_p->'items','[]'::jsonb)) <> 'array' THEN RAISE EXCEPTION 'Invalid amount: items must be a list'; END IF;
+
+  has_price := public.pos_can('edit_price');
+  has_disc := public.pos_can('apply_discount');
+  minon := NOT EXISTS (SELECT 1 FROM public.workspace_subscriptions w WHERE w.workspace_id = public.firm_root(ws)
+                       AND (w.features_off ? 'billing' OR w.features_off ? 'detail:billing:minimum-sale-price'));
+  creditchk := NOT EXISTS (SELECT 1 FROM public.workspace_subscriptions w WHERE w.workspace_id = public.firm_root(ws)
+                       AND (w.features_off ? 'billing' OR w.features_off ? 'detail:billing:credit-charge-on-remaining-amount'));
+
+  -- Pass 1: line arithmetic (same rounding as the browser: half-up to 2 decimals).
+  FOR it IN SELECT * FROM jsonb_array_elements(coalesce(_p->'items','[]'::jsonb)) LOOP
+    qty := nullif(it->>'qty','')::numeric; rt_rate := nullif(it->>'rate','')::numeric; lt := nullif(it->>'line_total','')::numeric;
+    ld := coalesce(nullif(it->>'discount','')::numeric, 0); tp := coalesce(nullif(it->>'tax_percent','')::numeric, 0); ta := coalesce(nullif(it->>'tax_amount','')::numeric, 0);
+    IF qty IS NULL OR rt_rate IS NULL OR lt IS NULL THEN RAISE EXCEPTION 'Invalid line: quantity, rate and line total are required (%)', it->>'name'; END IF;
+    IF least(qty, rt_rate, lt, ld, ta, tp) < 0 OR tp > 100 THEN RAISE EXCEPTION 'Invalid line: negative or impossible value (%)', it->>'name'; END IF;
+    IF ld > rt_rate * qty + 0.005 THEN RAISE EXCEPTION 'Invalid line: discount is more than the line amount (%)', it->>'name'; END IF;
+    gross := round(greatest(0, rt_rate * qty - ld), 2);
+    IF NOT ((abs(ta - round(gross * tp / 100, 2)) <= tol AND abs(lt - round(gross + ta, 2)) <= tol)
+         OR (abs(ta - round(gross * tp / (100 + tp), 2)) <= tol AND abs(lt - gross) <= tol)) THEN
+      RAISE EXCEPTION 'Line total does not match rate x quantity for %', it->>'name';
+    END IF;
+    s_sub := s_sub + (lt - ta); s_tax := s_tax + ta; s_ld := s_ld + ld;
+  END LOOP;
+
+  IF abs(sub - s_sub) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (subtotal)'; END IF;
+  IF abs(tax_t - s_tax) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (tax)'; END IF;
+  bill_disc := greatest(0, disc - s_ld);
+  IF disc + 0.02 < s_ld THEN RAISE EXCEPTION 'Bill total does not match its items (discount)'; END IF;
+  IF bill_disc > s_sub + s_tax + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the bill total'; END IF;
+  total_disc := s_ld + bill_disc;
+  IF s_sub + s_tax > 0 THEN f := 1 - least(bill_disc, s_sub + s_tax) / (s_sub + s_tax); END IF;
+
+  -- Percentage / fixed bill discount, as entered on the bill.
+  IF ui->>'discType' = 'pct' AND coalesce(ui->>'billDiscount','') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+    pct := (ui->>'billDiscount')::numeric;
+    IF pct > 100 THEN RAISE EXCEPTION 'Discount exceeds 100 percent'; END IF;
+    IF bill_disc > round((s_sub + s_tax) * pct / 100, 2) + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the percentage entered'; END IF;
+  ELSIF ui->>'discType' = 'amt' AND coalesce(ui->>'billDiscount','') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+    IF bill_disc > (ui->>'billDiscount')::numeric + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the amount entered'; END IF;
+  END IF;
+
+  -- Charges the bill lists itself (custom invoice charges, credit charge): the only thing allowed on top of the items.
+  FOR fld IN SELECT * FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ui->'customFields') = 'array' THEN ui->'customFields' ELSE '[]'::jsonb END) LOOP
+    IF coalesce(fld->>'show','true') <> 'false' AND coalesce(fld->>'addToTotal','false') = 'true'
+       AND replace(coalesce(fld->>'value',''), ',', '') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+      v := replace(fld->>'value', ',', '')::numeric;
+      IF v > 0 THEN declared := declared + v; END IF;
+    END IF;
+  END LOOP;
+  core := s_sub + s_tax - bill_disc + deliv;
+  IF abs(gt - (core + declared)) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (grand total)'; END IF;
+
+  -- Credit charge cannot be understated when the bill switched it on.
+  IF dtype = 'sale' AND creditchk AND jsonb_typeof(ui->'creditTax') = 'object' AND (ui->'creditTax'->>'enabled') = 'true' THEN
+    pct := coalesce(nullif(ui->'creditTax'->>'percent','')::numeric, 0);
+    IF pct < 0 OR pct > 100 THEN RAISE EXCEPTION 'Invalid amount: credit charge percent'; END IF;
+    SELECT coalesce(sum(greatest(coalesce(nullif(x->>'amount','')::numeric, 0), 0)), 0) INTO paid
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_p->'payments') = 'array' THEN _p->'payments' ELSE '[]'::jsonb END) x WHERE x->>'method' <> 'Credit';
+    credit_min := round(greatest(0, core - paid) * pct / 100, 2);
+    IF declared + 0.02 < credit_min THEN RAISE EXCEPTION 'Bill total does not match its items (credit charge)'; END IF;
+  END IF;
+
+  -- Whose "last rate" may be used: only the saved customer this bill will really be posted to, in this business.
+  -- An id must belong to this business; a phone number only counts through the same lookup the save uses to link the bill.
+  rate_cust := NULL;
+  IF cid IS NOT NULL THEN
+    SELECT c.id INTO rate_cust FROM public.customers c WHERE c.id = cid AND c.workspace_id = ws;
+    IF rate_cust IS NULL THEN RAISE EXCEPTION 'Customer does not belong to this business'; END IF;
+  ELSIF length(regexp_replace(coalesce(_p->>'customer_phone',''), '\D', '', 'g')) >= 10 THEN
+    rate_cust := public.pos_find_customer(ws, regexp_replace(_p->>'customer_phone', '\D', '', 'g'));
+  END IF;
+
+  -- Pass 2: products, rates, stock quantities and minimum prices.
+  FOR it IN SELECT * FROM jsonb_array_elements(coalesce(_p->'items','[]'::jsonb)) LOOP
+    qty := (it->>'qty')::numeric; rt_rate := (it->>'rate')::numeric; ld := coalesce(nullif(it->>'discount','')::numeric, 0);
+    rt := coalesce(nullif(it->>'rate_type',''), 'sale');
+    pid := nullif(it->>'product_id','')::uuid;
+    p_sale := NULL; p_csale := NULL; p_wp := NULL; p_wmq := NULL; p_p100 := NULL; p_c100 := NULL; p_p250 := NULL; p_c250 := NULL; p_p500 := NULL; p_c500 := NULL; p_min := NULL; p_unit := NULL;
+    IF pid IS NOT NULL THEN
+      SELECT p.sale_price, p.custom_sale_price, p.wholesale_price, p.wholesale_min_qty, p.p100_staff_price, p.custom_p100_price,
+             p.p250_staff_price, p.custom_p250_price, p.p500_staff_price, p.custom_p500_price, p.min_sale_price, p.unit
+        INTO p_sale, p_csale, p_wp, p_wmq, p_p100, p_c100, p_p250, p_c250, p_p500, p_c500, p_min, p_unit FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND p.scope = 'pos';
+      IF NOT FOUND THEN
+        IF EXISTS (SELECT 1 FROM public.products WHERE id = pid) THEN RAISE EXCEPTION 'Product does not belong to this business'; END IF;
+        pid := NULL; -- a product that no longer exists is a typed line, like before
+      END IF;
+    END IF;
+
+    -- Stock quantity: what leaves the shelf can never be less than qty x pack size. A staff pack rate (100g/250g/500g)
+    -- of a kg/litre product removes qty x grams/1000; everything else removes qty. More than that is a free quantity
+    -- (Quick POS "Free qty"), so only a shortfall, a negative or a missing value is refused.
+    sq := nullif(it->>'stock_qty','')::numeric;
+    IF sq IS NOT NULL AND (sq < 0 OR sq > 1000000000) THEN RAISE EXCEPTION 'Invalid line: impossible stock quantity (%)', it->>'name'; END IF;
+    IF pid IS NOT NULL THEN
+      f_stock := 1;
+      IF rt IN ('p100','p250','p500') AND lower(btrim(coalesce(p_unit,''))) ~ 'kg|kilo|ltr|litre|liter|^l$' THEN f_stock := substring(rt from 2)::numeric / 1000; END IF;
+      IF sq IS NULL OR sq + 0.0011 < qty * f_stock THEN
+        RAISE EXCEPTION 'Invalid line: stock quantity does not match the quantity sold (%)', it->>'name';
+      END IF;
+    END IF;
+
+    IF NOT has_price THEN
+      IF pid IS NULL THEN
+        need_price := true;
+      ELSE
+        base := CASE rt WHEN 'p100' THEN coalesce(p_c100, p_p100)
+                        WHEN 'p250' THEN coalesce(p_c250, p_p250)
+                        WHEN 'p500' THEN coalesce(p_c500, p_p500)
+                        ELSE coalesce(p_csale, p_sale) END;
+        allowed := base IS NOT NULL AND abs(round(rt_rate, 2) - round(base, 2)) <= 0.005;
+        IF NOT allowed AND rt NOT IN ('p100','p250','p500') AND coalesce(p_wp, 0) > 0 AND coalesce(p_wmq, 0) > 0 AND qty >= p_wmq THEN
+          allowed := abs(round(rt_rate, 2) - round(p_wp, 2)) <= 0.005;
+        END IF;
+        IF NOT allowed THEN
+          allowed := EXISTS (SELECT 1 FROM public.pos_price_history h WHERE h.workspace_id = ws AND h.product_id = pid
+                               AND h.changed_at > now() - interval '7 days' AND abs(round(rt_rate, 2) - round(h.price, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed AND src IS NOT NULL THEN
+          allowed := EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                              WHERE s.id = src AND s.workspace_id = ws AND lower(btrim(i.name)) = lower(btrim(it->>'name'))
+                                AND abs(round(i.rate, 2) - round(rt_rate, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed AND rate_cust IS NOT NULL THEN
+          allowed := EXISTS (
+            SELECT 1 FROM public.pos_sale_items i
+            WHERE i.sale_id IN (SELECT s.id FROM public.pos_sales s
+                                 WHERE s.workspace_id = ws AND s.doc_type = 'sale' AND s.status <> 'cancelled'
+                                   AND s.customer_id = rate_cust
+                                 ORDER BY s.created_at DESC LIMIT 60)
+              AND lower(btrim(i.name)) = lower(btrim(it->>'name')) AND abs(round(i.rate, 2) - round(rt_rate, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed THEN need_price := true; END IF;
+      END IF;
+    END IF;
+
+    -- Minimum sale price applies to everyone, after line discount and the bill discount's share.
+    IF minon AND pid IS NOT NULL AND rt = 'sale' AND coalesce(p_min, 0) > 0 AND qty > 0 THEN
+      IF round(greatest(0, rt_rate * qty - ld) / qty * f, 2) < round(p_min, 2) - 0.01 THEN
+        RAISE EXCEPTION 'Price of % is below its minimum sale price (%)', it->>'name', round(p_min, 2);
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- Discount permission and the configured cashier cap (same rule the save function applies).
+  IF dtype = 'sale' AND total_disc > 0.005 THEN
+    IF NOT has_disc THEN need_disc := true; END IF;
+    SELECT config INTO cfg FROM public.pos_settings WHERE workspace_id = ws;
+    maxd := nullif(coalesce(cfg, '{}'::jsonb)->'sales'->>'maxCashierDiscountPct', '')::numeric;
+    role := public.pos_role(uid);
+    IF maxd IS NOT NULL AND role NOT IN ('admin','manager') AND disc > round((sub * maxd / 100) + 0.005, 2) THEN
+      RAISE EXCEPTION 'Discount exceeds the allowed maximum of %', maxd::text || '%';
+    END IF;
+  END IF;
+
+  -- Custom rates / discounts without the permission need a correct manager PIN sent with this bill.
+  IF need_price OR need_disc THEN
+    IF pin IS NULL THEN
+      IF need_price THEN RAISE EXCEPTION 'Rate change needs the edit-price permission or a manager PIN'; END IF;
+      RAISE EXCEPTION 'Discount permission required';
+    END IF;
+    IF NOT public.pos_verify_pin(pin) THEN RAISE EXCEPTION 'Incorrect manager PIN'; END IF;
+    PERFORM set_config('pos.pin_override', uid::text, true);
+  END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- >>> FILE: drizzle/migrations/0124_pos_unlinked_return_price_guard.sql <<<
+-- Bill-free (unlinked) sales returns: the refund rate is judged on the server.
+--   * up to the product's current sale price (coalesce(custom_sale_price, sale_price)): allowed as before
+--   * above it, or for a line with no catalog product: a valid manager PIN must come with the request
+--   * a product of another business is refused; totals/payments that disagree with the lines are refused
+--   * every PIN-approved return leaves an audit_log row (requested rate, approved rate, cashier, approval)
+-- Additive: the existing function is renamed (not rewritten) and a checking wrapper takes its name.
+-- Not applied automatically. Needs 0031 (and its 0102 numbering patch) already in place.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_save_unlinked_return(jsonb)') IS NULL AND to_regprocedure('public.pos_save_unlinked_return_unchecked(jsonb)') IS NULL THEN
+    RAISE EXCEPTION 'pos_save_unlinked_return is missing - check the database before applying 0124';
+  END IF;
+  IF to_regprocedure('public.pos_verify_pin(text)') IS NULL OR to_regclass('public.audit_log') IS NULL THEN
+    RAISE EXCEPTION 'pos_verify_pin / audit_log are missing - check the database before applying 0124';
+  END IF;
+END
+$pre$;
+
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_save_unlinked_return_unchecked(jsonb)') IS NULL THEN
+    ALTER FUNCTION public.pos_save_unlinked_return(jsonb) RENAME TO pos_save_unlinked_return_unchecked;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_save_unlinked_return_unchecked(jsonb) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_save_unlinked_return(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  cref uuid := nullif(_p->>'client_ref','')::uuid;
+  pin text := nullif(btrim(coalesce(_p->>'manager_pin','')), '');
+  it jsonb; pid uuid; qty numeric; rate numeric; price numeric; known boolean;
+  total numeric := 0; paid numeric := 0; need_pin boolean := false; why text := ''; lines jsonb := '[]'::jsonb;
+  pay jsonb; r jsonb;
+BEGIN
+  -- Same gate as the original, before anything is revealed about PINs or prices.
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) OR NOT public.pos_can('return_sale') THEN RAISE EXCEPTION 'Return permission required'; END IF;
+  -- A retry of a return that is already saved is answered by the save itself (duplicate).
+  IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN
+    RETURN public.pos_save_unlinked_return_unchecked(_p - 'manager_pin');
+  END IF;
+  IF jsonb_typeof(_p->'items') IS DISTINCT FROM 'array' OR jsonb_array_length(_p->'items') NOT BETWEEN 1 AND 300 THEN RAISE EXCEPTION 'Add 1 to 300 return items'; END IF;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(_p->'items') LOOP
+    qty := nullif(it->>'qty','')::numeric; rate := nullif(it->>'rate','')::numeric;
+    IF qty IS NULL OR rate IS NULL OR qty <= 0 OR rate < 0 THEN RAISE EXCEPTION 'Invalid return item'; END IF;
+    pid := nullif(it->>'product_id','')::uuid;
+    price := NULL; known := false;
+    IF pid IS NOT NULL THEN
+      SELECT coalesce(p.custom_sale_price, p.sale_price), true INTO price, known
+        FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND p.scope = 'pos';
+      IF NOT coalesce(known, false) THEN
+        IF EXISTS (SELECT 1 FROM public.products WHERE id = pid) THEN RAISE EXCEPTION 'Product does not belong to this business'; END IF;
+        known := false;
+      END IF;
+    END IF;
+    IF NOT known THEN
+      need_pin := true; why := 'Return of an item without a catalog product needs a manager PIN';
+    ELSIF rate > coalesce(price, 0) + 0.005 THEN
+      need_pin := true; IF why = '' THEN why := 'Refund above the current sale price needs a manager PIN'; END IF;
+    END IF;
+    total := total + round(qty * rate, 2);
+    lines := lines || jsonb_build_object('product_id', pid, 'name', it->>'name', 'qty', qty, 'requested_rate', rate,
+                                         'current_sale_price', price, 'approved_rate', rate, 'above_price', known AND rate > coalesce(price, 0) + 0.005);
+  END LOOP;
+  total := round(total, 2);
+
+  -- Figures the client may add must agree with the lines (the amounts that are saved are always the server's own).
+  IF coalesce(nullif(_p->>'total',''), nullif(_p->>'grand_total',''), '') <> '' AND abs(coalesce(nullif(_p->>'total',''), _p->>'grand_total')::numeric - total) > 0.02 THEN
+    RAISE EXCEPTION 'Bill total does not match its items';
+  END IF;
+  IF jsonb_typeof(_p->'payments') = 'array' THEN
+    FOR pay IN SELECT * FROM jsonb_array_elements(_p->'payments') LOOP
+      IF coalesce(nullif(pay->>'amount','')::numeric, 0) < 0 THEN RAISE EXCEPTION 'Invalid amount: negative values are not allowed'; END IF;
+      paid := paid + coalesce(nullif(pay->>'amount','')::numeric, 0);
+    END LOOP;
+    IF jsonb_array_length(_p->'payments') > 0 AND abs(paid - total) > 0.02 THEN RAISE EXCEPTION 'Refund amount does not match the returned items'; END IF;
+  END IF;
+
+  IF need_pin THEN
+    IF pin IS NULL THEN RAISE EXCEPTION '%', why; END IF;
+    IF NOT public.pos_verify_pin(pin) THEN RAISE EXCEPTION 'Incorrect manager PIN'; END IF;
+  END IF;
+
+  r := public.pos_save_unlinked_return_unchecked(_p - 'manager_pin');
+
+  IF need_pin AND NOT coalesce((r->>'duplicate')::boolean, false) THEN
+    -- The PIN is the business's shared manager PIN, so it proves "a manager approved" but not which one.
+    INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+    VALUES (ws, 'return_rate_override', 'pos_return', nullif(r->>'id','')::uuid,
+            jsonb_build_object('number', r->>'number', 'total', total, 'cashier_user_id', uid, 'approved_by', 'manager PIN (shared business PIN)',
+                               'reason', why, 'lines', lines), uid);
+  END IF;
+  RETURN r;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION public.pos_save_unlinked_return(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_unlinked_return(jsonb) TO authenticated;
+
+-- >>> FILE: drizzle/migrations/0125_pos_pin_bruteforce_guard.sql <<<
+-- H2: server-side brute-force protection for the manager PIN (pos_settings.pin_hash). Additive.
+--
+-- Policy (per business AND per signed-in user):
+--   * 5 wrong PINs in a row are free; every further wrong PIN locks THAT USER for 1, 2, 4, 8, 16, 32 minutes, then 60 minutes.
+--   * While locked, even the correct PIN is refused (so a lock cannot be used to test guesses) and the lock is not extended.
+--   * A correct PIN resets that user's counter. An idle user's counter also resets after 12 hours without failures.
+--   * Business-wide backstop: 40 wrong PINs from all users inside 15 minutes pause PIN checks for the business for 5 minutes.
+--     One user alone cannot reach it (he is locked after a handful), so one bad actor cannot lock the business out.
+--   * A manager with 'manage_users' can clear locks (pos_pin_clear_lockout).
+-- Failure counters must survive the sale/return that failed. A raised exception rolls back everything, so a wrong PIN is
+-- RETURNED as {error, pin_rejected:true} by the save functions (and as false by pos_verify_pin), never raised.
+-- Concurrency: attempts of one user are serialised by an advisory lock + a row lock; the business counter is one atomic upsert.
+-- Needs 0122, 0123 and 0124. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_save_sale_unchecked(jsonb)') IS NULL OR to_regprocedure('public.pos_check_return_payload(jsonb)') IS NULL
+     OR to_regprocedure('public.pos_save_unlinked_return_unchecked(jsonb)') IS NULL THEN
+    RAISE EXCEPTION '0122, 0123 and 0124 must be applied before 0125';
+  END IF;
+  IF to_regprocedure('public.pos_verify_pin(text)') IS NULL OR to_regclass('public.audit_log') IS NULL OR to_regprocedure('public.pos_cancel_sale_core(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION 'pos_verify_pin / audit_log / pos_cancel_sale_core are missing - check the database before applying 0125';
+  END IF;
+END
+$pre$;
+
+-- 1) Counters. No PIN and no hash is ever stored here. user_id = all zeros is the business-wide row.
+CREATE TABLE IF NOT EXISTS public.pos_pin_guard (
+  workspace_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  fails integer NOT NULL DEFAULT 0,
+  last_fail_at timestamptz,
+  window_start timestamptz,
+  locked_until timestamptz,
+  lock_logged boolean NOT NULL DEFAULT false,
+  lockouts integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (workspace_id, user_id)
+);
+ALTER TABLE public.pos_pin_guard ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pos_pin_guard FROM PUBLIC, anon, authenticated;
+
+-- 2) Message for a refused attempt ('wrong' or 'locked:<seconds>'). Says nothing about how close a guess was.
+CREATE OR REPLACE FUNCTION public.pos_pin_message(_status text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$
+  SELECT CASE WHEN _status LIKE 'locked:%'
+    THEN 'Manager PIN is locked for ' || greatest(1, ceil(split_part(_status, ':', 2)::numeric / 60))::int || ' minute(s) after too many wrong attempts'
+    ELSE 'Incorrect manager PIN' END
+$$;
+REVOKE ALL ON FUNCTION public.pos_pin_message(text) FROM PUBLIC, anon, authenticated;
+
+-- 3) The one place a manager PIN is checked. Returns 'ok' | 'wrong' | 'locked:<seconds>' | 'nopin' | 'denied'. Never raises on a wrong PIN.
+CREATE OR REPLACE FUNCTION public.pos_pin_attempt(_pin text)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  nil constant uuid := '00000000-0000-0000-0000-000000000000';
+  t timestamptz := clock_timestamp();
+  g public.pos_pin_guard%rowtype;
+  h text; nf integer; secs integer; lock_to timestamptz; agg_fails integer; agg_lock timestamptz;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RETURN 'denied'; END IF;
+  -- One attempt at a time per user: the advisory lock queues parallel requests, the row lock protects the counter.
+  PERFORM pg_advisory_xact_lock(hashtextextended('pos_pin:' || ws::text || ':' || uid::text, 0));
+  INSERT INTO public.pos_pin_guard(workspace_id, user_id) VALUES (ws, uid) ON CONFLICT DO NOTHING;
+  SELECT * INTO g FROM public.pos_pin_guard WHERE workspace_id = ws AND user_id = uid FOR UPDATE;
+
+  IF g.fails > 0 AND g.last_fail_at IS NOT NULL AND g.last_fail_at < t - interval '12 hours' THEN
+    UPDATE public.pos_pin_guard SET fails = 0, locked_until = NULL, lock_logged = false WHERE workspace_id = ws AND user_id = uid;
+    g.fails := 0; g.locked_until := NULL;
+  END IF;
+
+  IF g.locked_until IS NOT NULL AND g.locked_until > t THEN
+    IF NOT g.lock_logged THEN
+      UPDATE public.pos_pin_guard SET lock_logged = true WHERE workspace_id = ws AND user_id = uid;
+      INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+      VALUES (ws, 'pin_blocked', 'pos_pin', jsonb_build_object('locked_until', g.locked_until), uid);
+    END IF;
+    RETURN 'locked:' || ceil(extract(epoch FROM g.locked_until - t))::int;
+  END IF;
+  SELECT locked_until INTO agg_lock FROM public.pos_pin_guard WHERE workspace_id = ws AND user_id = nil;
+  IF agg_lock IS NOT NULL AND agg_lock > t THEN RETURN 'locked:' || ceil(extract(epoch FROM agg_lock - t))::int; END IF;
+
+  SELECT pin_hash INTO h FROM public.pos_settings WHERE workspace_id = ws;
+  IF h IS NULL THEN RETURN 'nopin'; END IF;  -- nothing to guess, nothing to count
+
+  IF coalesce(_pin, '') <> '' AND extensions.crypt(_pin, h) = h THEN
+    IF g.fails > 0 OR g.locked_until IS NOT NULL THEN
+      UPDATE public.pos_pin_guard SET fails = 0, locked_until = NULL, lock_logged = false WHERE workspace_id = ws AND user_id = uid;
+    END IF;
+    RETURN 'ok';
+  END IF;
+
+  -- Wrong PIN.
+  nf := g.fails + 1;
+  secs := CASE WHEN nf >= 6 THEN least(3600, 60 * (1 << least(nf - 6, 6))) ELSE 0 END;
+  lock_to := CASE WHEN secs > 0 THEN t + make_interval(secs => secs) ELSE NULL END;
+  UPDATE public.pos_pin_guard SET fails = nf, last_fail_at = t, locked_until = lock_to, lock_logged = false,
+         lockouts = lockouts + CASE WHEN secs > 0 THEN 1 ELSE 0 END
+   WHERE workspace_id = ws AND user_id = uid;
+  INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+  VALUES (ws, 'pin_failed', 'pos_pin', jsonb_build_object('attempt', nf, 'locked_seconds', secs), uid);
+
+  -- Business-wide backstop (atomic upsert).
+  INSERT INTO public.pos_pin_guard(workspace_id, user_id, fails, window_start, last_fail_at) VALUES (ws, nil, 1, t, t)
+  ON CONFLICT (workspace_id, user_id) DO UPDATE SET
+    fails = CASE WHEN public.pos_pin_guard.window_start IS NULL OR public.pos_pin_guard.window_start < t - interval '15 minutes' THEN 1 ELSE public.pos_pin_guard.fails + 1 END,
+    window_start = CASE WHEN public.pos_pin_guard.window_start IS NULL OR public.pos_pin_guard.window_start < t - interval '15 minutes' THEN t ELSE public.pos_pin_guard.window_start END,
+    last_fail_at = t
+  RETURNING fails INTO agg_fails;
+  IF agg_fails >= 40 THEN
+    UPDATE public.pos_pin_guard SET locked_until = t + interval '5 minutes', fails = 0, window_start = NULL WHERE workspace_id = ws AND user_id = nil;
+    INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+    VALUES (ws, 'pin_business_cooldown', 'pos_pin', jsonb_build_object('minutes', 5), uid);
+  END IF;
+  RETURN 'wrong';
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_pin_attempt(text) FROM PUBLIC, anon, authenticated;
+
+-- 4) Existing entry point keeps its name and boolean result, now guarded. VOLATILE because it records failures.
+CREATE OR REPLACE FUNCTION public.pos_verify_pin(_pin text)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+BEGIN
+  RETURN public.pos_pin_attempt(_pin) = 'ok';
+END
+$function$;
+
+-- Same check for screens that want to say "locked" instead of "incorrect".
+CREATE OR REPLACE FUNCTION public.pos_pin_check(_pin text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE st text := public.pos_pin_attempt(_pin);
+BEGIN
+  RETURN CASE WHEN st = 'ok' THEN jsonb_build_object('ok', true)
+              WHEN st LIKE 'locked:%' THEN jsonb_build_object('ok', false, 'locked', true, 'retry_after', split_part(st, ':', 2)::int)
+              ELSE jsonb_build_object('ok', false) END;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_pin_check(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_pin_check(text) TO authenticated;
+
+-- The sale check: PIN failures are reported, not raised (body otherwise identical to 0123).
+CREATE OR REPLACE FUNCTION public.pos_check_sale_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  dtype text := coalesce(_p->>'doc_type','sale');
+  ui jsonb := CASE WHEN jsonb_typeof(_p->'ui') = 'object' THEN _p->'ui' ELSE '{}'::jsonb END;
+  it jsonb; fld jsonb; pid uuid;
+  p_sale numeric; p_csale numeric; p_wp numeric; p_wmq numeric; p_p100 numeric; p_c100 numeric; p_p250 numeric; p_c250 numeric; p_p500 numeric; p_c500 numeric; p_min numeric;
+  qty numeric; rt_rate numeric; ld numeric; tp numeric; ta numeric; lt numeric; gross numeric; rt text; v numeric; pct numeric;
+  s_sub numeric := 0; s_tax numeric := 0; s_ld numeric := 0;
+  gt numeric; sub numeric; disc numeric; tax_t numeric; deliv numeric;
+  bill_disc numeric; core numeric; declared numeric := 0; f numeric := 1; total_disc numeric;
+  has_price boolean; has_disc boolean; need_price boolean := false; need_disc boolean := false;
+  pin text := nullif(btrim(coalesce(_p->>'manager_pin','')), '');
+  src uuid := nullif(_p->>'convert_from_id','')::uuid;
+  cid uuid := nullif(_p->>'customer_id','')::uuid;
+  phone text := right(regexp_replace(coalesce(_p->>'customer_phone',''), '\D', '', 'g'), 10);
+  cref uuid := nullif(_p->>'client_ref','')::uuid;
+  minon boolean; creditchk boolean; allowed boolean; base numeric; maxd numeric; cfg jsonb; role text; paid numeric := 0; credit_min numeric;
+  tol constant numeric := 0.011;
+  pst text; p_unit text; sq numeric; f_stock numeric; rate_cust uuid;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  IF dtype NOT IN ('sale','quotation','held','return') THEN RETURN; END IF;
+  -- A retry of a bill that is already saved is answered by the save itself (duplicate), not re-judged.
+  IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN RETURN; END IF;
+
+  -- Returns are checked against the invoice they refer to (rates, quantities, stock, refund total and customer).
+  IF dtype = 'return' THEN PERFORM public.pos_check_return_payload(_p); RETURN; END IF;
+
+  gt := coalesce(nullif(_p->>'grand_total','')::numeric, 0);
+  sub := coalesce(nullif(_p->>'subtotal','')::numeric, 0);
+  disc := coalesce(nullif(_p->>'discount_total','')::numeric, 0);
+  tax_t := coalesce(nullif(_p->>'tax_total','')::numeric, 0);
+  deliv := coalesce(nullif(_p->>'delivery','')::numeric, 0);
+  IF least(gt, sub, disc, tax_t, deliv) < 0 THEN RAISE EXCEPTION 'Invalid amount: negative values are not allowed'; END IF;
+  IF jsonb_typeof(coalesce(_p->'items','[]'::jsonb)) <> 'array' THEN RAISE EXCEPTION 'Invalid amount: items must be a list'; END IF;
+
+  has_price := public.pos_can('edit_price');
+  has_disc := public.pos_can('apply_discount');
+  minon := NOT EXISTS (SELECT 1 FROM public.workspace_subscriptions w WHERE w.workspace_id = public.firm_root(ws)
+                       AND (w.features_off ? 'billing' OR w.features_off ? 'detail:billing:minimum-sale-price'));
+  creditchk := NOT EXISTS (SELECT 1 FROM public.workspace_subscriptions w WHERE w.workspace_id = public.firm_root(ws)
+                       AND (w.features_off ? 'billing' OR w.features_off ? 'detail:billing:credit-charge-on-remaining-amount'));
+
+  -- Pass 1: line arithmetic (same rounding as the browser: half-up to 2 decimals).
+  FOR it IN SELECT * FROM jsonb_array_elements(coalesce(_p->'items','[]'::jsonb)) LOOP
+    qty := nullif(it->>'qty','')::numeric; rt_rate := nullif(it->>'rate','')::numeric; lt := nullif(it->>'line_total','')::numeric;
+    ld := coalesce(nullif(it->>'discount','')::numeric, 0); tp := coalesce(nullif(it->>'tax_percent','')::numeric, 0); ta := coalesce(nullif(it->>'tax_amount','')::numeric, 0);
+    IF qty IS NULL OR rt_rate IS NULL OR lt IS NULL THEN RAISE EXCEPTION 'Invalid line: quantity, rate and line total are required (%)', it->>'name'; END IF;
+    IF least(qty, rt_rate, lt, ld, ta, tp) < 0 OR tp > 100 THEN RAISE EXCEPTION 'Invalid line: negative or impossible value (%)', it->>'name'; END IF;
+    IF ld > rt_rate * qty + 0.005 THEN RAISE EXCEPTION 'Invalid line: discount is more than the line amount (%)', it->>'name'; END IF;
+    gross := round(greatest(0, rt_rate * qty - ld), 2);
+    IF NOT ((abs(ta - round(gross * tp / 100, 2)) <= tol AND abs(lt - round(gross + ta, 2)) <= tol)
+         OR (abs(ta - round(gross * tp / (100 + tp), 2)) <= tol AND abs(lt - gross) <= tol)) THEN
+      RAISE EXCEPTION 'Line total does not match rate x quantity for %', it->>'name';
+    END IF;
+    s_sub := s_sub + (lt - ta); s_tax := s_tax + ta; s_ld := s_ld + ld;
+  END LOOP;
+
+  IF abs(sub - s_sub) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (subtotal)'; END IF;
+  IF abs(tax_t - s_tax) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (tax)'; END IF;
+  bill_disc := greatest(0, disc - s_ld);
+  IF disc + 0.02 < s_ld THEN RAISE EXCEPTION 'Bill total does not match its items (discount)'; END IF;
+  IF bill_disc > s_sub + s_tax + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the bill total'; END IF;
+  total_disc := s_ld + bill_disc;
+  IF s_sub + s_tax > 0 THEN f := 1 - least(bill_disc, s_sub + s_tax) / (s_sub + s_tax); END IF;
+
+  -- Percentage / fixed bill discount, as entered on the bill.
+  IF ui->>'discType' = 'pct' AND coalesce(ui->>'billDiscount','') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+    pct := (ui->>'billDiscount')::numeric;
+    IF pct > 100 THEN RAISE EXCEPTION 'Discount exceeds 100 percent'; END IF;
+    IF bill_disc > round((s_sub + s_tax) * pct / 100, 2) + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the percentage entered'; END IF;
+  ELSIF ui->>'discType' = 'amt' AND coalesce(ui->>'billDiscount','') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+    IF bill_disc > (ui->>'billDiscount')::numeric + 0.02 THEN RAISE EXCEPTION 'Discount exceeds the amount entered'; END IF;
+  END IF;
+
+  -- Charges the bill lists itself (custom invoice charges, credit charge): the only thing allowed on top of the items.
+  FOR fld IN SELECT * FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ui->'customFields') = 'array' THEN ui->'customFields' ELSE '[]'::jsonb END) LOOP
+    IF coalesce(fld->>'show','true') <> 'false' AND coalesce(fld->>'addToTotal','false') = 'true'
+       AND replace(coalesce(fld->>'value',''), ',', '') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$' THEN
+      v := replace(fld->>'value', ',', '')::numeric;
+      IF v > 0 THEN declared := declared + v; END IF;
+    END IF;
+  END LOOP;
+  core := s_sub + s_tax - bill_disc + deliv;
+  IF abs(gt - (core + declared)) > 0.02 THEN RAISE EXCEPTION 'Bill total does not match its items (grand total)'; END IF;
+
+  -- Credit charge cannot be understated when the bill switched it on.
+  IF dtype = 'sale' AND creditchk AND jsonb_typeof(ui->'creditTax') = 'object' AND (ui->'creditTax'->>'enabled') = 'true' THEN
+    pct := coalesce(nullif(ui->'creditTax'->>'percent','')::numeric, 0);
+    IF pct < 0 OR pct > 100 THEN RAISE EXCEPTION 'Invalid amount: credit charge percent'; END IF;
+    SELECT coalesce(sum(greatest(coalesce(nullif(x->>'amount','')::numeric, 0), 0)), 0) INTO paid
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_p->'payments') = 'array' THEN _p->'payments' ELSE '[]'::jsonb END) x WHERE x->>'method' <> 'Credit';
+    credit_min := round(greatest(0, core - paid) * pct / 100, 2);
+    IF declared + 0.02 < credit_min THEN RAISE EXCEPTION 'Bill total does not match its items (credit charge)'; END IF;
+  END IF;
+
+  -- Whose "last rate" may be used: only the saved customer this bill will really be posted to, in this business.
+  -- An id must belong to this business; a phone number only counts through the same lookup the save uses to link the bill.
+  rate_cust := NULL;
+  IF cid IS NOT NULL THEN
+    SELECT c.id INTO rate_cust FROM public.customers c WHERE c.id = cid AND c.workspace_id = ws;
+    IF rate_cust IS NULL THEN RAISE EXCEPTION 'Customer does not belong to this business'; END IF;
+  ELSIF length(regexp_replace(coalesce(_p->>'customer_phone',''), '\D', '', 'g')) >= 10 THEN
+    rate_cust := public.pos_find_customer(ws, regexp_replace(_p->>'customer_phone', '\D', '', 'g'));
+  END IF;
+
+  -- Pass 2: products, rates, stock quantities and minimum prices.
+  FOR it IN SELECT * FROM jsonb_array_elements(coalesce(_p->'items','[]'::jsonb)) LOOP
+    qty := (it->>'qty')::numeric; rt_rate := (it->>'rate')::numeric; ld := coalesce(nullif(it->>'discount','')::numeric, 0);
+    rt := coalesce(nullif(it->>'rate_type',''), 'sale');
+    pid := nullif(it->>'product_id','')::uuid;
+    p_sale := NULL; p_csale := NULL; p_wp := NULL; p_wmq := NULL; p_p100 := NULL; p_c100 := NULL; p_p250 := NULL; p_c250 := NULL; p_p500 := NULL; p_c500 := NULL; p_min := NULL; p_unit := NULL;
+    IF pid IS NOT NULL THEN
+      SELECT p.sale_price, p.custom_sale_price, p.wholesale_price, p.wholesale_min_qty, p.p100_staff_price, p.custom_p100_price,
+             p.p250_staff_price, p.custom_p250_price, p.p500_staff_price, p.custom_p500_price, p.min_sale_price, p.unit
+        INTO p_sale, p_csale, p_wp, p_wmq, p_p100, p_c100, p_p250, p_c250, p_p500, p_c500, p_min, p_unit FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND p.scope = 'pos';
+      IF NOT FOUND THEN
+        IF EXISTS (SELECT 1 FROM public.products WHERE id = pid) THEN RAISE EXCEPTION 'Product does not belong to this business'; END IF;
+        pid := NULL; -- a product that no longer exists is a typed line, like before
+      END IF;
+    END IF;
+
+    -- Stock quantity: what leaves the shelf can never be less than qty x pack size. A staff pack rate (100g/250g/500g)
+    -- of a kg/litre product removes qty x grams/1000; everything else removes qty. More than that is a free quantity
+    -- (Quick POS "Free qty"), so only a shortfall, a negative or a missing value is refused.
+    sq := nullif(it->>'stock_qty','')::numeric;
+    IF sq IS NOT NULL AND (sq < 0 OR sq > 1000000000) THEN RAISE EXCEPTION 'Invalid line: impossible stock quantity (%)', it->>'name'; END IF;
+    IF pid IS NOT NULL THEN
+      f_stock := 1;
+      IF rt IN ('p100','p250','p500') AND lower(btrim(coalesce(p_unit,''))) ~ 'kg|kilo|ltr|litre|liter|^l$' THEN f_stock := substring(rt from 2)::numeric / 1000; END IF;
+      IF sq IS NULL OR sq + 0.0011 < qty * f_stock THEN
+        RAISE EXCEPTION 'Invalid line: stock quantity does not match the quantity sold (%)', it->>'name';
+      END IF;
+    END IF;
+
+    IF NOT has_price THEN
+      IF pid IS NULL THEN
+        need_price := true;
+      ELSE
+        base := CASE rt WHEN 'p100' THEN coalesce(p_c100, p_p100)
+                        WHEN 'p250' THEN coalesce(p_c250, p_p250)
+                        WHEN 'p500' THEN coalesce(p_c500, p_p500)
+                        ELSE coalesce(p_csale, p_sale) END;
+        allowed := base IS NOT NULL AND abs(round(rt_rate, 2) - round(base, 2)) <= 0.005;
+        IF NOT allowed AND rt NOT IN ('p100','p250','p500') AND coalesce(p_wp, 0) > 0 AND coalesce(p_wmq, 0) > 0 AND qty >= p_wmq THEN
+          allowed := abs(round(rt_rate, 2) - round(p_wp, 2)) <= 0.005;
+        END IF;
+        IF NOT allowed THEN
+          allowed := EXISTS (SELECT 1 FROM public.pos_price_history h WHERE h.workspace_id = ws AND h.product_id = pid
+                               AND h.changed_at > now() - interval '7 days' AND abs(round(rt_rate, 2) - round(h.price, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed AND src IS NOT NULL THEN
+          allowed := EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                              WHERE s.id = src AND s.workspace_id = ws AND lower(btrim(i.name)) = lower(btrim(it->>'name'))
+                                AND abs(round(i.rate, 2) - round(rt_rate, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed AND rate_cust IS NOT NULL THEN
+          allowed := EXISTS (
+            SELECT 1 FROM public.pos_sale_items i
+            WHERE i.sale_id IN (SELECT s.id FROM public.pos_sales s
+                                 WHERE s.workspace_id = ws AND s.doc_type = 'sale' AND s.status <> 'cancelled'
+                                   AND s.customer_id = rate_cust
+                                 ORDER BY s.created_at DESC LIMIT 60)
+              AND lower(btrim(i.name)) = lower(btrim(it->>'name')) AND abs(round(i.rate, 2) - round(rt_rate, 2)) <= 0.005);
+        END IF;
+        IF NOT allowed THEN need_price := true; END IF;
+      END IF;
+    END IF;
+
+    -- Minimum sale price applies to everyone, after line discount and the bill discount's share.
+    IF minon AND pid IS NOT NULL AND rt = 'sale' AND coalesce(p_min, 0) > 0 AND qty > 0 THEN
+      IF round(greatest(0, rt_rate * qty - ld) / qty * f, 2) < round(p_min, 2) - 0.01 THEN
+        RAISE EXCEPTION 'Price of % is below its minimum sale price (%)', it->>'name', round(p_min, 2);
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- Discount permission and the configured cashier cap (same rule the save function applies).
+  IF dtype = 'sale' AND total_disc > 0.005 THEN
+    IF NOT has_disc THEN need_disc := true; END IF;
+    SELECT config INTO cfg FROM public.pos_settings WHERE workspace_id = ws;
+    maxd := nullif(coalesce(cfg, '{}'::jsonb)->'sales'->>'maxCashierDiscountPct', '')::numeric;
+    role := public.pos_role(uid);
+    IF maxd IS NOT NULL AND role NOT IN ('admin','manager') AND disc > round((sub * maxd / 100) + 0.005, 2) THEN
+      RAISE EXCEPTION 'Discount exceeds the allowed maximum of %', maxd::text || '%';
+    END IF;
+  END IF;
+
+  -- Custom rates / discounts without the permission need a correct manager PIN sent with this bill.
+  IF need_price OR need_disc THEN
+    -- Already verified earlier in this same request (the outer save function checks first): nothing more to ask.
+    IF coalesce(current_setting('pos.pin_override', true), '') = uid::text THEN RETURN; END IF;
+    IF pin IS NULL THEN
+      IF need_price THEN RAISE EXCEPTION 'Rate change needs the edit-price permission or a manager PIN'; END IF;
+      RAISE EXCEPTION 'Discount permission required';
+    END IF;
+    -- A wrong or locked PIN is reported through pos.pin_rejected instead of raising: an exception would roll back
+    -- the failure counter that pos_pin_attempt just wrote. The save functions turn it into an error result.
+    pst := public.pos_pin_attempt(pin);
+    IF pst = 'ok' THEN
+      PERFORM set_config('pos.pin_override', uid::text, true);
+    ELSE
+      PERFORM set_config('pos.pin_rejected', public.pos_pin_message(pst), true);
+    END IF;
+  END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- Bill-free returns (0124 body, PIN failure returned instead of raised).
+CREATE OR REPLACE FUNCTION public.pos_save_unlinked_return(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  cref uuid := nullif(_p->>'client_ref','')::uuid;
+  pin text := nullif(btrim(coalesce(_p->>'manager_pin','')), '');
+  it jsonb; pid uuid; qty numeric; rate numeric; price numeric; known boolean;
+  total numeric := 0; paid numeric := 0; need_pin boolean := false; why text := ''; lines jsonb := '[]'::jsonb;
+  pay jsonb; r jsonb; pst text;
+BEGIN
+  -- Same gate as the original, before anything is revealed about PINs or prices.
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) OR NOT public.pos_can('return_sale') THEN RAISE EXCEPTION 'Return permission required'; END IF;
+  -- A retry of a return that is already saved is answered by the save itself (duplicate).
+  IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN
+    RETURN public.pos_save_unlinked_return_unchecked(_p - 'manager_pin');
+  END IF;
+  IF jsonb_typeof(_p->'items') IS DISTINCT FROM 'array' OR jsonb_array_length(_p->'items') NOT BETWEEN 1 AND 300 THEN RAISE EXCEPTION 'Add 1 to 300 return items'; END IF;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(_p->'items') LOOP
+    qty := nullif(it->>'qty','')::numeric; rate := nullif(it->>'rate','')::numeric;
+    IF qty IS NULL OR rate IS NULL OR qty <= 0 OR rate < 0 THEN RAISE EXCEPTION 'Invalid return item'; END IF;
+    pid := nullif(it->>'product_id','')::uuid;
+    price := NULL; known := false;
+    IF pid IS NOT NULL THEN
+      SELECT coalesce(p.custom_sale_price, p.sale_price), true INTO price, known
+        FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND p.scope = 'pos';
+      IF NOT coalesce(known, false) THEN
+        IF EXISTS (SELECT 1 FROM public.products WHERE id = pid) THEN RAISE EXCEPTION 'Product does not belong to this business'; END IF;
+        known := false;
+      END IF;
+    END IF;
+    IF NOT known THEN
+      need_pin := true; why := 'Return of an item without a catalog product needs a manager PIN';
+    ELSIF rate > coalesce(price, 0) + 0.005 THEN
+      need_pin := true; IF why = '' THEN why := 'Refund above the current sale price needs a manager PIN'; END IF;
+    END IF;
+    total := total + round(qty * rate, 2);
+    lines := lines || jsonb_build_object('product_id', pid, 'name', it->>'name', 'qty', qty, 'requested_rate', rate,
+                                         'current_sale_price', price, 'approved_rate', rate, 'above_price', known AND rate > coalesce(price, 0) + 0.005);
+  END LOOP;
+  total := round(total, 2);
+
+  -- Figures the client may add must agree with the lines (the amounts that are saved are always the server's own).
+  IF coalesce(nullif(_p->>'total',''), nullif(_p->>'grand_total',''), '') <> '' AND abs(coalesce(nullif(_p->>'total',''), _p->>'grand_total')::numeric - total) > 0.02 THEN
+    RAISE EXCEPTION 'Bill total does not match its items';
+  END IF;
+  IF jsonb_typeof(_p->'payments') = 'array' THEN
+    FOR pay IN SELECT * FROM jsonb_array_elements(_p->'payments') LOOP
+      IF coalesce(nullif(pay->>'amount','')::numeric, 0) < 0 THEN RAISE EXCEPTION 'Invalid amount: negative values are not allowed'; END IF;
+      paid := paid + coalesce(nullif(pay->>'amount','')::numeric, 0);
+    END LOOP;
+    IF jsonb_array_length(_p->'payments') > 0 AND abs(paid - total) > 0.02 THEN RAISE EXCEPTION 'Refund amount does not match the returned items'; END IF;
+  END IF;
+
+  IF need_pin THEN
+    IF pin IS NULL THEN RAISE EXCEPTION '%', why; END IF;
+    pst := public.pos_pin_attempt(pin);
+    IF pst <> 'ok' THEN
+      -- returned, not raised: raising would roll back the failure counter
+      RETURN jsonb_build_object('error', public.pos_pin_message(pst), 'pin_rejected', true);
+    END IF;
+  END IF;
+
+  r := public.pos_save_unlinked_return_unchecked(_p - 'manager_pin');
+
+  IF need_pin AND NOT coalesce((r->>'duplicate')::boolean, false) THEN
+    -- The PIN is the business's shared manager PIN, so it proves "a manager approved" but not which one.
+    INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+    VALUES (ws, 'return_rate_override', 'pos_return', nullif(r->>'id','')::uuid,
+            jsonb_build_object('number', r->>'number', 'total', total, 'cashier_user_id', uid, 'approved_by', 'manager PIN (shared business PIN)',
+                               'reason', why, 'lines', lines), uid);
+  END IF;
+  RETURN r;
+END
+$function$;
+
+REVOKE ALL ON FUNCTION public.pos_save_unlinked_return(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_unlinked_return(jsonb) TO authenticated;
+
+-- 6) Save entry points. They check FIRST (so a refused PIN is returned before anything is written, which also keeps the
+--    "edit an invoice" path from cancelling the old bill) and then run the original function.
+CREATE OR REPLACE FUNCTION public.pos_save_sale(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE r jsonb; rej text;
+BEGIN
+  PERFORM set_config('pos.pin_rejected', '', true);
+  PERFORM public.pos_check_sale_payload(_p);
+  rej := nullif(current_setting('pos.pin_rejected', true), '');
+  IF rej IS NOT NULL THEN
+    PERFORM set_config('pos.pin_rejected', '', true);
+    RETURN jsonb_build_object('error', rej, 'pin_rejected', true);
+  END IF;
+  r := public.pos_save_sale_unchecked(_p - 'manager_pin');
+  PERFORM set_config('pos.pin_override', '', true);
+  RETURN r;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.pos_save_doc_v3(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE r jsonb; rej text;
+BEGIN
+  PERFORM set_config('pos.pin_rejected', '', true);
+  PERFORM public.pos_check_sale_payload(_p);
+  rej := nullif(current_setting('pos.pin_rejected', true), '');
+  IF rej IS NOT NULL THEN
+    PERFORM set_config('pos.pin_rejected', '', true);
+    RETURN jsonb_build_object('error', rej, 'pin_rejected', true);
+  END IF;
+  IF coalesce(_p->>'doc_type','sale') = 'quotation' AND nullif(_p->>'convert_from_id','') IS NOT NULL THEN
+    r := public.pos_save_doc_v3_unchecked(_p - 'manager_pin');
+  ELSE
+    r := public.pos_save_doc_v3_unchecked(_p); -- pos_save_sale (checked) runs inside and sees the PIN already accepted
+  END IF;
+  PERFORM set_config('pos.pin_override', '', true);
+  RETURN r;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.pos_save_doc_v2(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE r jsonb; rej text;
+BEGIN
+  PERFORM set_config('pos.pin_rejected', '', true);
+  PERFORM public.pos_check_sale_payload(_p);
+  rej := nullif(current_setting('pos.pin_rejected', true), '');
+  IF rej IS NOT NULL THEN
+    PERFORM set_config('pos.pin_rejected', '', true);
+    RETURN jsonb_build_object('error', rej, 'pin_rejected', true);
+  END IF;
+  IF coalesce(_p->>'doc_type','sale') = 'quotation' AND nullif(_p->>'convert_from_id','') IS NOT NULL THEN
+    r := public.pos_save_doc_v2_unchecked(_p - 'manager_pin');
+  ELSE
+    r := public.pos_save_doc_v2_unchecked(_p);
+  END IF;
+  PERFORM set_config('pos.pin_override', '', true);
+  RETURN r;
+END $function$;
+
+REVOKE ALL ON FUNCTION public.pos_save_sale(jsonb), public.pos_save_doc_v3(jsonb), public.pos_save_doc_v2(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_sale(jsonb), public.pos_save_doc_v3(jsonb), public.pos_save_doc_v2(jsonb) TO authenticated;
+
+-- 7) Cancel with a manager PIN. The old function raised on a wrong PIN (which would roll the counter back), so it is
+--    closed to clients and replaced by one that returns the refusal.
+REVOKE EXECUTE ON FUNCTION public.pos_cancel_sale_pin(uuid, text, text) FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE FUNCTION public.pos_cancel_sale_with_pin(_id uuid, _reason text, _pin text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE st text := public.pos_pin_attempt(_pin);
+BEGIN
+  IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', public.pos_pin_message(st), 'pin_rejected', true); END IF;
+  PERFORM public.pos_cancel_sale_core(_id, coalesce(_reason, '') || ' (PIN override)');
+  RETURN jsonb_build_object('ok', true);
+END $function$;
+REVOKE ALL ON FUNCTION public.pos_cancel_sale_with_pin(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_cancel_sale_with_pin(uuid, text, text) TO authenticated;
+
+-- 8) Clear a lock (one user, or everything for the business when _user is null). Needs manage_users.
+CREATE OR REPLACE FUNCTION public.pos_pin_clear_lockout(_user uuid DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace();
+BEGIN
+  IF NOT public.pos_can('manage_users') THEN RAISE EXCEPTION 'Ijazat nahi'; END IF;
+  UPDATE public.pos_pin_guard SET fails = 0, locked_until = NULL, lock_logged = false, window_start = NULL
+   WHERE workspace_id = ws AND (_user IS NULL OR user_id = _user);
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+  VALUES (ws, 'pin_lock_cleared', 'pos_pin', _user, jsonb_build_object('scope', CASE WHEN _user IS NULL THEN 'business' ELSE 'user' END), auth.uid());
+END $function$;
+REVOKE ALL ON FUNCTION public.pos_pin_clear_lockout(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_pin_clear_lockout(uuid) TO authenticated;
+
+-- >>> FILE: drizzle/migrations/0126_pos_secret_pin_guards.sql <<<
+-- H2 hardening, part 2 (additive; applies after 0125):
+--   1. Manufacturing PIN  (pos_settings.mfg_pin_hash)  : failed attempts counted and locked out on the server
+--   2. Firm-switch PIN    (pos_firms.pin_hash)         : same, per target firm and user
+--   3. Manager-PIN changes: only the admin (owner) can set/clear it freely; anyone else with the 'settings' permission
+--      must prove the CURRENT manager PIN (itself guarded), and cannot create the first PIN
+--
+-- These PINs are different secrets with different meaning from the POS manager PIN, so they get their OWN counters
+-- (a locked manager PIN never locks manufacturing or firm switching, and the other way round):
+--   manufacturing : only an admin or a 'mfg_settings' user may even try; a correct PIN opens an 8-hour unlock for that user
+--   firm switch   : only the firm's owner may try; a correct PIN moves the signed-in owner into that firm
+-- Same lock ladder as 0125 (5 free wrong PINs, then 1,2,4,8,16,32,60 minutes; correct PIN refused while locked; 12 h idle reset;
+-- 40 wrong PINs by all users in 15 minutes pause that one secret for 5 minutes).
+-- A wrong PIN is RETURNED, never raised, so the failure counter commits.
+-- Needs 0125. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_pin_attempt(text)') IS NULL OR to_regclass('public.pos_pin_guard') IS NULL THEN
+    RAISE EXCEPTION '0125 must be applied before 0126';
+  END IF;
+  IF to_regprocedure('public.pos_verify_mfg_pin(text)') IS NULL OR to_regclass('public.pos_mfg_unlocks') IS NULL
+     OR to_regprocedure('public.pos_switch_firm(uuid,text)') IS NULL OR to_regclass('public.pos_firms') IS NULL
+     OR to_regprocedure('public.pos_save_settings(jsonb,text)') IS NULL OR to_regprocedure('public.pos_is_admin()') IS NULL THEN
+    RAISE EXCEPTION 'manufacturing / firm / settings PIN functions are missing - check the database before applying 0126';
+  END IF;
+END
+$pre$;
+
+-- 1) Counters for the two secrets. Never holds a PIN or hash.
+CREATE TABLE IF NOT EXISTS public.pos_secret_guard (
+  scope text NOT NULL CHECK (scope IN ('mfg', 'firm')),
+  subject_id uuid NOT NULL,              -- the business (mfg) or the target firm (firm)
+  user_id uuid NOT NULL,                 -- all zeros = backstop row for the whole subject
+  fails integer NOT NULL DEFAULT 0,
+  last_fail_at timestamptz,
+  window_start timestamptz,
+  locked_until timestamptz,
+  lock_logged boolean NOT NULL DEFAULT false,
+  lockouts integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (scope, subject_id, user_id)
+);
+ALTER TABLE public.pos_secret_guard ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pos_secret_guard FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_secret_message(_scope text, _status text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$
+  SELECT CASE WHEN _status LIKE 'locked:%'
+    THEN (CASE _scope WHEN 'mfg' THEN 'Manufacturing PIN' ELSE 'Firm PIN' END) || ' is locked for '
+         || greatest(1, ceil(split_part(_status, ':', 2)::numeric / 60))::int || ' minute(s) after too many wrong attempts'
+    ELSE (CASE _scope WHEN 'mfg' THEN 'Incorrect manufacturing PIN' ELSE 'Incorrect firm PIN' END) END
+$$;
+REVOKE ALL ON FUNCTION public.pos_secret_message(text, text) FROM PUBLIC, anon, authenticated;
+
+-- The caller has ALREADY decided that this user may try this secret; this only counts and compares.
+-- Returns 'ok' | 'wrong' | 'locked:<seconds>' | 'nopin' | 'denied'. Never raises on a wrong PIN.
+CREATE OR REPLACE FUNCTION public.pos_secret_attempt(_scope text, _subject uuid, _hash text, _pin text)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE
+  uid uuid := auth.uid();
+  nil constant uuid := '00000000-0000-0000-0000-000000000000';
+  t timestamptz := clock_timestamp();
+  g public.pos_secret_guard%rowtype;
+  nf integer; secs integer; lock_to timestamptz; agg_fails integer; agg_lock timestamptz;
+BEGIN
+  IF uid IS NULL OR _subject IS NULL OR _scope NOT IN ('mfg', 'firm') THEN RETURN 'denied'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('pos_secret:' || _scope || ':' || _subject::text || ':' || uid::text, 0));
+  INSERT INTO public.pos_secret_guard(scope, subject_id, user_id) VALUES (_scope, _subject, uid) ON CONFLICT DO NOTHING;
+  SELECT * INTO g FROM public.pos_secret_guard WHERE scope = _scope AND subject_id = _subject AND user_id = uid FOR UPDATE;
+
+  IF g.fails > 0 AND g.last_fail_at IS NOT NULL AND g.last_fail_at < t - interval '12 hours' THEN
+    UPDATE public.pos_secret_guard SET fails = 0, locked_until = NULL, lock_logged = false WHERE scope = _scope AND subject_id = _subject AND user_id = uid;
+    g.fails := 0; g.locked_until := NULL;
+  END IF;
+  IF g.locked_until IS NOT NULL AND g.locked_until > t THEN
+    IF NOT g.lock_logged THEN
+      UPDATE public.pos_secret_guard SET lock_logged = true WHERE scope = _scope AND subject_id = _subject AND user_id = uid;
+      INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+      VALUES (_subject, _scope || '_pin_blocked', 'pos_pin', jsonb_build_object('locked_until', g.locked_until), uid);
+    END IF;
+    RETURN 'locked:' || ceil(extract(epoch FROM g.locked_until - t))::int;
+  END IF;
+  SELECT locked_until INTO agg_lock FROM public.pos_secret_guard WHERE scope = _scope AND subject_id = _subject AND user_id = nil;
+  IF agg_lock IS NOT NULL AND agg_lock > t THEN RETURN 'locked:' || ceil(extract(epoch FROM agg_lock - t))::int; END IF;
+
+  IF _hash IS NULL THEN RETURN 'nopin'; END IF;
+  IF coalesce(_pin, '') <> '' AND extensions.crypt(_pin, _hash) = _hash THEN
+    IF g.fails > 0 OR g.locked_until IS NOT NULL THEN
+      UPDATE public.pos_secret_guard SET fails = 0, locked_until = NULL, lock_logged = false WHERE scope = _scope AND subject_id = _subject AND user_id = uid;
+    END IF;
+    RETURN 'ok';
+  END IF;
+
+  nf := g.fails + 1;
+  secs := CASE WHEN nf >= 6 THEN least(3600, 60 * (1 << least(nf - 6, 6))) ELSE 0 END;
+  lock_to := CASE WHEN secs > 0 THEN t + make_interval(secs => secs) ELSE NULL END;
+  UPDATE public.pos_secret_guard SET fails = nf, last_fail_at = t, locked_until = lock_to, lock_logged = false,
+         lockouts = lockouts + CASE WHEN secs > 0 THEN 1 ELSE 0 END
+   WHERE scope = _scope AND subject_id = _subject AND user_id = uid;
+  INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+  VALUES (_subject, _scope || '_pin_failed', 'pos_pin', jsonb_build_object('attempt', nf, 'locked_seconds', secs), uid);
+
+  INSERT INTO public.pos_secret_guard(scope, subject_id, user_id, fails, window_start, last_fail_at) VALUES (_scope, _subject, nil, 1, t, t)
+  ON CONFLICT (scope, subject_id, user_id) DO UPDATE SET
+    fails = CASE WHEN public.pos_secret_guard.window_start IS NULL OR public.pos_secret_guard.window_start < t - interval '15 minutes' THEN 1 ELSE public.pos_secret_guard.fails + 1 END,
+    window_start = CASE WHEN public.pos_secret_guard.window_start IS NULL OR public.pos_secret_guard.window_start < t - interval '15 minutes' THEN t ELSE public.pos_secret_guard.window_start END,
+    last_fail_at = t
+  RETURNING fails INTO agg_fails;
+  IF agg_fails >= 40 THEN
+    UPDATE public.pos_secret_guard SET locked_until = t + interval '5 minutes', fails = 0, window_start = NULL WHERE scope = _scope AND subject_id = _subject AND user_id = nil;
+    INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+    VALUES (_subject, _scope || '_pin_business_cooldown', 'pos_pin', jsonb_build_object('minutes', 5), uid);
+  END IF;
+  RETURN 'wrong';
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_secret_attempt(text, uuid, text, text) FROM PUBLIC, anon, authenticated;
+
+-- 2) Manufacturing PIN. Same name and boolean answer as before (so every caller keeps working); the 0114 rules are kept:
+--    only an admin or a mfg_settings user may try; no PIN set = open; a correct PIN opens an 8 hour unlock for that user.
+CREATE OR REPLACE FUNCTION public.pos_mfg_try(_pin text)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); h text; st text;
+BEGIN
+  IF ws IS NULL OR NOT (public.pos_is_admin() OR public.pos_can('mfg_settings')) THEN RETURN 'denied'; END IF;
+  SELECT mfg_pin_hash INTO h FROM public.pos_settings WHERE workspace_id = ws;
+  IF h IS NULL THEN RETURN 'ok'; END IF;
+  st := public.pos_secret_attempt('mfg', ws, h, _pin);
+  IF st = 'ok' THEN
+    INSERT INTO public.pos_mfg_unlocks(user_id, workspace_id, expires_at) VALUES (auth.uid(), ws, now() + interval '8 hours')
+    ON CONFLICT (user_id, workspace_id) DO UPDATE SET expires_at = EXCLUDED.expires_at;
+  END IF;
+  RETURN st;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_mfg_try(text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_verify_mfg_pin(_pin text)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+BEGIN
+  RETURN public.pos_mfg_try(_pin) = 'ok';
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.pos_mfg_pin_check(_pin text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE st text := public.pos_mfg_try(_pin);
+BEGIN
+  RETURN CASE WHEN st = 'ok' THEN jsonb_build_object('ok', true)
+              WHEN st LIKE 'locked:%' THEN jsonb_build_object('ok', false, 'locked', true, 'retry_after', split_part(st, ':', 2)::int)
+              ELSE jsonb_build_object('ok', false) END;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_mfg_pin_check(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_mfg_pin_check(text) TO authenticated;
+
+-- 3) Firm switch. The old function raised on a wrong PIN (which would undo the count), so it is closed to clients and
+--    replaced by one that returns the refusal. Same authorisation as 0073: the firm's owner only.
+REVOKE EXECUTE ON FUNCTION public.pos_switch_firm(uuid, text) FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE FUNCTION public.pos_switch_firm_guarded(_id uuid, _pin text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE uid uuid := auth.uid(); h text; st text;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'Sign in required'; END IF;
+  IF NOT (_id = uid AND EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = uid AND workspace_id = uid AND role = 'admin'))
+     AND NOT EXISTS (SELECT 1 FROM public.pos_firms WHERE id = _id AND owner_id = uid) THEN
+    RAISE EXCEPTION 'Firm not found';
+  END IF;
+  SELECT pin_hash INTO h FROM public.pos_firms WHERE id = _id;
+  IF h IS NOT NULL THEN
+    IF coalesce(_pin, '') = '' THEN RETURN jsonb_build_object('ok', false, 'error', 'Firm PIN required', 'pin_rejected', true); END IF;
+    st := public.pos_secret_attempt('firm', _id, h, _pin);
+    IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', public.pos_secret_message('firm', st), 'pin_rejected', true); END IF;
+  END IF;
+  UPDATE public.profiles SET workspace_id = _id WHERE id = uid;
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, created_by) VALUES (_id, 'switch', 'firm', _id, uid);
+  RETURN jsonb_build_object('ok', true);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_switch_firm_guarded(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_switch_firm_guarded(uuid, text) TO authenticated;
+
+-- 4) Manager-PIN changes.
+--    pos_save_settings keeps working for everything except the PIN: a PIN passed through it needs the admin (owner).
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_save_settings_unchecked(jsonb,text)') IS NULL THEN
+    ALTER FUNCTION public.pos_save_settings(jsonb, text) RENAME TO pos_save_settings_unchecked;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_save_settings_unchecked(jsonb, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_save_settings(_config jsonb, _pin text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+BEGIN
+  IF _pin IS NOT NULL AND NOT public.pos_is_admin() THEN
+    RAISE EXCEPTION 'Only the owner/admin can change the manager PIN here; use the PIN change that asks for the current PIN';
+  END IF;
+  PERFORM public.pos_save_settings_unchecked(_config, _pin);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_save_settings(jsonb, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_settings(jsonb, text) TO authenticated;
+
+--    Set / change / clear the manager PIN. Admin (owner): as before, no current PIN needed (so a forgotten PIN can be reset).
+--    Anyone else with 'settings': must give the current PIN (guarded like every manager-PIN check), and cannot create the first one.
+CREATE OR REPLACE FUNCTION public.pos_set_manager_pin(_new text, _current text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); uid uuid := auth.uid(); h text; st text; adm boolean := public.pos_is_admin(); clearing boolean := coalesce(_new, '') = '';
+BEGIN
+  IF ws IS NULL OR NOT public.pos_can('settings') THEN RAISE EXCEPTION 'Ijazat nahi'; END IF;
+  IF NOT clearing AND _new !~ '^\d{4,8}$' THEN RAISE EXCEPTION 'PIN 4-8 digits'; END IF;
+  SELECT pin_hash INTO h FROM public.pos_settings WHERE workspace_id = ws;
+  IF NOT adm THEN
+    IF h IS NULL THEN RAISE EXCEPTION 'Only the owner/admin can set the first manager PIN'; END IF;
+    st := public.pos_pin_attempt(_current);
+    IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', public.pos_pin_message(st), 'pin_rejected', true); END IF;
+  END IF;
+  INSERT INTO public.pos_settings(workspace_id, config, updated_by) VALUES (ws, '{}'::jsonb, uid) ON CONFLICT (workspace_id) DO NOTHING;
+  UPDATE public.pos_settings
+     SET pin_hash = CASE WHEN clearing THEN NULL ELSE extensions.crypt(_new, extensions.gen_salt('bf')) END, updated_at = now(), updated_by = uid
+   WHERE workspace_id = ws;
+  INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+  VALUES (ws, 'manager_pin_change', 'pos_settings', jsonb_build_object('cleared', clearing, 'by_admin', adm, 'verified_current', NOT adm), uid);
+  RETURN jsonb_build_object('ok', true);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_set_manager_pin(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_set_manager_pin(text, text) TO authenticated;
+
+-- 5) Lock clearing for the two new secrets (admin / owner). Manufacturing: admin of the business. Firm: the firm's owner.
+CREATE OR REPLACE FUNCTION public.pos_secret_clear_lockout(_scope text, _user uuid DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); uid uuid := auth.uid();
+BEGIN
+  IF _scope = 'mfg' THEN
+    IF NOT public.pos_is_admin() THEN RAISE EXCEPTION 'Ijazat nahi'; END IF;
+    UPDATE public.pos_secret_guard SET fails = 0, locked_until = NULL, lock_logged = false, window_start = NULL
+     WHERE scope = 'mfg' AND subject_id = ws AND (_user IS NULL OR user_id = _user);
+  ELSIF _scope = 'firm' THEN
+    -- the firm owner clears his own locks on the firms he owns
+    UPDATE public.pos_secret_guard SET fails = 0, locked_until = NULL, lock_logged = false, window_start = NULL
+     WHERE scope = 'firm' AND user_id IN (uid, '00000000-0000-0000-0000-000000000000')
+       AND (subject_id = uid OR subject_id IN (SELECT id FROM public.pos_firms WHERE owner_id = uid));
+  ELSE
+    RAISE EXCEPTION 'Unknown scope';
+  END IF;
+  INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+  VALUES (ws, _scope || '_pin_lock_cleared', 'pos_pin', jsonb_build_object('scope', CASE WHEN _user IS NULL THEN 'all' ELSE 'user' END), uid);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_secret_clear_lockout(text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_secret_clear_lockout(text, uuid) TO authenticated;
+
+-- >>> FILE: drizzle/migrations/0127_pos_firm_pin_reauth_audit_integrity.sql <<<
+-- H2 final decisions (additive; applies after 0126):
+--   1. Firm PIN change / removal needs the CURRENT Firm PIN (guarded like every PIN check). The old client-callable
+--      pos_set_firm_pin stays as an internal helper only.
+--   2. Forgotten Firm PIN: recovery needs a fresh owner re-authentication ticket. Tickets can ONLY be written by the
+--      server (service_role) after it re-checked the owner's password (+ MFA code when a factor is enrolled).
+--      A ticket is single-use, 5 minutes, bound to one user and one firm.
+--      The old "owner clears a firm lock without any PIN" route is closed (a stolen session could brute-force with it).
+--   3. Manufacturing PIN stays admin-only (pos_set_mfg_pin, unchanged - covered by tests).
+--   4/5. Manager PIN rules stay as 0126 made them (unchanged - covered by tests).
+--   6. Audit integrity: clients can no longer write 'pin_override' (or any trusted approval event) through pos_log_event.
+--      Trusted events are written only inside the server-side function that accepted the PIN.
+-- Needs 0126. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_secret_attempt(text,uuid,text,text)') IS NULL OR to_regclass('public.pos_secret_guard') IS NULL
+     OR to_regprocedure('public.pos_set_manager_pin(text,text)') IS NULL THEN
+    RAISE EXCEPTION '0126 must be applied before 0127';
+  END IF;
+  IF to_regprocedure('public.pos_set_firm_pin(uuid,text)') IS NULL OR to_regprocedure('public.pos_log_event(text,text,uuid,jsonb)') IS NULL
+     OR to_regprocedure('public.pos_check_sale_payload(jsonb)') IS NULL OR to_regprocedure('public.pos_cancel_sale_with_pin(uuid,text,text)') IS NULL THEN
+    RAISE EXCEPTION 'firm PIN / audit functions are missing - check the database before applying 0127';
+  END IF;
+END
+$pre$;
+
+-- ===== A) Audit integrity =====
+-- Trusted events are written by this internal helper only (not callable by clients).
+CREATE OR REPLACE FUNCTION public.pos_audit_trusted(_action text, _entity text, _entity_id uuid, _details jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+  VALUES (public.current_workspace(), _action, _entity, _entity_id, coalesce(_details, '{}'::jsonb) - 'pin' - 'password', auth.uid());
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_audit_trusted(text, text, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+
+-- Client-callable logger: ordinary app events only.
+CREATE OR REPLACE FUNCTION public.pos_log_event(_action text, _entity text, _entity_id uuid, _details jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_active_team_member(auth.uid()) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  IF _action NOT IN ('reprint','print','backup','export','print_error') THEN RAISE EXCEPTION 'Invalid event'; END IF;
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+  VALUES (public.current_workspace(), _action, left(coalesce(_entity,'app'),40), _entity_id, coalesce(_details,'{}'::jsonb) - 'password' - 'pin', auth.uid());
+END $$;
+REVOKE ALL ON FUNCTION public.pos_log_event(text,text,uuid,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_log_event(text,text,uuid,jsonb) TO authenticated;
+
+-- Unlock box: the approval is recorded only when the server accepted the PIN.
+CREATE OR REPLACE FUNCTION public.pos_pin_check(_pin text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE st text := public.pos_pin_attempt(_pin);
+BEGIN
+  IF st = 'ok' THEN PERFORM public.pos_audit_trusted('pin_override', 'pos', NULL, jsonb_build_object('via', 'unlock')); END IF;
+  RETURN CASE WHEN st = 'ok' THEN jsonb_build_object('ok', true)
+              WHEN st LIKE 'locked:%' THEN jsonb_build_object('ok', false, 'locked', true, 'retry_after', split_part(st, ':', 2)::int)
+              ELSE jsonb_build_object('ok', false) END;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_pin_check(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_pin_check(text) TO authenticated;
+
+-- Cancel with PIN.
+CREATE OR REPLACE FUNCTION public.pos_cancel_sale_with_pin(_id uuid, _reason text, _pin text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE st text := public.pos_pin_attempt(_pin);
+BEGIN
+  IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', public.pos_pin_message(st), 'pin_rejected', true); END IF;
+  PERFORM public.pos_cancel_sale_core(_id, coalesce(_reason, '') || ' (PIN override)');
+  PERFORM public.pos_audit_trusted('pin_override', 'pos_sale', _id, jsonb_build_object('via', 'cancel_sale'));
+  RETURN jsonb_build_object('ok', true);
+END $function$;
+REVOKE ALL ON FUNCTION public.pos_cancel_sale_with_pin(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_cancel_sale_with_pin(uuid, text, text) TO authenticated;
+
+-- Sale / invoice approvals: the check function that accepts the PIN is wrapped; one trusted row per transaction.
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_check_sale_payload_core(jsonb)') IS NULL THEN
+    ALTER FUNCTION public.pos_check_sale_payload(jsonb) RENAME TO pos_check_sale_payload_core;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload_core(jsonb) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_check_sale_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  PERFORM public.pos_check_sale_payload_core(_p);
+  IF nullif(btrim(coalesce(_p->>'manager_pin','')), '') IS NOT NULL
+     AND current_setting('pos.pin_override', true) = auth.uid()::text
+     AND coalesce(current_setting('pos.pin_audited', true), '') <> auth.uid()::text THEN
+    PERFORM set_config('pos.pin_audited', auth.uid()::text, true);
+    PERFORM public.pos_audit_trusted('pin_override', 'pos_sale', NULL, jsonb_build_object('via', 'sale_approval', 'doc_type', coalesce(_p->>'doc_type', 'sale')));
+  END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- ===== B) Firm PIN change needs the current Firm PIN =====
+REVOKE ALL ON FUNCTION public.pos_set_firm_pin(uuid, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_set_firm_pin_guarded(_firm uuid, _new text, _current text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE uid uuid := auth.uid(); h text; st text;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'Sign in required'; END IF;
+  IF NOT (_firm = uid AND EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = uid AND workspace_id = uid AND role = 'admin'))
+     AND NOT EXISTS (SELECT 1 FROM public.pos_firms WHERE id = _firm AND owner_id = uid) THEN
+    RAISE EXCEPTION 'Firm not found';
+  END IF;
+  IF coalesce(_new, '') <> '' AND _new !~ '^[0-9]{4,8}$' THEN RAISE EXCEPTION 'PIN must be 4 to 8 digits'; END IF;
+  SELECT pin_hash INTO h FROM public.pos_firms WHERE id = _firm;
+  IF h IS NOT NULL THEN
+    IF coalesce(_current, '') = '' THEN RETURN jsonb_build_object('ok', false, 'error', 'Current Firm PIN required', 'pin_rejected', true); END IF;
+    st := public.pos_secret_attempt('firm', _firm, h, _current);
+    IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', public.pos_secret_message('firm', st), 'pin_rejected', true); END IF;
+  END IF;
+  PERFORM public.pos_set_firm_pin(_firm, _new);
+  RETURN jsonb_build_object('ok', true);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_set_firm_pin_guarded(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_set_firm_pin_guarded(uuid, text, text) TO authenticated;
+
+-- ===== C) Owner re-authentication tickets + forgotten Firm PIN recovery =====
+CREATE TABLE IF NOT EXISTS public.pos_owner_reauth (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  purpose text NOT NULL CHECK (purpose IN ('firm_pin_reset')),
+  subject_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.pos_owner_reauth ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pos_owner_reauth FROM PUBLIC, anon, authenticated;
+
+-- Password-guess throttle kept by the server function (service_role only).
+CREATE TABLE IF NOT EXISTS public.pos_owner_reauth_guard (
+  user_id uuid PRIMARY KEY,
+  fails integer NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  last_fail_at timestamptz
+);
+ALTER TABLE public.pos_owner_reauth_guard ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.pos_owner_reauth_guard FROM PUBLIC, anon, authenticated;
+
+-- _event 'check' -> seconds still locked (0 = free); 'fail' -> count a failure; 'ok' -> reset.
+CREATE OR REPLACE FUNCTION public.pos_reauth_throttle(_user uuid, _event text)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE g public.pos_owner_reauth_guard%ROWTYPE;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('reauth:' || _user::text, 0));
+  INSERT INTO public.pos_owner_reauth_guard(user_id) VALUES (_user) ON CONFLICT DO NOTHING;
+  SELECT * INTO g FROM public.pos_owner_reauth_guard WHERE user_id = _user FOR UPDATE;
+  IF _event = 'ok' THEN
+    UPDATE public.pos_owner_reauth_guard SET fails = 0, locked_until = NULL WHERE user_id = _user; RETURN 0;
+  END IF;
+  IF g.locked_until IS NOT NULL AND g.locked_until > now() THEN RETURN ceil(extract(epoch FROM g.locked_until - now()))::int; END IF;
+  IF _event = 'fail' THEN
+    IF g.last_fail_at IS NOT NULL AND g.last_fail_at < now() - interval '1 hour' THEN g.fails := 0; END IF;
+    g.fails := g.fails + 1;
+    IF g.fails >= 5 THEN
+      UPDATE public.pos_owner_reauth_guard SET fails = 0, last_fail_at = now(), locked_until = now() + interval '15 minutes' WHERE user_id = _user;
+      RETURN 900;
+    END IF;
+    UPDATE public.pos_owner_reauth_guard SET fails = g.fails, last_fail_at = now(), locked_until = NULL WHERE user_id = _user;
+  END IF;
+  RETURN 0;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_reauth_throttle(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pos_reauth_throttle(uuid, text) TO service_role;
+
+-- Written by the server only, after password (+MFA) were verified. Replaces any older open ticket.
+CREATE OR REPLACE FUNCTION public.pos_reauth_issue(_user uuid, _purpose text, _subject uuid)
+RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE exp timestamptz := now() + interval '5 minutes';
+BEGIN
+  IF NOT (_subject = _user AND EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user AND workspace_id = _user AND role = 'admin'))
+     AND NOT EXISTS (SELECT 1 FROM public.pos_firms WHERE id = _subject AND owner_id = _user) THEN
+    RAISE EXCEPTION 'Firm not found';
+  END IF;
+  UPDATE public.pos_owner_reauth SET used_at = now() WHERE user_id = _user AND purpose = _purpose AND used_at IS NULL;
+  INSERT INTO public.pos_owner_reauth(user_id, purpose, subject_id, expires_at) VALUES (_user, _purpose, _subject, exp);
+  RETURN exp;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_reauth_issue(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pos_reauth_issue(uuid, text, uuid) TO service_role;
+
+-- Owner sets a NEW Firm PIN after recovery. Consumes the ticket atomically; no ticket = refused.
+CREATE OR REPLACE FUNCTION public.pos_reset_firm_pin(_firm uuid, _new text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+DECLARE uid uuid := auth.uid();
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'Sign in required'; END IF;
+  IF coalesce(_new, '') !~ '^[0-9]{4,8}$' THEN RAISE EXCEPTION 'PIN must be 4 to 8 digits'; END IF;
+  UPDATE public.pos_owner_reauth SET used_at = now()
+   WHERE id = (SELECT id FROM public.pos_owner_reauth
+                WHERE user_id = uid AND purpose = 'firm_pin_reset' AND subject_id = _firm AND used_at IS NULL AND expires_at > now()
+                ORDER BY created_at DESC LIMIT 1 FOR UPDATE);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Owner re-authentication required'; END IF;
+  PERFORM public.pos_set_firm_pin(_firm, _new);   -- owner check + audit 'firm_pin_change'
+  UPDATE public.pos_secret_guard SET fails = 0, locked_until = NULL, lock_logged = false, window_start = NULL WHERE scope = 'firm' AND subject_id = _firm;
+  INSERT INTO public.audit_log(workspace_id, action, entity, entity_id, details, created_by)
+  VALUES (_firm, 'firm_pin_reset', 'firm', _firm, jsonb_build_object('reauth', true), uid);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_reset_firm_pin(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_reset_firm_pin(uuid, text) TO authenticated;
+
+-- A firm lock can no longer be cleared with a button: it times out, or the owner recovers the PIN with re-authentication.
+CREATE OR REPLACE FUNCTION public.pos_secret_clear_lockout(_scope text, _user uuid DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); uid uuid := auth.uid();
+BEGIN
+  IF _scope = 'mfg' THEN
+    IF NOT public.pos_is_admin() THEN RAISE EXCEPTION 'Ijazat nahi'; END IF;
+    UPDATE public.pos_secret_guard SET fails = 0, locked_until = NULL, lock_logged = false, window_start = NULL
+     WHERE scope = 'mfg' AND subject_id = ws AND (_user IS NULL OR user_id = _user);
+  ELSIF _scope = 'firm' THEN
+    RAISE EXCEPTION 'A Firm PIN lock clears itself; if the PIN is forgotten use Firm PIN recovery (needs your password)';
+  ELSE
+    RAISE EXCEPTION 'Unknown scope';
+  END IF;
+  INSERT INTO public.audit_log(workspace_id, action, entity, details, created_by)
+  VALUES (ws, _scope || '_pin_lock_cleared', 'pos_pin', jsonb_build_object('scope', CASE WHEN _user IS NULL THEN 'all' ELSE 'user' END), uid);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_secret_clear_lockout(text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_secret_clear_lockout(text, uuid) TO authenticated;
+
+-- >>> FILE: drizzle/migrations/0128_pos_negative_stock_enforcement.sql <<<
+-- H1: negative-stock enforcement in the database (additive; applies after 0127).
+--
+-- The setting lives in pos_settings.config -> inventory -> allowNegativeStock (absent / true = allowed, exactly false = forbidden).
+-- Since 0043 the database ignored it (only the screens warned), so a direct RPC call, Quick POS, or an offline bill replayed
+-- after the stock was gone could still drive stock below zero.
+--
+-- Single choke point: pos_move_stock is where every sale and manufacturing consumption takes stock out. When the setting is
+-- false and tracking is on, a 'sale' or 'manufacture_out' movement that would leave the STORE's stock (pos_store_stock of the
+-- store the request is for) below zero is refused. The check runs on the row this very statement just locked, so it is made at
+-- the final moment of the same transaction: two bills competing for the last unit serialize on that row and the second one fails.
+--   - setting true / absent  : nothing changes (same function body as 0032).
+--   - tracking off           : sales do not move stock at all, so nothing to check.
+--   - returns, cancellations, purchases, adjustments, transfers : never refused (they are not 'sale' / 'manufacture_out' movements).
+--   - editing an invoice     : the old invoice is cancelled (stock restored) first inside the same transaction, so the edit is
+--                              judged against the restored stock.
+--   - pack / unit conversion and free quantity: the check uses the bill line's stock_qty (what the sale really deducts, already
+--                              validated by 0122/0123), summed per product by the sequence of movements.
+-- Also: the invoice rows and product rows a bill touches are locked in one fixed order (invoices by id, then products by id) before
+-- anything else (see pos_lock_stock_rows; 0130 gives cancellations and manufacturing the same order).
+-- Needs 0127 (it re-defines the pos_check_sale_payload wrapper from 0127). Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_check_sale_payload_core(jsonb)') IS NULL OR to_regprocedure('public.pos_audit_trusted(text,text,uuid,jsonb)') IS NULL THEN
+    RAISE EXCEPTION '0127 must be applied before 0128';
+  END IF;
+  IF to_regprocedure('public.pos_move_stock(uuid,uuid,numeric,text,uuid,text)') IS NULL OR to_regclass('public.pos_store_stock') IS NULL THEN
+    RAISE EXCEPTION 'pos_move_stock / pos_store_stock are missing - check the database before applying 0128';
+  END IF;
+END
+$pre$;
+
+-- 1) The movement function: identical to 0032, plus the guard.
+CREATE OR REPLACE FUNCTION public.pos_move_stock(_ws uuid, _product uuid, _qty numeric, _kind text, _ref uuid, _note text)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $function$
+DECLARE sid uuid; newq numeric; enforce boolean := false; pname text;
+BEGIN
+  IF _product IS NULL OR _qty = 0 THEN RETURN; END IF;
+  IF _qty < 0 AND _kind IN ('sale', 'manufacture_out') THEN
+    SELECT coalesce(config->'inventory'->>'allowNegativeStock', 'true') = 'false'
+           AND coalesce(config->'inventory'->>'trackStock', 'true') <> 'false'
+      INTO enforce FROM public.pos_settings WHERE workspace_id = _ws;
+    enforce := coalesce(enforce, false);
+  END IF;
+  UPDATE public.products SET stock = coalesce(stock,0) + _qty WHERE id = _product AND workspace_id = _ws;
+  IF FOUND THEN
+    IF _kind = 'cancel' AND _ref IS NOT NULL THEN
+      SELECT store_id INTO sid FROM stock_movements WHERE ref_id = _ref AND product_id = _product AND kind <> 'cancel' AND store_id IS NOT NULL ORDER BY created_at LIMIT 1;
+    END IF;
+    sid := coalesce(sid, public.pos_request_store(_ws));
+    INSERT INTO pos_store_stock(workspace_id, store_id, product_id, qty) VALUES (_ws, sid, _product, _qty)
+    ON CONFLICT (store_id, product_id) DO UPDATE SET qty = pos_store_stock.qty + EXCLUDED.qty
+    RETURNING qty INTO newq;
+    -- 0.0001 absorbs decimal noise from fractional / pack quantities (0.1 + 0.2); a real shortfall is always bigger.
+    IF enforce AND newq < -0.0001 THEN
+      SELECT name INTO pname FROM public.products WHERE id = _product;
+      RAISE EXCEPTION 'Insufficient stock: % (available %)', coalesce(pname, 'item'), trim_scale(greatest(round(newq - _qty, 4), 0));
+    END IF;
+    INSERT INTO public.stock_movements(workspace_id, product_id, kind, qty, ref_id, note, created_by, store_id)
+    VALUES (_ws, _product, _kind, _qty, _ref, _note, auth.uid(), sid);
+  END IF;
+END $function$;
+
+-- 2) One lock order for everything that moves stock: sales rows first (in id order), then product rows (in id order).
+--    Every stock-moving transaction that takes its locks through these two helpers waits in line instead of deadlocking.
+CREATE OR REPLACE FUNCTION public.pos_lock_products(_ws uuid, _ids uuid[])
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF _ws IS NULL OR _ids IS NULL OR cardinality(_ids) = 0 THEN RETURN; END IF;
+  PERFORM 1 FROM public.products WHERE workspace_id = _ws AND id = ANY(_ids) ORDER BY id FOR UPDATE;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_lock_products(uuid, uuid[]) FROM PUBLIC, anon, authenticated;
+
+-- What a bill is about to touch: the invoice it replaces (edit) or returns against, that invoice's products, and its own products.
+-- Done for every bill (setting on or off): they are the rows the save locks anyway, only now in a fixed order.
+CREATE OR REPLACE FUNCTION public.pos_lock_stock_rows(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); dtype text := coalesce(_p->>'doc_type', 'sale'); ids uuid[] := '{}'; sales uuid[] := '{}';
+  uuid_re constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+BEGIN
+  IF ws IS NULL THEN RETURN; END IF;
+  IF (_p->>'convert_from_id') ~* uuid_re THEN sales := sales || (_p->>'convert_from_id')::uuid; END IF;
+  IF dtype = 'return' AND (_p->>'ref_sale_id') ~* uuid_re THEN sales := sales || (_p->>'ref_sale_id')::uuid; END IF;
+  IF cardinality(sales) > 0 THEN
+    PERFORM 1 FROM public.pos_sales WHERE workspace_id = ws AND id = ANY(sales) ORDER BY id FOR UPDATE;
+    -- products of the invoice that is replaced: its stock is given back first, so those rows are part of this bill
+    IF (_p->>'convert_from_id') ~* uuid_re THEN
+      ids := ids || coalesce((SELECT array_agg(DISTINCT i.product_id) FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                               WHERE s.id = (_p->>'convert_from_id')::uuid AND s.workspace_id = ws AND s.doc_type IN ('sale', 'return') AND i.product_id IS NOT NULL), '{}');
+    END IF;
+  END IF;
+  IF dtype IN ('sale', 'return') THEN
+    ids := ids || coalesce((SELECT array_agg(DISTINCT (e->>'product_id')::uuid)
+                              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_p->'items') = 'array' THEN _p->'items' ELSE '[]'::jsonb END) e
+                             WHERE (e->>'product_id') ~* uuid_re), '{}');
+  END IF;
+  PERFORM public.pos_lock_products(ws, ids);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_lock_stock_rows(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- 3) The check wrapper from 0127, now also taking the ordered lock (audit part unchanged).
+CREATE OR REPLACE FUNCTION public.pos_check_sale_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  PERFORM public.pos_check_sale_payload_core(_p);
+  PERFORM public.pos_lock_stock_rows(_p);
+  IF nullif(btrim(coalesce(_p->>'manager_pin','')), '') IS NOT NULL
+     AND current_setting('pos.pin_override', true) = auth.uid()::text
+     AND coalesce(current_setting('pos.pin_audited', true), '') <> auth.uid()::text THEN
+    PERFORM set_config('pos.pin_audited', auth.uid()::text, true);
+    PERFORM public.pos_audit_trusted('pin_override', 'pos_sale', NULL, jsonb_build_object('via', 'sale_approval', 'doc_type', coalesce(_p->>'doc_type', 'sale')));
+  END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- >>> FILE: drizzle/migrations/0129_pos_manufacture_v2_unit_ambiguity_fix.sql <<<
+-- Manufacturing batch: fix an ambiguous name in pos_manufacture_v2 (standalone; unrelated to H1).
+-- The function (0116) declares a variable called "unit" and then runs
+--     UPDATE products SET purchase_price = unit ...
+-- but public.products has a column called "unit" too, so PostgreSQL stops with
+--     column reference "unit" is ambiguous
+-- as soon as a batch has any quantity for the main product or a batch product. The only change here is the variable name
+-- (unit -> unit_cost); every rule, check, message, stock movement and the returned JSON are exactly as in 0116.
+-- Needs 0116. Not applied automatically. Safe to re-run BEFORE 0130; it refuses to run after 0130 (0130 turns pos_manufacture_v2 into a
+-- lock-taking wrapper, and this file would silently replace that wrapper with the unlocked body).
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_manufacture_v2(uuid,numeric,numeric,jsonb,text)') IS NULL THEN
+    RAISE EXCEPTION '0116 must be applied before 0129';
+  END IF;
+  IF to_regprocedure('public.pos_manufacture_v2_core(uuid,numeric,numeric,jsonb,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '0130 is already applied: do not re-run 0129 (it would remove the lock-order wrapper from pos_manufacture_v2)';
+  END IF;
+END
+$pre$;
+
+CREATE OR REPLACE FUNCTION public.pos_manufacture_v2(_product uuid, _qty numeric, _loss numeric, _outputs jsonb, _note text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); r pos_recipes; f numeric; m jsonb; need numeric;
+  mat_cost numeric := 0; exp_cost numeric := 0; ref uuid := gen_random_uuid(); pname text; mname text;
+  loss numeric := coalesce(_loss, 0); yld numeric; split numeric := 0; main_qty numeric; unit_cost numeric;
+  outs jsonb := coalesce(_outputs, '[]'::jsonb); o jsonb; oid uuid; oq numeric; seen uuid[] := '{}'; nt text;
+BEGIN
+  IF ws IS NULL OR NOT public.pos_can('manufacture') THEN RAISE EXCEPTION 'No permission to change stock'; END IF;
+  IF _qty IS NULL OR _qty <= 0 THEN RAISE EXCEPTION 'Enter a quantity to manufacture'; END IF;
+  IF loss < 0 THEN RAISE EXCEPTION 'Loss cannot be negative'; END IF;
+  IF loss >= _qty THEN RAISE EXCEPTION 'Loss must be less than the batch quantity'; END IF;
+  IF jsonb_typeof(outs) <> 'array' THEN RAISE EXCEPTION 'Invalid batch products'; END IF;
+  SELECT * INTO r FROM pos_recipes WHERE workspace_id = ws AND product_id = _product;
+  IF NOT FOUND THEN RAISE EXCEPTION 'No manufacturing setup for this product — set it in Item Manufacturing'; END IF;
+  IF jsonb_array_length(r.materials) = 0 THEN RAISE EXCEPTION 'Add raw materials in Item Manufacturing first'; END IF;
+  SELECT name INTO pname FROM products WHERE id = _product;
+  yld := _qty - loss;
+  FOR o IN SELECT * FROM jsonb_array_elements(outs) LOOP
+    oid := (o->>'product_id')::uuid; oq := coalesce((o->>'qty')::numeric, 0);
+    IF oq < 0 THEN RAISE EXCEPTION 'Product quantity cannot be negative'; END IF;
+    IF oq = 0 THEN CONTINUE; END IF;
+    IF NOT (r.outputs @> to_jsonb(oid::text)) THEN RAISE EXCEPTION 'This product is not set as a batch product in Item Manufacturing'; END IF;
+    IF oid = ANY(seen) THEN RAISE EXCEPTION 'A batch product is listed twice'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM products WHERE id = oid AND workspace_id = ws) THEN RAISE EXCEPTION 'A batch product no longer exists'; END IF;
+    seen := seen || oid; split := split + oq;
+  END LOOP;
+  IF split > yld THEN RAISE EXCEPTION 'Batch products add up to more than the actual yield'; END IF;
+  main_qty := yld - split;
+  f := _qty / r.output_qty;
+  FOR m IN SELECT * FROM jsonb_array_elements(r.materials) LOOP
+    need := round((m->>'qty')::numeric * f, 4);
+    SELECT p.name INTO mname FROM products p WHERE p.id = (m->>'product_id')::uuid AND p.workspace_id = ws;
+    IF mname IS NULL THEN RAISE EXCEPTION 'A raw material no longer exists'; END IF;
+    mat_cost := mat_cost + need * coalesce(nullif(m->>'cost','')::numeric, (SELECT purchase_price FROM products WHERE id = (m->>'product_id')::uuid), 0);
+    PERFORM public.pos_move_stock(ws, (m->>'product_id')::uuid, -need, 'manufacture_out', ref, 'Used for ' || pname);
+  END LOOP;
+  SELECT coalesce(sum(coalesce((e->>'amount')::numeric,0)),0) * f INTO exp_cost FROM jsonb_array_elements(r.expenses) e;
+  -- The whole batch cost is carried by what was actually obtained, so a loss raises the unit cost.
+  unit_cost := round((mat_cost + exp_cost) / yld, 2);
+  nt := coalesce(nullif(_note,''),'Manufactured') || CASE WHEN loss > 0 THEN ' (batch ' || trim_scale(_qty) || ', loss ' || trim_scale(loss) || ')' ELSE '' END;
+  IF main_qty > 0 THEN
+    PERFORM public.pos_move_stock(ws, _product, main_qty, 'manufacture_in', ref, nt);
+    UPDATE products SET purchase_price = unit_cost WHERE id = _product AND workspace_id = ws;
+  END IF;
+  FOR o IN SELECT * FROM jsonb_array_elements(outs) LOOP
+    oid := (o->>'product_id')::uuid; oq := coalesce((o->>'qty')::numeric, 0);
+    IF oq > 0 THEN
+      PERFORM public.pos_move_stock(ws, oid, oq, 'manufacture_in', ref, 'From ' || pname || ' batch' || CASE WHEN loss > 0 THEN ' (loss ' || trim_scale(loss) || ')' ELSE '' END);
+      UPDATE products SET purchase_price = unit_cost WHERE id = oid AND workspace_id = ws;
+    END IF;
+  END LOOP;
+  INSERT INTO audit_log(workspace_id, action, entity, entity_id, details, created_by)
+  VALUES (ws, 'manufacture', 'product', _product, jsonb_build_object('qty',yld,'batch',_qty,'loss',loss,'main_qty',main_qty,'outputs',outs,'material_cost',mat_cost,'expenses',exp_cost,'ref',ref), auth.uid());
+  RETURN jsonb_build_object('qty',yld,'batch',_qty,'loss',loss,'mainQty',main_qty,'materialCost',round(mat_cost,2),'expenses',round(exp_cost,2),'unitCost',unit_cost);
+END $function$;
+
+REVOKE ALL ON FUNCTION public.pos_manufacture_v2(uuid, numeric, numeric, jsonb, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_manufacture_v2(uuid, numeric, numeric, jsonb, text) TO authenticated;
+
+-- >>> FILE: drizzle/migrations/0130_pos_stock_lock_order.sql <<<
+-- H1 hardening: one lock order for cancellations and manufacturing too (additive; applies after 0128 and 0129).
+--
+-- Rule used everywhere a bill moves stock (0128): invoice rows first (by id), then product rows (by id).
+-- Cancelling an invoice and manufacturing used to lock product rows in whatever order the items / recipe lists them, so
+--   - two batches whose recipes list the same materials in opposite order, or
+--   - a batch and a sale (or a cancel and an edit of the same invoice) over the same products
+-- could each hold one row and wait for the other (PostgreSQL then aborts one of them with "deadlock detected").
+-- These wrappers only take the locks first; every rule, check, message and stock movement stays in the original function,
+-- which is kept under a new name and is no longer callable by clients.
+--   pos_cancel_sale_core   -> pos_cancel_sale_core_inner      (used by cancel, cancel with PIN, invoice edit)
+--   pos_manufacture_v2     -> pos_manufacture_v2_core
+--   pos_manufacture        -> pos_manufacture_core            (older entry point, still callable)
+-- Not covered (they lock in their own order, as before): purchases and purchase cancellation, bulk product update,
+-- stock transfer orders. See the H1 review for the remaining risk.
+-- Needs 0128 and 0129. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_lock_products(uuid,uuid[])') IS NULL OR to_regprocedure('public.pos_lock_stock_rows(jsonb)') IS NULL THEN
+    RAISE EXCEPTION '0128 must be applied before 0130';
+  END IF;
+  IF to_regprocedure('public.pos_manufacture_v2(uuid,numeric,numeric,jsonb,text)') IS NULL
+     OR (to_regprocedure('public.pos_manufacture_v2_core(uuid,numeric,numeric,jsonb,text)') IS NULL AND NOT EXISTS (
+          SELECT 1 FROM pg_proc WHERE proname = 'pos_manufacture_v2' AND prosrc LIKE '%unit_cost%')) THEN
+    RAISE EXCEPTION '0129 must be applied before 0130';
+  END IF;
+  IF to_regprocedure('public.pos_cancel_sale_core(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION 'pos_cancel_sale_core is missing - check the database before applying 0130';
+  END IF;
+END
+$pre$;
+
+-- 1) Cancellation (also the first half of an invoice edit)
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_cancel_sale_core_inner(uuid,text)') IS NULL THEN
+    ALTER FUNCTION public.pos_cancel_sale_core(uuid, text) RENAME TO pos_cancel_sale_core_inner;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_cancel_sale_core_inner(uuid, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_cancel_sale_core(_id uuid, _reason text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace();
+BEGIN
+  IF auth.uid() IS NULL OR ws IS NULL OR NOT public.is_active_team_member(auth.uid()) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  -- the invoice row, then its products in id order (an edit has taken both already: re-locking is a no-op)
+  PERFORM 1 FROM public.pos_sales WHERE id = _id AND workspace_id = ws FOR UPDATE;
+  PERFORM public.pos_lock_products(ws, coalesce((SELECT array_agg(DISTINCT i.product_id) FROM public.pos_sale_items i
+                                                   WHERE i.sale_id = _id AND i.workspace_id = ws AND i.product_id IS NOT NULL), '{}'));
+  PERFORM public.pos_cancel_sale_core_inner(_id, _reason);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_cancel_sale_core(uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- 2) Manufacturing: lock the batch product, its materials and the batch products in id order, then run the original.
+CREATE OR REPLACE FUNCTION public.pos_lock_recipe_rows(_product uuid, _outputs jsonb DEFAULT '[]'::jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE ws uuid := public.current_workspace(); ids uuid[] := ARRAY[_product];
+  uuid_re constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+BEGIN
+  IF ws IS NULL OR _product IS NULL THEN RETURN; END IF;
+  ids := ids || coalesce((SELECT array_agg(DISTINCT (m->>'product_id')::uuid)
+                            FROM public.pos_recipes r, jsonb_array_elements(CASE WHEN jsonb_typeof(r.materials) = 'array' THEN r.materials ELSE '[]'::jsonb END) m
+                           WHERE r.workspace_id = ws AND r.product_id = _product AND (m->>'product_id') ~* uuid_re), '{}');
+  IF jsonb_typeof(_outputs) = 'array' THEN
+    ids := ids || coalesce((SELECT array_agg(DISTINCT (o->>'product_id')::uuid) FROM jsonb_array_elements(_outputs) o WHERE (o->>'product_id') ~* uuid_re), '{}');
+  END IF;
+  PERFORM public.pos_lock_products(ws, ids);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_lock_recipe_rows(uuid, jsonb) FROM PUBLIC, anon, authenticated;
+
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_manufacture_v2_core(uuid,numeric,numeric,jsonb,text)') IS NULL THEN
+    ALTER FUNCTION public.pos_manufacture_v2(uuid, numeric, numeric, jsonb, text) RENAME TO pos_manufacture_v2_core;
+  END IF;
+  IF to_regprocedure('public.pos_manufacture_core(uuid,numeric,text)') IS NULL AND to_regprocedure('public.pos_manufacture(uuid,numeric,text)') IS NOT NULL THEN
+    ALTER FUNCTION public.pos_manufacture(uuid, numeric, text) RENAME TO pos_manufacture_core;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_manufacture_v2_core(uuid, numeric, numeric, jsonb, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_manufacture_v2(_product uuid, _qty numeric, _loss numeric, _outputs jsonb, _note text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  -- same gate as the original, checked first so a caller without permission cannot make anyone wait on locks
+  IF public.current_workspace() IS NULL OR NOT public.pos_can('manufacture') THEN RAISE EXCEPTION 'No permission to change stock'; END IF;
+  PERFORM public.pos_lock_recipe_rows(_product, _outputs);
+  RETURN public.pos_manufacture_v2_core(_product, _qty, _loss, _outputs, _note);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_manufacture_v2(uuid, numeric, numeric, jsonb, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_manufacture_v2(uuid, numeric, numeric, jsonb, text) TO authenticated;
+
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_manufacture_core(uuid,numeric,text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.pos_manufacture_core(uuid, numeric, text) FROM PUBLIC, anon, authenticated;
+    EXECUTE $f$
+      CREATE OR REPLACE FUNCTION public.pos_manufacture(_product uuid, _qty numeric, _note text)
+      RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+      AS $body$
+      BEGIN
+        IF public.current_workspace() IS NULL OR NOT public.pos_can('manufacture') THEN RAISE EXCEPTION 'No permission to change stock'; END IF;
+        PERFORM public.pos_lock_recipe_rows(_product, '[]'::jsonb);
+        RETURN public.pos_manufacture_core(_product, _qty, _note);
+      END
+      $body$ $f$;
+    REVOKE ALL ON FUNCTION public.pos_manufacture(uuid, numeric, text) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.pos_manufacture(uuid, numeric, text) TO authenticated;
+  END IF;
+END
+$mig$;
+
+-- >>> FILE: drizzle/migrations/0131_pos_product_mapping_guard.sql <<<
+-- H3: product mapping and stock-deduction bypass (additive; applies after 0130).
+--
+-- Root cause. The application sent bill lines by NAME and the server turned each name into a product id with an exact-text lookup,
+-- falling back to NULL when nothing matched (a renamed item, different spacing or case, an old held bill or a queued offline bill).
+-- The database then treated a missing / unknown / not-found product id as a "typed line": 0122-0125 (pos_check_sale_payload) set
+-- pid := NULL, 0043 (pos_save_sale) set prod := NULL, 0114 (pos_save_purchase) set prod := NULL, and pos_move_stock does nothing for a NULL
+-- product. So a real, stock-tracked item could be sold, bought or returned with no stock movement at all, and (for users who may
+-- edit prices) with no price check either. The same silent skip happened for a product id that does not exist or is not in the firm.
+--
+-- Fix (database side, so a direct RPC call, Quick POS, Standard POS and an offline replay are all judged the same way):
+--   1. pos_check_line_products: for sales, returns, unlinked returns and purchases
+--        - a product id that is sent must be a valid id of a product in THIS firm (other firm / unknown / malformed = refused);
+--        - a line sent WITHOUT a product id must not be an item that exists in the firm's product list (matched by the same
+--          normalized name the unique index uses) - that is exactly the silent-bypass shape, so it is refused. A line whose name is not
+--          in the product list stays a typed (custom) line, as before. A return line that copies a typed line of the invoice it returns
+--          against is allowed.
+--   2. The sale check wrapper (0128) now runs that check first; the unlinked-return and purchase save functions are wrapped by it.
+--   3. pos_move_stock refuses (instead of silently skipping) a sale / return / purchase / manufacturing movement for a product id that
+--      is not a product of the firm. Cancellations keep their old behaviour (stock goes back wherever it came from).
+-- Unchanged: C1 roles, C2 price / total / stock_qty validation, H1 negative-stock rule and lock order, H2 PIN guards and audit,
+-- RLS and SECURITY DEFINER settings. No table changes. Not applied automatically.
+-- Needs 0130 (it re-defines pos_check_sale_payload from 0128 and wraps pos_move_stock from 0128).
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_check_sale_payload_core(jsonb)') IS NULL OR to_regprocedure('public.pos_lock_stock_rows(jsonb)') IS NULL
+     OR to_regprocedure('public.pos_audit_trusted(text,text,uuid,jsonb)') IS NULL THEN
+    RAISE EXCEPTION '0128 must be applied before 0131';
+  END IF;
+  IF to_regprocedure('public.pos_lock_recipe_rows(uuid,jsonb)') IS NULL THEN
+    RAISE EXCEPTION '0130 must be applied before 0131';
+  END IF;
+  IF to_regprocedure('public.pos_move_stock(uuid,uuid,numeric,text,uuid,text)') IS NULL
+     OR to_regprocedure('public.pos_save_purchase(jsonb)') IS NULL OR to_regprocedure('public.pos_save_unlinked_return(jsonb)') IS NULL THEN
+    RAISE EXCEPTION 'stock / purchase / return functions are missing - check the database before applying 0131';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'normalized_name') THEN
+    RAISE EXCEPTION 'products.normalized_name is missing - check the database before applying 0131';
+  END IF;
+END
+$pre$;
+
+-- 1) The mapping check. _kind: 'sale' | 'return' | 'unlinked_return' | 'purchase'.
+CREATE OR REPLACE FUNCTION public.pos_check_line_products(_p jsonb, _kind text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  uuid_re constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  it jsonb; raw text; pid uuid; nm text; norm text;
+  cref uuid; refsale uuid;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  IF jsonb_typeof(_p->'items') IS DISTINCT FROM 'array' THEN RETURN; END IF; -- the save function reports a bad item list itself
+  IF _kind IN ('sale', 'return') THEN
+    cref := CASE WHEN (_p->>'client_ref') ~* uuid_re THEN (_p->>'client_ref')::uuid END;
+    -- a retry of a bill that is already saved is answered by the save itself (duplicate), not re-judged
+    IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN RETURN; END IF;
+  END IF;
+  IF _kind = 'return' AND (_p->>'ref_sale_id') ~* uuid_re THEN refsale := (_p->>'ref_sale_id')::uuid; END IF;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(_p->'items') LOOP
+    nm := btrim(coalesce(it->>'name', ''));
+    raw := nullif(btrim(coalesce(it->>'product_id', '')), '');
+    IF raw IS NOT NULL THEN
+      IF raw !~* uuid_re THEN RAISE EXCEPTION 'Invalid product reference for %', nm; END IF;
+      pid := raw::uuid;
+      IF NOT EXISTS (SELECT 1 FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND (p.scope = 'pos' OR _kind = 'purchase')) THEN
+        RAISE EXCEPTION 'Product not found in this business: %', nm;
+      END IF;
+    ELSE
+      norm := lower(regexp_replace(nm, '\s+', ' ', 'g'));
+      IF norm <> '' AND EXISTS (SELECT 1 FROM public.products p WHERE p.workspace_id = ws AND p.normalized_name = norm AND (p.scope = 'pos' OR _kind = 'purchase')) THEN
+        IF refsale IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                                            WHERE s.id = refsale AND s.workspace_id = ws AND i.product_id IS NULL
+                                              AND lower(btrim(i.name)) = lower(btrim(nm))) THEN
+          CONTINUE; -- returning a line of the original bill that was itself saved without a product
+        END IF;
+        RAISE EXCEPTION 'Item "%" is in your product list but was sent without its product reference, so its stock would not be updated. Select the item again from the product list.', nm;
+      END IF;
+    END IF;
+  END LOOP;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_line_products(jsonb, text) FROM PUBLIC, anon, authenticated;
+
+-- 2a) The sale check wrapper from 0128, unchanged except that the mapping check runs first (sale and return documents only:
+--     estimates and held bills do not move stock and are checked again when they become a sale).
+CREATE OR REPLACE FUNCTION public.pos_check_sale_payload(_p jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF coalesce(_p->>'doc_type', 'sale') IN ('sale', 'return') THEN
+    PERFORM public.pos_check_line_products(_p, CASE WHEN coalesce(_p->>'doc_type', 'sale') = 'return' THEN 'return' ELSE 'sale' END);
+  END IF;
+  PERFORM public.pos_check_sale_payload_core(_p);
+  PERFORM public.pos_lock_stock_rows(_p);
+  IF nullif(btrim(coalesce(_p->>'manager_pin','')), '') IS NOT NULL
+     AND current_setting('pos.pin_override', true) = auth.uid()::text
+     AND coalesce(current_setting('pos.pin_audited', true), '') <> auth.uid()::text THEN
+    PERFORM set_config('pos.pin_audited', auth.uid()::text, true);
+    PERFORM public.pos_audit_trusted('pin_override', 'pos_sale', NULL, jsonb_build_object('via', 'sale_approval', 'doc_type', coalesce(_p->>'doc_type', 'sale')));
+  END IF;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_sale_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
+-- 2b) Unlinked sales return and purchase / purchase return: keep the existing function as the inner one, check first.
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_save_unlinked_return_h3_inner(jsonb)') IS NULL THEN
+    ALTER FUNCTION public.pos_save_unlinked_return(jsonb) RENAME TO pos_save_unlinked_return_h3_inner;
+  END IF;
+  IF to_regprocedure('public.pos_save_purchase_h3_inner(jsonb)') IS NULL THEN
+    ALTER FUNCTION public.pos_save_purchase(jsonb) RENAME TO pos_save_purchase_h3_inner;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_save_unlinked_return_h3_inner(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.pos_save_purchase_h3_inner(jsonb) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_save_unlinked_return(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  PERFORM public.pos_check_line_products(_p, 'unlinked_return');
+  RETURN public.pos_save_unlinked_return_h3_inner(_p);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_save_unlinked_return(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_unlinked_return(jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_save_purchase(_p jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  PERFORM public.pos_check_line_products(_p, 'purchase');
+  RETURN public.pos_save_purchase_h3_inner(_p);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_save_purchase(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.pos_save_purchase(jsonb) TO authenticated;
+
+-- 3) pos_move_stock: the 0128 function stays as the inner one; the outer refuses a stock-moving kind for a product that is not the firm's.
+DO $mig$
+BEGIN
+  IF to_regprocedure('public.pos_move_stock_h3_inner(uuid,uuid,numeric,text,uuid,text)') IS NULL THEN
+    ALTER FUNCTION public.pos_move_stock(uuid, uuid, numeric, text, uuid, text) RENAME TO pos_move_stock_h3_inner;
+  END IF;
+END
+$mig$;
+REVOKE ALL ON FUNCTION public.pos_move_stock_h3_inner(uuid, uuid, numeric, text, uuid, text) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_move_stock(_ws uuid, _product uuid, _qty numeric, _kind text, _ref uuid, _note text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF _product IS NOT NULL AND _qty <> 0
+     AND _kind IN ('sale', 'sale_return', 'purchase', 'purchase_return', 'manufacture_in', 'manufacture_out')
+     AND NOT EXISTS (SELECT 1 FROM public.products WHERE id = _product AND workspace_id = _ws) THEN
+    RAISE EXCEPTION 'Product not found in this business - stock was not changed';
+  END IF;
+  PERFORM public.pos_move_stock_h3_inner(_ws, _product, _qty, _kind, _ref, _note);
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_move_stock(uuid, uuid, numeric, text, uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- >>> FILE: drizzle/migrations/0132_pos_explicit_custom_lines.sql <<<
+-- H3 final gap: a line without a product is a custom line ONLY when it says so (additive; applies after 0131).
+--
+-- 0131 refused a line that was sent without a product id when its name is in the product list. A typo of a real item name
+-- ("Olve Oil") is not in the list, so it still saved as a "typed" line and skipped stock. The database must not infer that a line is
+-- a custom (non-inventory) line from a name that happens not to match. Rule from now on, for sales, returns, unlinked returns and purchases:
+--   * a line with a product id  = a catalog line: the id must be a product of this firm (unchanged). It cannot also be marked custom.
+--   * a line without a product id = a custom line only when it carries  "custom": true  (JSON boolean true). Anything else is refused.
+--   * a custom line whose name is an item of the product list is still refused (a catalog item can not be sold as custom).
+--   * two exceptions that come from data already saved, never from the new request: a return line that copies a no-product line of the
+--     invoice it returns against, and a line of an invoice being edited that copies a no-product line of the invoice being replaced (a saved sale or return; an estimate or held bill never counts, so a typo can not be carried into an invoice by converting it).
+-- Estimates and held bills do not move stock and are judged when they become a sale. 0131's other parts (wrappers, pos_move_stock guard) are unchanged.
+-- Needs 0131. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_check_line_products(jsonb,text)') IS NULL THEN RAISE EXCEPTION '0131 must be applied before 0132'; END IF;
+END
+$pre$;
+
+CREATE OR REPLACE FUNCTION public.pos_check_line_products(_p jsonb, _kind text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE
+  ws uuid := public.current_workspace();
+  uid uuid := auth.uid();
+  uuid_re constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  it jsonb; raw text; pid uuid; nm text; norm text; is_custom boolean;
+  cref uuid; refsale uuid; src uuid;
+BEGIN
+  IF uid IS NULL OR ws IS NULL OR NOT public.is_active_team_member(uid) THEN RAISE EXCEPTION 'Access denied'; END IF;
+  IF jsonb_typeof(_p->'items') IS DISTINCT FROM 'array' THEN RETURN; END IF; -- the save function reports a bad item list itself
+  IF _kind IN ('sale', 'return') THEN
+    cref := CASE WHEN (_p->>'client_ref') ~* uuid_re THEN (_p->>'client_ref')::uuid END;
+    -- a retry of a bill that is already saved is answered by the save itself (duplicate), not re-judged
+    IF cref IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sales WHERE workspace_id = ws AND client_ref = cref) THEN RETURN; END IF;
+  END IF;
+  IF _kind = 'return' AND (_p->>'ref_sale_id') ~* uuid_re THEN refsale := (_p->>'ref_sale_id')::uuid; END IF;
+  IF _kind IN ('sale', 'return') AND (_p->>'convert_from_id') ~* uuid_re THEN src := (_p->>'convert_from_id')::uuid; END IF;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(_p->'items') LOOP
+    nm := btrim(coalesce(it->>'name', ''));
+    raw := nullif(btrim(coalesce(it->>'product_id', '')), '');
+    is_custom := (it->'custom') = 'true'::jsonb;   -- exactly the JSON boolean true; "true", 1 and everything else do not count
+    IF raw IS NOT NULL THEN
+      IF is_custom THEN RAISE EXCEPTION 'A line cannot be both a catalog product and a custom line: %', nm; END IF;
+      IF raw !~* uuid_re THEN RAISE EXCEPTION 'Invalid product reference for %', nm; END IF;
+      pid := raw::uuid;
+      IF NOT EXISTS (SELECT 1 FROM public.products p WHERE p.id = pid AND p.workspace_id = ws AND (p.scope = 'pos' OR _kind = 'purchase')) THEN
+        RAISE EXCEPTION 'Product not found in this business: %', nm;
+      END IF;
+      CONTINUE;
+    END IF;
+
+    -- no product id from here on
+    norm := lower(regexp_replace(nm, '\s+', ' ', 'g'));
+    IF norm = '' THEN RAISE EXCEPTION 'A line without a product needs a name'; END IF;
+    IF EXISTS (SELECT 1 FROM public.products p WHERE p.workspace_id = ws AND p.normalized_name = norm AND (p.scope = 'pos' OR _kind = 'purchase')) THEN
+      -- an item of the product list: it must be sent as that product; only an old saved no-product line may be copied as it was
+      IF NOT (( refsale IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                                                 WHERE s.id = refsale AND s.workspace_id = ws AND i.product_id IS NULL AND lower(btrim(i.name)) = lower(btrim(nm))) )
+           OR ( src IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                                             WHERE s.id = src AND s.workspace_id = ws AND s.doc_type IN ('sale','return') AND i.product_id IS NULL AND lower(btrim(i.name)) = lower(btrim(nm))) )) THEN
+        RAISE EXCEPTION 'Item "%" is in your product list but was sent without its product reference, so its stock would not be updated. Select the item again from the product list.', nm;
+      END IF;
+      CONTINUE;
+    END IF;
+
+    -- not in the product list: a custom line only if it says so (or copies an already-saved custom line); a typo is never assumed to be custom
+    IF is_custom THEN CONTINUE; END IF;
+    IF ( refsale IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                                          WHERE s.id = refsale AND s.workspace_id = ws AND i.product_id IS NULL AND lower(btrim(i.name)) = lower(btrim(nm))) )
+       OR ( src IS NOT NULL AND EXISTS (SELECT 1 FROM public.pos_sale_items i JOIN public.pos_sales s ON s.id = i.sale_id
+                                         WHERE s.id = src AND s.workspace_id = ws AND s.doc_type IN ('sale','return') AND i.product_id IS NULL AND lower(btrim(i.name)) = lower(btrim(nm))) ) THEN
+      CONTINUE;
+    END IF;
+    RAISE EXCEPTION 'Item "%" is not a product in your list and is not marked as a custom line, so it was not saved. Check the spelling and pick it from the product list, or add it as a custom line.', nm;
+  END LOOP;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.pos_check_line_products(jsonb, text) FROM PUBLIC, anon, authenticated;
+
+-- >>> FILE: drizzle/migrations/0133_owner_signup_demo_hardening.sql <<<
+-- H6/H7: platform owner, signup and demo account hardening (additive; applies after 0132).
+--
+-- H6  The platform owner was whoever held one hardcoded e-mail address. On any fresh or self-hosted database the first person to
+--     register (and confirm) that address became platform owner with no trusted setup step, and handle_new_user / the
+--     grant_admin_for_owner_email trigger gave two hardcoded addresses special treatment.
+--       * public.platform_owners is the only source of platform-owner identity. RLS is on and there is no client policy: only
+--         service_role (or an operator running SQL) can read or change it.
+--       * is_platform_owner() = signed-in AND listed in platform_owners AND workspace admin. No e-mail comparison any more.
+--       * The existing owner is carried over once by a backfill (continuity), so nothing changes for the current deployment.
+--       * public.bootstrap_platform_owner(uuid) is the explicit trusted setup: service_role only, only while the table is empty, only for
+--         an existing, confirmed workspace admin.
+--       * handle_new_user no longer treats any e-mail specially: every public signup gets its OWN workspace (workspace-scoped admin, as
+--         before) and can never become platform owner. grant_admin_for_owner_email becomes a no-op.
+-- H6  Mobile (phone) signups wait for owner approval, but that was only checked in the browser. current_workspace() now returns NULL for a
+--     signup that is still pending, so RLS and the SECURITY DEFINER RPCs refuse the session even when called directly.
+-- H7  0079 created a public demo admin login (known password) in every database. This migration locks it: random password + banned until 2999.
+--     (A finite date on purpose: Supabase Auth cannot read banned_until = infinity and then fails to list or load ANY user.)
+--     public.demo_account_set_enabled(boolean, text) (service_role only) re-enables it explicitly, with an operator-chosen password, on a
+--     demo / staging database only.
+-- Needs 0132. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.pos_check_line_products(jsonb,text)') IS NULL THEN RAISE EXCEPTION '0132 must be applied before 0133'; END IF;
+  IF to_regclass('public.signup_requests') IS NULL THEN RAISE EXCEPTION '0055 (signup_requests) must be applied before 0133'; END IF;
+  IF to_regprocedure('public.has_role(uuid,app_role)') IS NULL THEN RAISE EXCEPTION 'has_role(uuid,app_role) is missing'; END IF;
+END
+$pre$;
+
+-- ---------------------------------------------------------------- H6: trusted platform-owner list
+CREATE TABLE IF NOT EXISTS public.platform_owners (
+  user_id uuid PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.platform_owners ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.platform_owners FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.platform_owners TO service_role;
+
+-- One-time continuity: the account that was platform owner by e-mail stays platform owner. Nothing here runs again.
+INSERT INTO public.platform_owners (user_id)
+SELECT u.id FROM auth.users u
+WHERE lower(u.email) = 'hhtraders008@gmail.com' AND u.email_confirmed_at IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.is_platform_owner()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT auth.uid() IS NOT NULL
+    AND EXISTS (SELECT 1 FROM public.platform_owners po WHERE po.user_id = auth.uid())
+    AND public.has_role(auth.uid(), 'admin');
+$$;
+REVOKE ALL ON FUNCTION public.is_platform_owner() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_platform_owner() TO authenticated, service_role;
+
+-- Server-side helper (service_role only): is this user a platform owner? Used to protect the owner account from other admins.
+CREATE OR REPLACE FUNCTION public.is_platform_owner_user(_user_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+AS $$ SELECT EXISTS (SELECT 1 FROM public.platform_owners WHERE user_id = _user_id) $$;
+REVOKE ALL ON FUNCTION public.is_platform_owner_user(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_platform_owner_user(uuid) TO service_role;
+
+-- Explicit trusted setup. service_role / operator only; only while there is no platform owner yet.
+CREATE OR REPLACE FUNCTION public.bootstrap_platform_owner(_user_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.platform_owners) THEN
+    RAISE EXCEPTION 'A platform owner already exists; add further owners with SQL by the database operator';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = _user_id AND email_confirmed_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'User not found or e-mail not confirmed';
+  END IF;
+  IF NOT public.has_role(_user_id, 'admin') THEN
+    RAISE EXCEPTION 'The user must already be a workspace admin';
+  END IF;
+  INSERT INTO public.platform_owners (user_id) VALUES (_user_id);
+END
+$$;
+REVOKE ALL ON FUNCTION public.bootstrap_platform_owner(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.bootstrap_platform_owner(uuid) TO service_role;
+
+-- ---------------------------------------------------------------- H6: no e-mail based privilege at signup
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  -- Every public signup gets its own tenant (workspace = its own id); admin there is workspace-scoped, never platform-wide.
+  INSERT INTO public.profiles (id, full_name, workspace_id, role)
+  VALUES (NEW.id,
+    COALESCE(NEW.raw_user_meta_data ->> 'full_name', NEW.raw_user_meta_data ->> 'name', ''),
+    NEW.id, 'admin')
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO public.user_roles (user_id, role, workspace_id)
+  VALUES (NEW.id, 'admin'::app_role, (SELECT workspace_id FROM public.profiles WHERE id = NEW.id))
+  ON CONFLICT DO NOTHING;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.grant_admin_for_owner_email()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+BEGIN
+  RETURN NEW; -- retired: no e-mail address grants a role any more
+END;
+$function$;
+
+-- ---------------------------------------------------------------- H6: pending signups are refused by the database
+-- Same definition as the newest earlier one (supabase baseline 20260916081713: SECURITY DEFINER, search_path public, caller's own profile) plus: a phone signup that the owner has not approved yet has no
+-- workspace. It mirrors flag_phone_signup (0055), which only creates a request for a user in their own workspace.
+CREATE OR REPLACE FUNCTION public.current_workspace()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT p.workspace_id FROM public.profiles p
+  WHERE p.id = auth.uid()
+    AND NOT (p.workspace_id = p.id AND EXISTS (SELECT 1 FROM public.signup_requests s WHERE s.user_id = p.id AND s.approved_at IS NULL))
+$$;
+REVOKE ALL ON FUNCTION public.current_workspace() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.current_workspace() TO authenticated, service_role;
+
+-- ---------------------------------------------------------------- H7: demo account is off unless an operator turns it on
+UPDATE auth.users
+SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = '2999-01-01 00:00:00+00'
+WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
+
+CREATE OR REPLACE FUNCTION public.demo_account_set_enabled(_enabled boolean, _password text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF _enabled THEN
+    IF _password IS NULL OR length(_password) < 12 THEN RAISE EXCEPTION 'Choose a demo password of at least 12 characters'; END IF;
+    UPDATE auth.users SET encrypted_password = crypt(_password, gen_salt('bf')), banned_until = NULL
+    WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
+  ELSE
+    UPDATE auth.users SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = '2999-01-01 00:00:00+00'
+    WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
+  END IF;
+END
+$$;
+REVOKE ALL ON FUNCTION public.demo_account_set_enabled(boolean, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.demo_account_set_enabled(boolean, text) TO service_role;
+
+-- >>> FILE: drizzle/migrations/0134_demo_login_stays_off.sql <<<
+-- H7 follow-up: keep the demo login off, and make its switch work on Supabase (additive; applies after 0133).
+--
+-- Found by applying 0121-0133 to a copy of the 0120 schema with pgcrypto in the "extensions" schema, as Supabase installs it:
+--   1. public.demo_account_set_enabled() (0133) ran with search_path = public only, so crypt() / gen_salt() were not found and BOTH
+--      "enable" and "disable" failed. Same function here, with "extensions" in its search_path.
+--   2. public.pos_reset_demo_workspace() (0082, run daily by the scheduler) still wrote the publicly known password back to the demo login.
+--      The 0133 ban kept the login closed, but a later "enable" with a private password would have been undone by the next reset.
+--      The reset no longer touches the password; it restores the sample data only. Every other line of the function is unchanged.
+-- No table or business data is changed. Needs 0133. Not applied automatically.
+
+DO $pre$
+BEGIN
+  IF to_regprocedure('public.demo_account_set_enabled(boolean,text)') IS NULL THEN RAISE EXCEPTION '0133 must be applied before 0134'; END IF;
+END
+$pre$;
+
+CREATE OR REPLACE FUNCTION public.demo_account_set_enabled(_enabled boolean, _password text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions
+AS $$
+BEGIN
+  IF _enabled THEN
+    IF _password IS NULL OR length(_password) < 12 THEN RAISE EXCEPTION 'Choose a demo password of at least 12 characters'; END IF;
+    UPDATE auth.users SET encrypted_password = crypt(_password, gen_salt('bf')), banned_until = NULL
+    WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
+  ELSE
+    UPDATE auth.users SET encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')), banned_until = '2999-01-01 00:00:00+00'
+    WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo';
+  END IF;
+END
+$$;
+REVOKE ALL ON FUNCTION public.demo_account_set_enabled(boolean, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.demo_account_set_enabled(boolean, text) TO service_role;
+
+-- Patch the live definition instead of restating 120 lines of sample data. Absent function (never seeded): nothing to do.
+DO $patch$
+DECLARE def text; fixed text;
+BEGIN
+  IF to_regprocedure('public.pos_reset_demo_workspace()') IS NULL THEN RETURN; END IF;
+  def := pg_get_functiondef('public.pos_reset_demo_workspace()'::regprocedure);
+  fixed := regexp_replace(def, 'encrypted_password\s*=\s*crypt\(''[^'']*'',\s*gen_salt\(''bf''\)\),\s*', '');
+  IF fixed <> def THEN EXECUTE fixed; END IF;
+  IF position('encrypted_password' IN pg_get_functiondef('public.pos_reset_demo_workspace()'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '0134: pos_reset_demo_workspace still sets the demo password; review it before applying';
+  END IF;
+END
+$patch$;
+
+-- The daily reset may have restored the known password since 0133 ran. Randomise it again; the ban (if any) is left as it is.
+UPDATE auth.users
+SET encrypted_password = extensions.crypt(gen_random_uuid()::text, extensions.gen_salt('bf'))
+WHERE id = '11111111-1111-4111-8111-111111111111' AND email = 'demo@hbpos.demo' AND banned_until > now();
 $hbpos_schema_file$, chr(13), '');
 END $hbpos_run$;

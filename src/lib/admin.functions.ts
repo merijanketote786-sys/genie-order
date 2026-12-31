@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { byCreated, byName, fetchAll } from "./fetch-all";
 
-export const OWNER_EMAIL = "hhtraders008@gmail.com";
+import { isDemoUser } from "@/lib/demo-guard";
 
 export type AccessInfo = {
   isAdmin: boolean;
@@ -33,30 +34,32 @@ type RpcClient = { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin
 
 /** Password reset links may only point at this app's own sites; anything else falls back to the main domain. */
 const RESET_DEFAULT_ORIGIN = "https://www.hbpos.click";
-const RESET_HOSTS = new Set(["www.hbpos.click", "hbpos.click", "hbpos.lovable.app"]);
-const PROJECT_ID = "988812f0-d856-4d93-97c8-0a6c99308d58";
+const RESET_HOSTS = new Set(["www.hbpos.click", "hbpos.click"]);
 export function resetOrigin(requested: string): string {
   try {
     const u = new URL(requested);
     const host = u.hostname.toLowerCase();
     if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) return u.origin;
     if (u.protocol !== "https:" || u.port) return RESET_DEFAULT_ORIGIN;
-    if (RESET_HOSTS.has(host)) return u.origin;
-    const ownPreview =
-      (host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com")) &&
-      new RegExp(`^(?:id-preview--|preview--)?${PROJECT_ID}$`).test(host.split(".")[0] ?? "");
-    return ownPreview ? u.origin : RESET_DEFAULT_ORIGIN;
+    return RESET_HOSTS.has(host) ? u.origin : RESET_DEFAULT_ORIGIN;
   } catch {
     return RESET_DEFAULT_ORIGIN;
   }
 }
 
-async function isAdminUser(supabase: unknown, userId: string) {
+/** Role only (drives the UI). Account-management server functions use isAdminUser, which also refuses the public demo login. */
+async function hasAdminRole(supabase: unknown, userId: string) {
   const { data } = await (supabase as RpcClient).rpc("has_role", {
     _user_id: userId,
     _role: "admin",
   });
   return data === true;
+}
+
+async function isAdminUser(supabase: unknown, userId: string) {
+  // The shared public demo login is never an administrator of anything that touches accounts.
+  if (isDemoUser(userId)) return false;
+  return hasAdminRole(supabase, userId);
 }
 
 async function isPlatformOwner(supabase: unknown) {
@@ -78,11 +81,28 @@ async function canManageUser(supabase: unknown, callerId: string, targetId: stri
 /** The platform owner's login may only be changed by the platform owner, never by another admin of the same business. */
 async function ownerAccountLocked(supabase: unknown, targetId: string) {
   if (await isPlatformOwner(supabase)) return false;
+  return isPlatformOwnerAccount(targetId);
+}
+
+/** True when the account is listed in platform_owners (trusted list, not an e-mail address). */
+async function isPlatformOwnerAccount(userId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data } = await supabaseAdmin.auth.admin.getUserById(targetId);
-  return (data?.user?.email ?? "").toLowerCase() === OWNER_EMAIL;
+  const { data } = await (supabaseAdmin as any).rpc("is_platform_owner_user", { _user_id: userId });
+  return data === true;
 }
 const OWNER_LOCKED = "The owner account can only be changed by the owner.";
+
+/**
+ * Gives a non-admin member an explicit POS role. Without a row the database falls back to "staff"
+ * (lowest role), so a missing row can never grant more than that. Existing rows are never changed.
+ */
+async function ensurePosStaffRole(userId: string, workspaceId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error } = await (supabaseAdmin as any)
+    .from("pos_member_roles")
+    .upsert({ workspace_id: workspaceId, user_id: userId, role: "staff" }, { onConflict: "workspace_id,user_id", ignoreDuplicates: true });
+  return error ? (error.message as string) : null;
+}
 
 export const getMyAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -90,7 +110,7 @@ export const getMyAccess = createServerFn({ method: "GET" })
     const { supabase, userId, claims } = context;
 
     const [isAdmin, profile, isOwner] = await Promise.all([
-      isAdminUser(supabase, userId),
+      hasAdminRole(supabase, userId),
       supabase.from("profiles").select("full_name, is_active").eq("id", userId).maybeSingle(),
       isPlatformOwner(supabase),
     ]);
@@ -211,6 +231,9 @@ export const updateUserAccess = createServerFn({ method: "POST" })
           .delete()
           .eq("user_id", data.userId)
           .eq("role", "admin");
+        // A demoted admin gets an explicit lowest POS role (an existing role row is kept as is).
+        const roleErr = await ensurePosStaffRole(data.userId, targetWs);
+        if (roleErr) return { ok: false as const, message: "Access changed, but the POS role could not be saved: " + roleErr };
       }
       await supabaseAdmin
         .from("user_roles")
@@ -286,8 +309,8 @@ export const adoptAppUser = createServerFn({ method: "POST" })
       supabaseAdmin.from("profiles").select("workspace_id").eq("id", data.userId).maybeSingle(),
       supabaseAdmin.auth.admin.getUserById(data.userId),
     ]);
-    const em = (authUser?.user?.email ?? "").toLowerCase();
-    if (em === OWNER_EMAIL) return { ok: false as const, message: "Owner accounts cannot be moved." };
+    void authUser;
+    if (await isPlatformOwnerAccount(data.userId)) return { ok: false as const, message: "Owner accounts cannot be moved." };
     if (!me?.workspace_id || !target) return { ok: false as const, message: "User not found." };
     if (target.workspace_id === me.workspace_id) return { ok: false as const, message: "User is already in your workspace." };
     const ws = me.workspace_id;
@@ -297,6 +320,9 @@ export const adoptAppUser = createServerFn({ method: "POST" })
     await sb.from("user_roles").delete().eq("user_id", data.userId);
     await sb.from("user_roles").insert({ user_id: data.userId, role: "staff", workspace_id: ws });
     await sb.from("pos_member_roles").delete().eq("user_id", data.userId);
+    // The old business's role must not carry over; the user starts in this business as POS "staff" (lowest role).
+    const roleErr = await ensurePosStaffRole(data.userId, ws);
+    if (roleErr) return { ok: false as const, message: "User moved, but the POS role could not be saved (they have the lowest role until you set one): " + roleErr };
     await sb.from("user_settings").update({ workspace_id: ws }).eq("user_id", data.userId);
     await sb.from("label_settings").update({ workspace_id: ws }).eq("user_id", data.userId);
     return { ok: true as const, message: "User added to your workspace as staff" };
@@ -315,8 +341,8 @@ export const detachAppUser = createServerFn({ method: "POST" })
       supabaseAdmin.from("profiles").select("workspace_id").eq("id", data.userId).maybeSingle(),
       supabaseAdmin.auth.admin.getUserById(data.userId),
     ]);
-    const em = (authUser?.user?.email ?? "").toLowerCase();
-    if (em === OWNER_EMAIL) return { ok: false as const, message: "Owner accounts cannot be moved." };
+    void authUser;
+    if (await isPlatformOwnerAccount(data.userId)) return { ok: false as const, message: "Owner accounts cannot be moved." };
     if (!target) return { ok: false as const, message: "User not found." };
     if (target.workspace_id === data.userId) return { ok: false as const, message: "User already has a separate account." };
     const ws = data.userId;
@@ -325,6 +351,8 @@ export const detachAppUser = createServerFn({ method: "POST" })
     if (error) return { ok: false as const, message: "Could not move user: " + error.message };
     await sb.from("user_roles").delete().eq("user_id", data.userId);
     await sb.from("user_roles").insert({ user_id: data.userId, role: "admin", workspace_id: ws });
+    // The user becomes admin of their own business (admin is resolved from user_roles, not from this table),
+    // so the old business's POS role is simply dropped. No role row is left that could grant anything else.
     await sb.from("pos_member_roles").delete().eq("user_id", data.userId);
     await sb.from("user_settings").update({ workspace_id: ws }).eq("user_id", data.userId);
     await sb.from("label_settings").update({ workspace_id: ws }).eq("user_id", data.userId);
@@ -349,7 +377,8 @@ export const deleteAppUser = createServerFn({ method: "POST" })
       supabaseAdmin.auth.admin.getUserById(data.userId),
     ]);
     if (!target || target.workspace_id !== me?.workspace_id) return { ok: false as const, message: "User not found in your workspace." };
-    if ((authUser?.user?.email ?? "").toLowerCase() === OWNER_EMAIL) return { ok: false as const, message: "The owner account cannot be deleted." };
+    void authUser;
+    if (await isPlatformOwnerAccount(data.userId)) return { ok: false as const, message: "The owner account cannot be deleted." };
     await supabaseAdmin.from("profiles").update({ is_active: false }).eq("id", data.userId);
     await supabaseAdmin.from("user_roles").delete().eq("user_id", data.userId);
     await (supabaseAdmin as any).from("pos_member_roles").delete().eq("user_id", data.userId);
@@ -463,20 +492,19 @@ export const getAdminStats = createServerFn({ method: "GET" })
         .eq("doc_type", "sale")
         .neq("status", "cancelled");
 
-    const [customers, products, { count: invoices }, { count: invoicesToday }, { data: unpaid }, { data: lastSync }, { data: profiles }, { data: roles }] =
+    const [customers, products, { count: invoices }, { count: invoicesToday }, unpaid, { data: lastSync }, { data: profiles }, { data: roles }] =
       await Promise.all([
         count("customers"),
         count("products"),
         sales(),
         sales().gte("created_at", startOfDay.toISOString()),
-        supabaseAdmin
+        fetchAll<{ balance: number }>(() => supabaseAdmin
           .from("pos_sales")
-          .select("balance")
+          .select("id, balance")
           .eq("workspace_id", ws)
           .eq("doc_type", "sale")
           .neq("status", "cancelled")
-          .gt("balance", 0)
-          .limit(5000),
+          .gt("balance", 0)),
         supabaseAdmin
           .from("sync_logs")
           .select("synced_at")
@@ -497,8 +525,8 @@ export const getAdminStats = createServerFn({ method: "GET" })
       invoices: invoices ?? 0,
       invoicesToday: invoicesToday ?? 0,
       customers,
-      unpaidInvoices: unpaid?.length ?? 0,
-      unpaidAmount: (unpaid ?? []).reduce((sum, r) => sum + Number(r.balance ?? 0), 0),
+      unpaidInvoices: unpaid.length,
+      unpaidAmount: unpaid.reduce((sum, r) => sum + Number(r.balance ?? 0), 0),
       products,
       lastSyncAt: lastSync?.synced_at ?? null,
     };
@@ -549,13 +577,12 @@ export const createAppUser = createServerFn({ method: "POST" })
     let userId: string | null = null;
     if (invite) {
       // Invite links may only return to this app's own sites.
-      const ALLOWED_ORIGINS = ["https://www.hbpos.click", "https://hbpos.click", "https://hbpos.lovable.app"];
+      const ALLOWED_ORIGINS = ["https://www.hbpos.click", "https://hbpos.click"];
       let redirectTo: string | undefined;
       if (data.redirectTo) {
         try {
           const u = new URL(data.redirectTo);
-          const okHost = ALLOWED_ORIGINS.includes(u.origin) || /^https:\/\/[a-z0-9-]+\.lovable\.app$/.test(u.origin) || /^https:\/\/[a-z0-9-]+\.lovableproject\.com$/.test(u.origin);
-          if (okHost) redirectTo = u.origin + u.pathname;
+          if (ALLOWED_ORIGINS.includes(u.origin)) redirectTo = u.origin + u.pathname;
         } catch { /* ignored */ }
         if (!redirectTo) return { ok: false as const, message: "Invalid invite return link." };
       }
@@ -605,16 +632,30 @@ export const createAppUser = createServerFn({ method: "POST" })
         );
     }
 
+    // The signup trigger (handle_new_user) gives every new login an "admin" role row, and the update above
+    // moved it into this business. A staff account must not keep it.
+    let roleWarning = "";
+    if (data.role !== "admin") {
+      await supabaseAdmin.from("user_roles").delete().eq("user_id", userId).eq("role", "admin");
+      await supabaseAdmin
+        .from("user_roles")
+        .upsert({ user_id: userId, role: "staff", workspace_id: ws }, { onConflict: "user_id,role,workspace_id" });
+      // Explicit lowest POS role; the admin can raise it in Settings > Users.
+      const roleErr = await ensurePosStaffRole(userId, ws);
+      if (roleErr) roleWarning = " (POS role could not be saved; the user has the lowest role)";
+    }
+
     // admin-created accounts never need signup approval
     await (supabaseAdmin as any).from("signup_requests").delete().eq("user_id", userId);
 
     return {
       ok: true as const,
-      message: invite
-        ? "Invite email bhej diya"
-        : data.phone
-          ? "Naya user ban gaya — woh apne mobile number aur password se sign in karega"
-          : "Naya user ban gaya",
+      message:
+        (invite
+          ? "Invite email bhej diya"
+          : data.phone
+            ? "Naya user ban gaya — woh apne mobile number aur password se sign in karega"
+            : "Naya user ban gaya") + roleWarning,
     };
   });
 
@@ -648,18 +689,15 @@ export const exportRecordsCsv = createServerFn({ method: "POST" })
       products: "name, unit, sale_price, p100_staff_price, p250_staff_price, p500_staff_price, stock, updated_at",
     };
 
-    const { data: rows, error } = await supabaseAdmin
-      .from(data.kind)
-      .select(columns[data.kind]!)
-      .eq("workspace_id", ws)
-      .limit(5000);
-    if (error) return { ok: false as const, message: error.message };
+    const found = await fetchAll(() => supabaseAdmin.from(data.kind).select(`id, ${columns[data.kind]!}`).eq("workspace_id", ws)).catch((e: Error) => e);
+    if (found instanceof Error) return { ok: false as const, message: found.message };
+    const rows = found.sort(data.kind === "products" ? byName : byCreated).map(({ id: _id, ...r }) => r);
 
     return {
       ok: true as const,
       fileName: `${data.kind === "pos_sales" ? "pos-invoices" : data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: toCsv((rows ?? []) as unknown as Record<string, unknown>[]),
-      rows: rows?.length ?? 0,
+      csv: toCsv(rows),
+      rows: rows.length,
       message: "",
     };
   });

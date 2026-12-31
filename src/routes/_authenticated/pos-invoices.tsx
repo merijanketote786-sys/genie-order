@@ -2,7 +2,7 @@ import { pf } from "@/lib/plan-gate";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSideWork } from "@/components/side-work";
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Printer, ReceiptText, Download, Share2, Search, RotateCcw, MoreVertical, Ban, Trash2, FileInput, Truck, Pencil, X, Wallet, Send } from "lucide-react";
 import { ReceivePaymentDialog } from "@/components/receive-payment-dialog";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { usePrintCenter } from "@/components/print-center";
 import { ShareDialog } from "@/components/share-dialog";
 import { listPosSales, deletePosDoc } from "@/lib/pos.functions";
 import { cancelDoc } from "@/lib/business.functions";
+import { LIST_FIRST, LIST_MAX, LIST_STEP } from "@/lib/fetch-all";
 import type { PrintDoc } from "@/lib/print/render";
 import { toChallan } from "@/lib/print/do";
 import { toast } from "sonner";
@@ -102,7 +103,8 @@ function PosInvoicesPage() {
   const [editSale, setEditSale] = useState<SaleRow | null>(null);
   const side = useSideWork();
   const [receive, setReceive] = useState<SaleRow | null>(null);
-  const q = useQuery({ queryKey: ["pos-sales", search, estimates, range], queryFn: () => listPosSales({ data: { search, estimates, ...rangeToIso(range) } }) });
+  const [limit, setLimit] = useState(LIST_FIRST);
+  const q = useQuery({ queryKey: ["pos-sales", search, estimates, range, limit], queryFn: () => listPosSales({ data: { search, estimates, ...rangeToIso(range), limit } }), placeholderData: limit > LIST_FIRST ? keepPreviousData : undefined });
   const sales = ((q.data?.sales ?? []) as SaleRow[]).filter((s) => s.status !== "cancelled");
 
   // Bills / estimates saved without internet: shown on top until they reach the server.
@@ -200,7 +202,7 @@ function PosInvoicesPage() {
               key={String(v)}
               data-pf={v ? pf("documents", "Estimates list") : undefined}
               type="button"
-              onClick={() => setEstimates(v)}
+              onClick={() => { setEstimates(v); setLimit(LIST_FIRST); }}
               className={`rounded-md px-4 py-1.5 text-sm font-semibold ${estimates === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
             >
               {v ? "Estimates" : "Invoices"}
@@ -212,12 +214,12 @@ function PosInvoicesPage() {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setLimit(LIST_FIRST); }}
               placeholder="Search by invoice #, customer, phone"
               className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-primary"
             />
           </div>
-          <DateRangeFilter value={range} onChange={setRange} />
+          <DateRangeFilter value={range} onChange={(r) => { setRange(r); setLimit(LIST_FIRST); }} />
         </div>
         {q.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
         {!q.isLoading && sales.length === 0 && waiting.length === 0 ? <p className="text-sm text-muted-foreground">No POS invoices found.</p> : null}
@@ -304,6 +306,8 @@ function PosInvoicesPage() {
             );
           })}
         </div>
+        {q.data?.more && limit < LIST_MAX ? <div className="pt-2 text-center"><Button type="button" size="sm" variant="outline" disabled={q.isFetching} onClick={() => setLimit((n) => Math.min(LIST_MAX, n + LIST_STEP))}>{q.isFetching ? "Loading…" : "Show more"}</Button></div> : null}
+        {q.data?.more && limit >= LIST_MAX ? <p className="pt-2 text-center text-xs text-muted-foreground">Showing the newest {LIST_MAX}. Choose dates to see older records.</p> : null}
       </div>
       {share ? (() => { const d = saleToDoc(share); return <ShareDialog title={share.doc_number} doc={d} phone={share.customer_phone ?? undefined} onOpenPdf={() => pc.preview(d, true)} onClose={() => setShare(null)} />; })() : null}
       {receive ? (
