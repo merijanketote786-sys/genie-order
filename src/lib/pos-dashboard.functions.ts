@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dayBefore, dayKeyIn } from "./business-day";
+import { byCreated, fetchAll } from "./fetch-all";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -39,15 +40,16 @@ export const getPosDashboard = createServerFn({ method: "GET" })
     const todayKey = key(now);
 
     const [sales, items, purchases, expenses, pays, products, balSales, balPurch] = await Promise.all([
-      sb.from("pos_sales").select("id, doc_type, doc_number, status, payment_status, customer_name, grand_total, balance, cost_total, created_at").gte("created_at", since).order("created_at", { ascending: false }).limit(10000),
-      sb.from("pos_sale_items").select("name, qty, line_total, sale_id, pos_sales!inner(created_at, doc_type, status)").gte("pos_sales.created_at", since).eq("pos_sales.doc_type", "sale").neq("pos_sales.status", "cancelled").limit(20000),
-      sb.from("purchases").select("id, doc_type, doc_number, status, supplier_name, grand_total, created_at").in("doc_type", ["purchase", "return"]).gte("created_at", since).neq("status", "cancelled").limit(10000),
-      sb.from("expenses").select("amount, expense_date, created_at, status").gte("created_at", since).neq("status", "cancelled").limit(10000),
-      sb.from("pos_payments").select("direction, method, amount, created_at").eq("status", "completed").gte("created_at", since).limit(20000),
-      sb.from("products").select("name, stock, min_stock, purchase_price, sale_price, is_active").eq("scope", "pos").eq("is_active", true).limit(5000),
-      sb.from("pos_sales").select("balance").eq("doc_type", "sale").neq("status", "cancelled").gt("balance", 0).limit(20000),
-      sb.from("purchases").select("balance").eq("doc_type", "purchase").neq("status", "cancelled").gt("balance", 0).limit(20000),
+      fetchAll(() => sb.from("pos_sales").select("id, doc_type, doc_number, status, payment_status, customer_name, grand_total, balance, cost_total, created_at").gte("created_at", since)),
+      fetchAll(() => sb.from("pos_sale_items").select("id, name, qty, line_total, sale_id, pos_sales!inner(created_at, doc_type, status)").gte("pos_sales.created_at", since).eq("pos_sales.doc_type", "sale").neq("pos_sales.status", "cancelled")),
+      fetchAll(() => sb.from("purchases").select("id, doc_type, doc_number, status, supplier_name, grand_total, created_at").in("doc_type", ["purchase", "return"]).gte("created_at", since).neq("status", "cancelled")),
+      fetchAll(() => sb.from("expenses").select("id, amount, expense_date, created_at, status").gte("created_at", since).neq("status", "cancelled")),
+      fetchAll(() => sb.from("pos_payments").select("id, direction, method, amount, created_at").eq("status", "completed").gte("created_at", since)),
+      fetchAll(() => sb.from("products").select("id, name, stock, min_stock, purchase_price, sale_price, is_active").eq("scope", "pos").eq("is_active", true)),
+      fetchAll(() => sb.from("pos_sales").select("id, balance").eq("doc_type", "sale").neq("status", "cancelled").gt("balance", 0)),
+      fetchAll(() => sb.from("purchases").select("id, balance").eq("doc_type", "purchase").neq("status", "cancelled").gt("balance", 0)),
     ]);
+    sales.sort((a, b) => byCreated(b, a));
 
     const byDay = new Map<string, PosDashPoint & { profit: number }>();
     for (let i = 13; i >= 0; i--) {
@@ -60,7 +62,7 @@ export const getPosDashboard = createServerFn({ method: "GET" })
     const custs = new Map<string, PosDashRow>();
     const recent: PosDashDoc[] = [];
 
-    for (const s of (sales.data ?? []) as any[]) {
+    for (const s of sales) {
       const isToday = key(s.created_at) === todayKey;
       const total = Number(s.grand_total) || 0;
       if (recent.length < 12 && s.status !== "cancelled") recent.push({ id: s.id, kind: s.doc_type, number: s.doc_number, party: s.customer_name || "Walk-in", total, status: s.payment_status || s.status, createdAt: s.created_at });
@@ -79,13 +81,13 @@ export const getPosDashboard = createServerFn({ method: "GET" })
         if (p) { p.sales -= total; p.profit -= profit; }
       } else if (s.doc_type === "quotation" && isToday) today.estimates += 1;
     }
-    for (const x of (purchases.data ?? []) as any[]) {
+    for (const x of purchases) {
       const v = (Number(x.grand_total) || 0) * (x.doc_type === "return" ? -1 : 1);
       month.purchases += v;
       if (key(x.created_at) === todayKey) today.purchases += v;
       const p = byDay.get(key(x.created_at)); if (p) p.purchases += v;
     }
-    for (const e of (expenses.data ?? []) as any[]) {
+    for (const e of expenses) {
       const v = Number(e.amount) || 0;
       month.expenses += v;
       // expense_date is already a calendar day, so it must not be shifted by the timezone.
@@ -98,20 +100,20 @@ export const getPosDashboard = createServerFn({ method: "GET" })
     month.avgBill = month.bills ? month.sales / month.bills : 0;
 
     const methods = new Map<string, PosDashRow>();
-    for (const x of (pays.data ?? []) as any[]) {
+    for (const x of pays) {
       const v = Number(x.amount) || 0;
       if (key(x.created_at) === todayKey) { if (x.direction === "in") today.cashIn += v; else today.cashOut += v; }
       if (x.direction === "in") { const m = methods.get(x.method) ?? { label: x.method, qty: 0, amount: 0 }; m.qty += 1; m.amount += v; methods.set(x.method, m); }
     }
 
     const prods = new Map<string, PosDashRow>();
-    for (const it of (items.data ?? []) as any[]) {
+    for (const it of items) {
       const r = prods.get(it.name) ?? { label: it.name, qty: 0, amount: 0 };
       r.qty += Number(it.qty) || 0; r.amount += Number(it.line_total) || 0; prods.set(it.name, r);
     }
 
     const stock = { products: 0, value: 0, low: 0, out: 0, lowList: [] as { name: string; stock: number; min: number }[] };
-    for (const p of (products.data ?? []) as any[]) {
+    for (const p of products) {
       stock.products += 1;
       const q = Number(p.stock) || 0;
       const min = Number(p.min_stock) || 0;
@@ -128,9 +130,9 @@ export const getPosDashboard = createServerFn({ method: "GET" })
     return {
       today: { ...round(today), ...(seeProfit ? {} : { profit: null }) },
       month: { ...round(month), ...(seeProfit ? {} : { profit: null }) },
-      receivable: r2(sum(balSales.data)),
-      payable: r2(sum(balPurch.data)),
-      unpaidBills: (balSales.data ?? []).length,
+      receivable: r2(sum(balSales)),
+      payable: r2(sum(balPurch)),
+      unpaidBills: balSales.length,
       stock: { ...stock, value: seeProfit ? r2(stock.value) : null },
       series: [...byDay.values()].map((p) => round(p as any) as PosDashPoint).map((p, i) => ({ ...p, date: [...byDay.keys()][i], ...(seeProfit ? {} : { profit: null }) })),
       topProducts: top(prods),

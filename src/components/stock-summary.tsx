@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { byName, fetchAll } from "@/lib/fetch-all";
 import { Button } from "@/components/ui/button";
 import { FullScreenPopup } from "@/components/fullscreen-popup";
 import { Download, FileSpreadsheet, Loader2, Printer, X } from "lucide-react";
@@ -82,9 +83,7 @@ export function StockSummary({ open, onClose }: { open: boolean; onClose: () => 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["stock-summary"], enabled: open,
     queryFn: async (): Promise<Row[]> => {
-      const { data, error } = await supabase.from("products").select("name,unit,sku,barcode,sale_price,purchase_price,wholesale_price,stock,is_active,min_stock").eq("scope", "pos").order("name").limit(10000);
-      if (error) throw error;
-      return (data ?? []) as Row[];
+      return (await fetchAll<Row>(() => supabase.from("products").select("id,name,unit,sku,barcode,sale_price,purchase_price,wholesale_price,stock,is_active,min_stock").eq("scope", "pos"))).sort(byName);
     },
   });
   const { data: biz } = useQuery({

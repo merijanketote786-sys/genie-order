@@ -47,7 +47,10 @@ export function usePinPrompt(): [ReactNode, (why: string) => Promise<string | nu
     setBusy(true);
     try {
       const r = await verifyPosPin({ data: { pin } });
-      if (r.ok) close(pin); else toast.error("Incorrect PIN");
+      if (r.ok) close(pin);
+      else if ("offline" in r) toast.error("Manager PIN approval is only available in the online app.");
+      else if ("locked" in r && r.locked) toast.error(`Too many wrong PINs. Try again in ${Math.max(1, Math.ceil((r.retryAfter ?? 60) / 60))} minute(s).`);
+      else toast.error("Incorrect PIN");
     } finally { setBusy(false); }
   };
 

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { z } from "zod";
 import * as businessDay from "./business-day";
+import * as fetchAllModule from "./fetch-all";
 import * as customerBalanceModule from "./customer-balance";
 
 // Runs the real server handlers against an in-memory Data API.
@@ -13,7 +14,7 @@ function handlers(file: string) {
   const builder = { middleware: () => builder, validator: () => builder, handler: (fn: unknown) => fn };
   const stubs: Record<string, unknown> = {
     "@tanstack/react-start": { createServerFn: () => builder }, zod: { z },
-    "./business-day": businessDay, "./customer-balance": customerBalanceModule,
+    "./business-day": businessDay, "./customer-balance": customerBalanceModule, "./fetch-all": fetchAllModule,
   };
   new Function("require", "exports", code)((id: string) => stubs[id] ?? {}, exports);
   return exports;
@@ -22,19 +23,22 @@ function database(tables: Record<string, any[]>, perms: string[] = []) {
   return {
     rpc: async (_name: string, a: { _perm: string }) => ({ data: perms.includes(a._perm) }),
     from(table: string) {
-      let rows = [...(tables[table] ?? [])];
+      let rows = (tables[table] ?? []).map((r, i) => ({ id: `${table}-${String(i).padStart(5, "0")}`, ...r }));
       const keep = (f: (r: any) => boolean) => { rows = rows.filter(f); return q; };
+      let cap = Infinity;
       const q: any = {
-        select: () => q, order: () => q, limit: () => q,
+        select: () => q,
+        order: (k: string) => { rows.sort((a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0)); return q; },
+        limit: (n: number) => { cap = n; return q; },
         range: (a: number, b: number) => { rows = rows.slice(a, b + 1); return q; },
         in: (k: string, v: unknown[]) => keep((r) => v.includes(r[k])),
         eq: (k: string, v: unknown) => keep((r) => k.includes(".") || r[k] === v),
         neq: (k: string, v: unknown) => keep((r) => k.includes(".") || r[k] !== v),
-        gt: (k: string, v: number) => keep((r) => r[k] > v),
+        gt: (k: string, v: any) => keep((r) => r[k] > v),
         not: (k: string) => keep((r) => r[k] != null),
         gte: () => q,
         maybeSingle: async () => ({ data: rows[0] ?? null }),
-        then: (done: (v: unknown) => unknown) => Promise.resolve({ data: rows }).then(done),
+        then: (done: (v: unknown) => unknown) => Promise.resolve({ data: rows.slice(0, Math.min(cap, 1000)) }).then(done),
       };
       return q;
     },
@@ -123,4 +127,12 @@ test("khata list, khata detail and billing show the same balance, extra charges 
   assert.equal(detail.rows.at(-1).balance, 1000);
   assert.equal(billing.balance, 1000);
   assert.equal(detail.rows.find((r: any) => r.ref === "INV-1").debit, 1250);
+});
+
+test("khata and billing agree past Supabase's 1000-row limit", async () => {
+  const pos_sales = Array.from({ length: 1501 }, (_, i) => ({ id: String(i).padStart(5, "0"), customer_id: "c1", doc_type: "sale", doc_number: `INV-${i}`, status: "completed", grand_total: 10, created_at: "2026-12-30T10:00:00Z" }));
+  const supabase = database({ customers: [{ id: "c1", name: "Ali", phone: "03001234567", opening_balance: 0, credit_limit: null, pos_scoped: true }], pos_sales });
+  const list = await handlers("./ledger.functions.ts").listCustomerBalances({ data: {}, context: { supabase } });
+  const billing = await handlers("./pos.functions.ts").getCustomerBalance({ data: { phone: "03001234567" }, context: { supabase } });
+  assert.equal(list.customers[0].balance, 15010); assert.equal(billing.balance, 15010);
 });

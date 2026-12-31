@@ -187,12 +187,14 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const [lastRow, setLastRow] = useState<(PosDocRow & { doc_type: string }) | null>(null);
   const [pinNode, askPin] = usePinPrompt();
   const [unlocked, setUnlocked] = useState(false);
+  // The PIN that unlocked this bill travels with it; the database verifies it (never stored).
+  const [unlockPin, setUnlockPin] = useState("");
   const lockPrice = !can("edit_price") && !unlocked;
   const lockDisc = !can("apply_discount") && !unlocked;
   const unlock = async () => {
     if (unlocked) return;
     const pin = await askPin("Enter manager PIN to change rate/discount (for this bill only).");
-    if (pin) { setUnlocked(true); toast.success("Unlocked for this bill"); }
+    if (pin) { setUnlocked(true); setUnlockPin(pin); toast.success("Unlocked for this bill"); }
   };
   const activeStore = useActiveStore();
   const baseProducts = useMemo(() => {
@@ -406,10 +408,10 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       const key = `${p.name}|${useRate}`;
       const ex = prev.find((l) => l.key === key);
       if (ex && (!ov || (ov.qty != null && ov.price == null && !ov.unit && !ov.size && !ov.weight))) return prev.map((l) => (l.key === key ? withAutoRate({ ...l, qty: Math.round((l.qty + qty) * 1000) / 1000 }) : l));
-      return [...prev, withAutoRate({ key: ex ? `${key}|${Date.now()}` : key, name: p.name, unit: p.unit, unitOverride, rateType: useRate, price, basePrice: price, wholesalePrice, wholesaleMinQty, minSalePrice: p.minSalePrice ?? null, qty, discount: 0, taxPercent: productTaxPercent(cfg.tax.enabled, p.taxPercent, cfg.tax.defaultPct), taxIncl: cfg.tax.inclusive, sku: p.sku, barcode: p.barcode, size: ov?.size || undefined, weight: ov?.weight || undefined, priceManual: ov?.price != null ? true : undefined })];
+      return [...prev, withAutoRate({ key: ex ? `${key}|${Date.now()}` : key, ...(p.id ? { productId: p.id } : {}), name: p.name, unit: p.unit, unitOverride, rateType: useRate, price, basePrice: price, wholesalePrice, wholesaleMinQty, minSalePrice: p.minSalePrice ?? null, qty, discount: 0, taxPercent: productTaxPercent(cfg.tax.enabled, p.taxPercent, cfg.tax.defaultPct), taxIncl: cfg.tax.inclusive, sku: p.sku, barcode: p.barcode, size: ov?.size || undefined, weight: ov?.weight || undefined, priceManual: ov?.price != null ? true : undefined })];
     });
     if (cfg.inventory.trackStock && cfg.inventory.warnOutOfStock && p.stock != null && p.stock <= 0) {
-      toast.warning(`${p.name}: out of stock (${p.stock}) — stock will go negative`);
+      toast.warning(`${p.name}: out of stock (${p.stock}) — ${cfg.inventory.allowNegativeStock ? "stock will go negative" : "negative stock is off, so this bill will be refused"}`);
     } else toast.success(`${p.name} added to cart`, { duration: 1200 });
   };
 
@@ -740,7 +742,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     setBillDiscount("");
     setDiscType("amt");
     setDelivery("");
-    setUnlocked(false);
+    setUnlocked(false); setUnlockPin("");
     setPays([{ method: cfg.defaultPay as PayMethod, amount: "" }]);
     setNotes("");
     setCustomFieldValues({});
@@ -814,6 +816,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
           invoiceText: receiptText(r),
           payments: kind === "sale" ? [...payParts, ...(total - paidNum > 0 ? [{ method: "Credit" as const, amount: Math.round((total - paidNum) * 100) / 100 }] : [])] : [],
           items: cart.map((l) => ({
+            ...(l.productId ? { productId: l.productId } : {}),
             name: l.name,
             unit: packLabel(l),
             rateType: l.rateType,
@@ -828,6 +831,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
           })),
            ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), ...(salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct.trim() } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
+          ...(unlocked && unlockPin ? { managerPin: unlockPin } : {}),
       };
       const out = await runOrQueue<Awaited<ReturnType<typeof savePosDoc>>>("posDoc", posData as unknown as Record<string, unknown>, { label: kind === "quotation" ? "Estimate" : kind === "held" ? "Held bill" : "Sale", numberField: "docNumber" });
       const res = isQueued(out)

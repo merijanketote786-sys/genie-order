@@ -2,6 +2,7 @@ import { withStore } from "@/lib/pos-store.server";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { fetchAll } from "./fetch-all";
 import { weightBarcodeError } from "@/lib/weight-barcode";
 import type { WeightBarcodeConfig } from "@/lib/weight-barcode";
 
@@ -39,9 +40,23 @@ export const verifyPosPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ pin: z.string().max(8) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: ok } = await (context.supabase as Sb).rpc("pos_verify_pin", { _pin: data.pin });
-    if (ok) await (context.supabase as Sb).from("audit_log").insert({ action: "pin_override", entity: "pos", details: {} }).then(() => null, () => null);
-    return { ok: !!ok };
+    // pos_pin_check counts wrong attempts on the server and locks the user after too many.
+    const { data: r } = await (context.supabase as Sb).rpc("pos_pin_check", { _pin: data.pin });
+    const res = (r ?? {}) as { ok?: boolean; locked?: boolean; retry_after?: number };
+    // The approval audit row is written by pos_pin_check itself, only when the server accepted the PIN.
+    return { ok: !!res.ok, ...(res.locked ? { locked: true, retryAfter: Number(res.retry_after ?? 60) } : {}) };
+  });
+
+/** Set, change or clear the manager PIN. The owner/admin needs nothing more; anyone else must give the CURRENT PIN. */
+export const setManagerPin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ pin: z.string().regex(/^(\d{4,8})?$/), currentPin: z.string().regex(/^\d{0,8}$/).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: res, error } = await (context.supabase as Sb).rpc("pos_set_manager_pin", { _new: data.pin, _current: data.currentPin ?? "" });
+    if (error) throw new Error(error.message.includes("first manager PIN") ? "Only the owner/admin can set the first manager PIN" : error.message.includes("PIN 4-8") ? "PIN must be 4 to 8 digits" : error.message.includes("Ijazat") ? "Not allowed to change settings" : "Could not save PIN");
+    const refused = res as { pin_rejected?: boolean; error?: string } | null;
+    if (refused?.pin_rejected) throw new Error(refused.error || "Incorrect manager PIN");
+    return { ok: true };
   });
 
 export const savePosSettings = createServerFn({ method: "POST" })
@@ -81,7 +96,7 @@ export const listPosMembers = createServerFn({ method: "GET" })
       members: ((profs ?? []) as any[]).map((p) => {
         const r = rm.get(p.id);
         const admin = am.has(p.id);
-        const role = admin ? "admin" : (r?.role ?? "manager");
+        const role = admin ? "admin" : (r?.role ?? "staff");
         return {
           id: p.id as string, name: (p.full_name || "User") as string, active: !!p.is_active, role,
           perms: (admin ? null : (r?.perms ?? null)) as string[] | null,
@@ -248,8 +263,10 @@ export const cancelWithPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ id: z.string().uuid(), reason: z.string().max(300), pin: z.string().max(8) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { error } = await withStore((context.supabase as Sb).rpc("pos_cancel_sale_pin", { _id: data.id, _reason: data.reason, _pin: data.pin }));
+    const { data: res, error } = await withStore((context.supabase as Sb).rpc("pos_cancel_sale_with_pin", { _id: data.id, _reason: data.reason, _pin: data.pin }));
     if (error) throw new Error(error.message.includes("PIN") ? "Incorrect PIN" : "Could not cancel");
+    const refused = res as { pin_rejected?: boolean; error?: string } | null;
+    if (refused?.pin_rejected) throw new Error(refused.error || "Incorrect PIN");
     return { ok: true };
   });
 
@@ -264,16 +281,14 @@ export const exportPosBackup = createServerFn({ method: "GET" })
     if (!ok) throw new Error("Not allowed");
     const out: Record<string, unknown[]> = {};
     for (const t of BACKUP_TABLES) {
-      const rows: unknown[] = [];
-      for (let from = 0; ; from += 1000) {
-        let q = sb.from(t).select("*").range(from, from + 999);
-        if (t === "customers") q = q.eq("pos_scoped", true);
-        const { data, error } = await q;
-        if (error) throw new Error(`Backup failed (${t})`);
-        rows.push(...(data ?? []));
-        if (!data || data.length < 1000) break;
-      }
-      out[t] = rows;
+      const all = () => { const q = sb.from(t).select("*"); return t === "customers" ? q.eq("pos_scoped", true) : q; };
+      try {
+        if (t === "pos_store_stock") {
+          // Product ids repeat between stores, so read this one store by store.
+          out[t] = [];
+          for (const s of out["pos_stores"] as { id: string }[]) for (const r of await fetchAll(() => all().eq("store_id", s.id), "product_id")) out[t].push(r);
+        } else out[t] = await fetchAll(all, t === "acc_settings" ? "workspace_id" : "id");
+      } catch { throw new Error(`Backup failed (${t})`); }
     }
     const { data: st } = await sb.from("pos_settings").select("config").maybeSingle();
     await sb.rpc("pos_log_event", { _action: "backup", _entity: "pos", _entity_id: null, _details: { tables: BACKUP_TABLES.length } });

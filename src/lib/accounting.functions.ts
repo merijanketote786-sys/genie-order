@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { fetchAll } from "./fetch-all";
 
 type Sb = any;
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -41,11 +42,11 @@ async function loadSettings(sb: Sb) {
 
 /** Customer/supplier opening balances live on the party records; they feed AR/AP opening. */
 async function partyOpenings(sb: Sb) {
-  const [{ data: c }, { data: s }] = await Promise.all([
-    sb.from("customers").select("opening_balance").neq("opening_balance", 0).limit(20000),
-    sb.from("suppliers").select("opening_balance").neq("opening_balance", 0).limit(20000),
+  const [c, s] = await Promise.all([
+    fetchAll(() => sb.from("customers").select("id, opening_balance").neq("opening_balance", 0)),
+    fetchAll(() => sb.from("suppliers").select("id, opening_balance").neq("opening_balance", 0)),
   ]);
-  return { ar: ((c ?? []) as any[]).reduce((t, r) => t + Number(r.opening_balance), 0), ap: ((s ?? []) as any[]).reduce((t, r) => t + Number(r.opening_balance), 0) };
+  return { ar: c.reduce((t, r) => t + Number(r.opening_balance), 0), ap: s.reduce((t, r) => t + Number(r.opening_balance), 0) };
 }
 
 export type BalRow = Account & { openDr: number; periodDr: number; periodCr: number; close: number };
@@ -85,9 +86,10 @@ export const getAccountingBase = createServerFn({ method: "GET" })
     const [accounts, settings, used] = await Promise.all([
       loadAccounts(sb),
       loadSettings(sb),
-      sb.from("acc_journal_lines").select("account_id").limit(50000),
+      // One line per account is enough to know it is used.
+      sb.from("acc_accounts").select("id, acc_journal_lines(id)").limit(1, { referencedTable: "acc_journal_lines" }),
     ]);
-    const usedIds = [...new Set(((used.data ?? []) as any[]).map((r) => r.account_id as string))];
+    const usedIds = ((used.data ?? []) as any[]).filter((r) => r.acc_journal_lines?.length).map((r) => r.id as string);
     return { accounts, settings, usedIds };
   });
 
@@ -184,13 +186,15 @@ export const getGeneralLedger = createServerFn({ method: "GET" })
     const list = await balances(sb, data.from, data.to);
     const acc = list.find((a) => a.id === data.accountId);
     if (!acc) throw new Error("Account not found");
-    let q = sb.from("acc_journal_lines").select("debit, credit, memo, acc_journals!inner(entry_date, reference, description, source_type, status, created_at)")
-      .eq("account_id", data.accountId).eq("acc_journals.status", "posted").gte("acc_journals.entry_date", data.from).lte("acc_journals.entry_date", data.to).limit(20000);
-    if (data.ref) q = q.ilike("acc_journals.reference", `%${data.ref}%`);
-    if (data.source) q = q.eq("acc_journals.source_type", data.source);
-    const { data: rows } = await q;
+    const rows = await fetchAll(() => {
+      let q = sb.from("acc_journal_lines").select("id, debit, credit, memo, acc_journals!inner(entry_date, reference, description, source_type, status, created_at)")
+      .eq("account_id", data.accountId).eq("acc_journals.status", "posted").gte("acc_journals.entry_date", data.from).lte("acc_journals.entry_date", data.to);
+      if (data.ref) q = q.ilike("acc_journals.reference", `%${data.ref}%`);
+      if (data.source) q = q.eq("acc_journals.source_type", data.source);
+      return q;
+    });
     const sign = debitNormal(acc.type) ? 1 : -1;
-    const items = ((rows ?? []) as any[]).map((r) => ({ date: r.acc_journals.entry_date as string, at: r.acc_journals.created_at as string, reference: (r.acc_journals.reference ?? "") as string, description: (r.memo || r.acc_journals.description || "") as string, source: r.acc_journals.source_type as string, debit: Number(r.debit), credit: Number(r.credit) }))
+    const items = rows.map((r) => ({ date: r.acc_journals.entry_date as string, at: r.acc_journals.created_at as string, reference: (r.acc_journals.reference ?? "") as string, description: (r.memo || r.acc_journals.description || "") as string, source: r.acc_journals.source_type as string, debit: Number(r.debit), credit: Number(r.credit) }))
       .sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
     let run = acc.openDr * sign;
     const filtered = !!(data.ref || data.source);
@@ -307,21 +311,21 @@ export const getReceivables = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ today: dateStr }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: custs }, { data: sales }, { data: pays }, st] = await Promise.all([
-      sb.from("customers").select("id, name, phone, opening_balance, created_at").limit(20000),
-      sb.from("pos_sales").select("customer_id, doc_type, doc_number, grand_total, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").not("customer_id", "is", null).limit(50000),
-      sb.from("pos_payments").select("customer_id, direction, amount").eq("status", "completed").not("customer_id", "is", null).limit(50000),
+    const [custs, sales, pays, st] = await Promise.all([
+      fetchAll(() => sb.from("customers").select("id, name, phone, opening_balance, created_at")),
+      fetchAll(() => sb.from("pos_sales").select("id, customer_id, doc_type, doc_number, grand_total, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").not("customer_id", "is", null)),
+      fetchAll(() => sb.from("pos_payments").select("id, customer_id, direction, amount").eq("status", "completed").not("customer_id", "is", null)),
       loadSettings(sb),
     ]);
-    const parties = new Map(((custs ?? []) as any[]).map((c) => [c.id as string, { name: (c.name || c.phone || "Customer") as string, opening: Number(c.opening_balance ?? 0), created: c.created_at as string }]));
+    const parties = new Map(custs.map((c) => [c.id as string, { name: (c.name || c.phone || "Customer") as string, opening: Number(c.opening_balance ?? 0), created: c.created_at as string }]));
     const docs: Doc[] = [];
     const credits = new Map<string, number>();
     const add = (id: string, v: number) => credits.set(id, r2((credits.get(id) ?? 0) + v));
-    for (const s of (sales ?? []) as any[]) {
+    for (const s of sales) {
       if (s.doc_type === "sale") docs.push({ party: s.customer_id, partyName: "", ref: s.doc_number, date: String(s.created_at).slice(0, 10), amount: Number(s.grand_total) });
       else add(s.customer_id, Number(s.grand_total));
     }
-    for (const p of (pays ?? []) as any[]) add(p.customer_id, p.direction === "in" ? Number(p.amount) : -Number(p.amount));
+    for (const p of pays) add(p.customer_id, p.direction === "in" ? Number(p.amount) : -Number(p.amount));
     return { creditDays: st.creditDays, ...ageFifo(parties, docs, credits, st.creditDays, data.today) };
   });
 
@@ -332,21 +336,21 @@ export const getPayables = createServerFn({ method: "GET" })
     const sb = context.supabase as Sb;
     const { data: allowed, error: permError } = await sb.rpc("pos_can", { _perm: "view_ar_ap" });
     if (permError || allowed !== true) throw new Error("You do not have permission to view payables");
-    const [{ data: sups }, { data: purs }, { data: pays }, st] = await Promise.all([
-      sb.from("suppliers").select("id, name, opening_balance, created_at").limit(20000),
-      sb.from("purchases").select("supplier_id, doc_type, doc_number, grand_total, created_at").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").not("supplier_id", "is", null).limit(50000),
-      sb.from("pos_payments").select("supplier_id, direction, amount").eq("status", "completed").not("supplier_id", "is", null).limit(50000),
+    const [sups, purs, pays, st] = await Promise.all([
+      fetchAll(() => sb.from("suppliers").select("id, name, opening_balance, created_at")),
+      fetchAll(() => sb.from("purchases").select("id, supplier_id, doc_type, doc_number, grand_total, created_at").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").not("supplier_id", "is", null)),
+      fetchAll(() => sb.from("pos_payments").select("id, supplier_id, direction, amount").eq("status", "completed").not("supplier_id", "is", null)),
       loadSettings(sb),
     ]);
-    const parties = new Map(((sups ?? []) as any[]).map((c) => [c.id as string, { name: (c.name || "Supplier") as string, opening: Number(c.opening_balance ?? 0), created: c.created_at as string }]));
+    const parties = new Map(sups.map((c) => [c.id as string, { name: (c.name || "Supplier") as string, opening: Number(c.opening_balance ?? 0), created: c.created_at as string }]));
     const docs: Doc[] = [];
     const credits = new Map<string, number>();
     const add = (id: string, v: number) => credits.set(id, r2((credits.get(id) ?? 0) + v));
-    for (const s of (purs ?? []) as any[]) {
+    for (const s of purs) {
       if (s.doc_type === "purchase") docs.push({ party: s.supplier_id, partyName: "", ref: s.doc_number, date: String(s.created_at).slice(0, 10), amount: Number(s.grand_total) });
       else add(s.supplier_id, Number(s.grand_total));
     }
-    for (const p of (pays ?? []) as any[]) add(p.supplier_id, p.direction === "out" ? Number(p.amount) : -Number(p.amount));
+    for (const p of pays) add(p.supplier_id, p.direction === "out" ? Number(p.amount) : -Number(p.amount));
     return { creditDays: st.creditDays, ...ageFifo(parties, docs, credits, st.creditDays, data.today) };
   });
 

@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { cleanTags } from "@/lib/product-search";
+import { byName, fetchAll, fetchAllIn } from "./fetch-all";
 
 type Sb = any;
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -19,9 +20,9 @@ export type InvProduct = {
 export const listInventory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data } = await (context.supabase as Sb).from("products")
+    const data = await fetchAll(() => (context.supabase as Sb).from("products")
       .select("id, name, unit, stock, is_active, sale_price, custom_sale_price, purchase_price, wholesale_price, wholesale_min_qty, min_sale_price, min_stock, tax_percent, sku, barcode, category, brand, tags, online_sale_price, online_wholesale_price, promo_sale_price, promo_online_sale_price, promo_from, promo_to")
-      .eq("scope", "pos").order("name").limit(5000);
+      .eq("scope", "pos"));
     const toInv = (p: any): InvProduct => ({
       id: p.id, name: p.name, unit: p.unit, stock: Number(p.stock ?? 0), salePrice: Number(p.custom_sale_price ?? p.sale_price ?? 0),
       purchasePrice: p.purchase_price == null ? null : Number(p.purchase_price), wholesalePrice: p.wholesale_price == null ? null : Number(p.wholesale_price),
@@ -33,7 +34,7 @@ export const listInventory = createServerFn({ method: "GET" })
       promoSalePrice: p.promo_sale_price == null ? null : Number(p.promo_sale_price), promoOnlineSalePrice: p.promo_online_sale_price == null ? null : Number(p.promo_online_sale_price),
       promoFrom: p.promo_from ?? "", promoTo: p.promo_to ?? "",
     });
-    const rows = ((data ?? []) as any[]).map(toInv);
+    const rows = data.sort(byName).map(toInv);
     // products = active only (existing behaviour), inactive = soft-deleted items for bulk edit
     return { products: rows.filter((p) => p.isActive), inactive: rows.filter((p) => !p.isActive) };
   });
@@ -131,22 +132,17 @@ export const getReport = createServerFn({ method: "GET" })
     if (!allowed) throw new Error("Not permitted to view reports");
     const start = new Date(Date.parse(`${data.from}T00:00:00Z`) + data.tzOffsetMin * 60000).toISOString();
     const end = new Date(Date.parse(`${data.to}T00:00:00Z`) + data.tzOffsetMin * 60000 + 86400000).toISOString();
-    const [{ data: sales }, { data: purs }, { data: pays }, { data: exps }, { data: prods }, { data: profs }] = await Promise.all([
-      sb.from("pos_sales").select("id, doc_type, grand_total, paid_total, balance, discount_total, tax_total, customer_name, created_by, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end).limit(20000),
-      sb.from("purchases").select("doc_type, grand_total, paid_total").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end).limit(20000),
-      sb.from("pos_payments").select("direction, method, amount, kind").eq("status", "completed").gte("created_at", start).lt("created_at", end).limit(50000),
-      sb.from("expenses").select("category, amount").eq("status", "completed").gte("expense_date", data.from).lte("expense_date", data.to).limit(20000),
-      sb.from("products").select("id, name, category, purchase_price, stock, min_stock, sale_price").eq("is_active", true).eq("scope", "pos").limit(5000),
+    const [saleRows, purs, pays, exps, allProds, { data: profs }] = await Promise.all([
+      fetchAll(() => sb.from("pos_sales").select("id, doc_type, grand_total, paid_total, balance, discount_total, tax_total, customer_name, created_by, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end)),
+      fetchAll(() => sb.from("purchases").select("id, doc_type, grand_total, paid_total").in("doc_type", ["purchase", "return"]).neq("status", "cancelled").gte("created_at", start).lt("created_at", end)),
+      fetchAll(() => sb.from("pos_payments").select("id, direction, method, amount, kind").eq("status", "completed").gte("created_at", start).lt("created_at", end)),
+      fetchAll(() => sb.from("expenses").select("id, category, amount").eq("status", "completed").gte("expense_date", data.from).lte("expense_date", data.to)),
+      fetchAll(() => sb.from("products").select("id, name, category, purchase_price, stock, min_stock, sale_price").eq("is_active", true).eq("scope", "pos")),
       sb.from("profiles").select("id, full_name"),
     ]);
-    const saleRows = (sales ?? []) as any[];
     const ids = saleRows.map((s) => s.id);
-    const items: any[] = [];
-    for (let i = 0; i < ids.length; i += 300) {
-      const { data: it } = await sb.from("pos_sale_items").select("sale_id, product_id, name, qty, stock_qty, cost, line_total").in("sale_id", ids.slice(i, i + 300));
-      items.push(...(it ?? []));
-    }
-    const prodMap = new Map<string, any>(((prods ?? []) as any[]).map((p) => [p.id, p]));
+    const items = await fetchAllIn(ids, (part) => sb.from("pos_sale_items").select("id, sale_id, product_id, name, qty, stock_qty, cost, line_total").in("sale_id", part));
+    const prodMap = new Map<string, any>(allProds.map((p) => [p.id, p]));
     const docType = new Map<string, string>(saleRows.map((s) => [s.id, s.doc_type]));
     const staff = new Map<string, string>(((profs ?? []) as any[]).map((p) => [p.id, p.full_name || "Staff"]));
 
@@ -177,15 +173,13 @@ export const getReport = createServerFn({ method: "GET" })
     const netSales = grossSales - returns;
     const grossProfit = netSales - cost;
     const expByCat: Record<string, number> = {};
-    for (const e of (exps ?? []) as any[]) expByCat[e.category] = (expByCat[e.category] ?? 0) + Number(e.amount);
+    for (const e of exps) expByCat[e.category] = (expByCat[e.category] ?? 0) + Number(e.amount);
     const expenses = Object.values(expByCat).reduce((a, b) => a + b, 0);
     let purchases = 0, purchaseReturns = 0;
-    for (const p of (purs ?? []) as any[]) (p.doc_type === "purchase" ? (purchases += Number(p.grand_total)) : (purchaseReturns += Number(p.grand_total)));
+    for (const p of purs) (p.doc_type === "purchase" ? (purchases += Number(p.grand_total)) : (purchaseReturns += Number(p.grand_total)));
     const byMethod: Record<string, { in: number; out: number }> = {};
-    for (const p of (pays ?? []) as any[]) { const m = (byMethod[p.method] ??= { in: 0, out: 0 }); p.direction === "in" ? (m.in += Number(p.amount)) : (m.out += Number(p.amount)); }
-    for (const e of (exps ?? []) as any[]) void e;
+    for (const p of pays) { const m = (byMethod[p.method] ??= { in: 0, out: 0 }); p.direction === "in" ? (m.in += Number(p.amount)) : (m.out += Number(p.amount)); }
 
-    const allProds = (prods ?? []) as any[];
     const stockValue = allProds.reduce((s, p) => s + Math.max(0, Number(p.stock ?? 0)) * Number(p.purchase_price ?? 0), 0);
     const stockSaleValue = allProds.reduce((s, p) => s + Math.max(0, Number(p.stock ?? 0)) * Number(p.sale_price ?? 0), 0);
     const lowStock = allProds.filter((p) => p.min_stock != null && Number(p.stock ?? 0) <= Number(p.min_stock)).map((p) => ({ name: p.name as string, stock: Number(p.stock ?? 0), min: Number(p.min_stock) }));
@@ -243,35 +237,35 @@ export const getItemHistory = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
     const [sales, purch, moves, stores] = await Promise.all([
-      sb.from("pos_sale_items").select("qty, rate, pos_sales!inner(id, doc_type, doc_number, status, customer_name, created_at, created_by)").eq("product_id", data.productId).limit(2000),
-      sb.from("purchase_items").select("qty, rate, purchases!inner(id, doc_type, doc_number, status, supplier_name, created_at, created_by)").eq("product_id", data.productId).limit(2000),
-      sb.from("stock_movements").select("kind, qty, note, created_at, store_id").eq("product_id", data.productId).not("kind", "in", "(sale,purchase,sale_return,purchase_return,return,cancel,sale_cancel,purchase_cancel)").limit(2000),
+      fetchAll(() => sb.from("pos_sale_items").select("id, qty, rate, pos_sales!inner(id, doc_type, doc_number, status, customer_name, created_at, created_by)").eq("product_id", data.productId)),
+      fetchAll(() => sb.from("purchase_items").select("id, qty, rate, purchases!inner(id, doc_type, doc_number, status, supplier_name, created_at, created_by)").eq("product_id", data.productId)),
+      fetchAll(() => sb.from("stock_movements").select("id, kind, qty, note, created_at, store_id").eq("product_id", data.productId).not("kind", "in", "(sale,purchase,sale_return,purchase_return,return,cancel,sale_cancel,purchase_cancel)")),
       sb.from("pos_stores").select("id, name, is_default").limit(500),
     ]);
     const [refMoves, roles] = await Promise.all([
-      sb.from("stock_movements").select("ref_id, store_id").eq("product_id", data.productId).not("ref_id", "is", null).not("store_id", "is", null).limit(5000),
+      fetchAll(() => sb.from("stock_movements").select("id, ref_id, store_id").eq("product_id", data.productId).not("ref_id", "is", null).not("store_id", "is", null)),
       sb.from("pos_member_roles").select("user_id, default_store_id").limit(1000),
     ]);
-    const refStore = new Map<string, string>(((refMoves.data ?? []) as any[]).map((m) => [m.ref_id, m.store_id]));
+    const refStore = new Map<string, string>(refMoves.map((m) => [m.ref_id, m.store_id]));
     const userStore = new Map<string, string>(((roles.data ?? []) as any[]).filter((r) => r.default_store_id).map((r) => [r.user_id, r.default_store_id]));
     const defStore = ((stores.data ?? []) as any[]).find((s) => s.is_default)?.id as string | undefined;
     const storeOfDoc = (id: string, by: string | null) => { const sid = refStore.get(id) ?? (by ? userStore.get(by) : undefined) ?? defStore; return sid ? storeName.get(sid) ?? "" : ""; };
     const storeName = new Map<string, string>(((stores.data ?? []) as any[]).map((s) => [s.id, s.name]));
     const rows: ItemHistoryRow[] = [];
     const saleLabel: Record<string, string> = { sale: "Sale invoice", quotation: "Estimate", return: "Sale return" };
-    for (const r of (sales.data ?? []) as any[]) {
+    for (const r of sales) {
       const s = r.pos_sales;
       rows.push({ date: s.created_at, kind: s.doc_type, label: (saleLabel[s.doc_type] ?? s.doc_type) + (s.status === "cancelled" ? " (cancelled)" : ""),
         qty: Number(r.qty), rate: Number(r.rate), party: s.customer_name ?? "Walk-in", doc: s.doc_number, store: storeOfDoc(s.id, s.created_by), refId: s.id, source: "sale" });
     }
-    for (const r of (purch.data ?? []) as any[]) {
+    for (const r of purch) {
       const p = r.purchases;
       rows.push({ date: p.created_at, kind: p.doc_type === "return" ? "purchase_return" : "purchase",
         label: (p.doc_type === "return" ? "Purchase return" : "Purchase") + (p.status === "cancelled" ? " (cancelled)" : ""),
         qty: Number(r.qty), rate: Number(r.rate), party: p.supplier_name ?? "", doc: p.doc_number, store: storeOfDoc(p.id, p.created_by), refId: p.id, source: "purchase" });
     }
     const moveLabel: Record<string, string> = { manufacture_in: "Manufactured", manufacture_out: "Used in manufacturing", transfer_in: "Transfer in", transfer_out: "Transfer out", adjust: "Stock adjustment", adjust_in: "Stock added", adjust_out: "Stock removed", opening: "Opening stock" };
-    for (const m of (moves.data ?? []) as any[]) {
+    for (const m of moves) {
       rows.push({ date: m.created_at, kind: m.kind, label: moveLabel[m.kind] ?? m.kind.replace(/_/g, " "), qty: Number(m.qty), rate: null,
         party: m.note ?? "", doc: "", store: m.store_id ? storeName.get(m.store_id) ?? "" : "" });
     }

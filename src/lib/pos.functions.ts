@@ -1,9 +1,11 @@
+import { fetchAll, fetchAllIn, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 import { withStore } from "@/lib/pos-store.server";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { customerBalance } from "./customer-balance";
 import { friendlyDbError } from "./pos-errors";
+import { normalizeName, resolveLineProducts } from "./product-mapping";
 
 const money = z.number().min(0).max(1e9);
 const docInput = z.object({
@@ -27,6 +29,10 @@ const docInput = z.object({
     .array(
       z.object({
         name: z.string().max(300),
+        /** The product this line was picked from. The database checks it belongs to this firm. */
+        productId: z.string().uuid().optional(),
+        /** An intentional custom / non-inventory line (service, charge). Without a product id, a line is refused unless this is true. */
+        custom: z.boolean().optional(),
         unit: z.string().max(60).optional(),
         rateType: z.string().max(20).optional(),
         qty: z.number().min(0).max(1e7),
@@ -44,6 +50,8 @@ const docInput = z.object({
   ui: z.unknown().optional(),
   /** Idempotency key — double click / retry par duplicate bill nahi banta */
   clientRef: z.string().uuid().optional(),
+  /** Manager PIN typed to unlock rate/discount changes for this bill; the database verifies it and never stores it. */
+  managerPin: z.string().regex(/^\d{4,8}$/).optional(),
 });
 export type PosDocInput = z.infer<typeof docInput>;
 
@@ -53,9 +61,15 @@ export const savePosDoc = createServerFn({ method: "POST" })
   .validator((d: unknown) => docInput.parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
-    const names = [...new Set(data.items.map((s) => s.name))];
-    const { data: prods } = names.length ? await supabase.from("products").select("id, name").eq("scope", "pos").in("name", names) : { data: [] };
-    const idOf = new Map<string, string>((prods ?? []).map((p: { id: string; name: string }) => [p.name, p.id]));
+    // A line without a product id is refused by the database unless it is explicitly marked custom (migration 0132).
+    // Product ids: a line keeps the id it was picked with. Only a line without one (older held bill / queued entry) is matched by name,
+    // by the same normalised name the database indexes; two products for one name is refused, never guessed. The database then rejects
+    // any id that is not a product of this firm and any unmatched line that is really a catalog item (migration 0131).
+    const needName = data.items.filter((s) => !s.productId);
+    const names = [...new Set(needName.map((s) => normalizeName(s.name)))];
+    const { data: prods } = names.length ? await supabase.from("products").select("id, name, normalized_name").eq("scope", "pos").in("normalized_name", names) : { data: [] };
+    const { data: srcItems } = needName.length && data.convertFromId ? await supabase.from("pos_sale_items").select("name, product_id").eq("sale_id", data.convertFromId) : { data: [] };
+    const productIds = resolveLineProducts(data.items, (prods ?? []) as { id: string; name: string; normalized_name: string }[], (srcItems ?? []) as { name: string; product_id: string | null }[]);
     // Re-saving a bill keeps its salesman unless one was chosen again, so an edit by someone else never moves the commission.
     let ui = data.ui ?? null;
     const picked = ui && typeof ui === "object" ? (ui as Record<string, unknown>)["salesmanId"] : undefined;
@@ -75,6 +89,7 @@ export const savePosDoc = createServerFn({ method: "POST" })
         doc_type: data.docType,
         doc_number: data.docNumber ?? "",
         client_ref: data.clientRef ?? "",
+        manager_pin: data.managerPin ?? "",
         convert_from_id: data.convertFromId ?? "",
         customer_id: data.customerId ?? "",
         customer_name: data.customerName ?? "",
@@ -90,8 +105,9 @@ export const savePosDoc = createServerFn({ method: "POST" })
         invoice_text: data.invoiceText ?? "",
         payments: data.payments,
         ui,
-        items: data.items.map((i) => ({
-          product_id: idOf.get(i.name) ?? null,
+        items: data.items.map((i, n) => ({
+          product_id: productIds[n]?.id ?? null,
+          ...(productIds[n]?.custom ? { custom: true } : {}),
           name: i.name,
           unit: i.unit ?? null,
           rate_type: i.rateType ?? null,
@@ -110,6 +126,9 @@ export const savePosDoc = createServerFn({ method: "POST" })
       console.error("pos_save_sale", error);
       throw new Error(friendlyDbError(error, "Unable to save invoice."));
     }
+    // A refused manager PIN comes back as a result (not an error) so the server can keep its failed-attempt count.
+    const refused = res as { pin_rejected?: boolean; error?: string };
+    if (refused.pin_rejected) throw new Error(refused.error || "Incorrect manager PIN");
     const r = res as { id: string; number: string; payment_status: string; duplicate?: boolean; change?: number };
     return { ok: true, id: r.id, invoiceNumber: r.number, paymentStatus: r.payment_status, duplicate: !!r.duplicate, change: Number(r.change ?? 0) };
   });
@@ -135,39 +154,38 @@ export const listPosDocs = createServerFn({ method: "GET" })
 /** POS invoice record — sirf POS sales (items + payments ke saath), print/share ke liye. */
 export const listPosSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ search: z.string().trim().max(80).optional(), estimates: z.boolean().optional(), from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d))
+  .validator((d: unknown) => z.object({ search: z.string().trim().max(80).optional(), estimates: z.boolean().optional(), from: z.string().max(40).optional(), to: z.string().max(40).optional(), limit: z.number().int().min(1).max(LIST_MAX).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
-    let q = supabase
-      .from("pos_sales")
-      .select("id, doc_number, doc_type, status, payment_status, customer_name, customer_phone, subtotal, discount_total, tax_total, delivery, grand_total, paid_total, balance, notes, created_at, payload, salesman_id, created_by")
-      .in("doc_type", data.estimates ? ["quotation"] : ["sale", "return"])
-      .order("created_at", { ascending: false })
-      .limit(200);
-    // Converted estimates live on as invoices only, so hide them from the Estimates list.
-    if (data.estimates) q = q.neq("status", "converted");
     // strip PostgREST filter syntax so search text can only be a plain value
     const s = (data.search ?? "").replace(/[,()*%\\:"]/g, " ").trim().slice(0, 100);
-    if (s) q = q.or(`doc_number.ilike.%${s}%,customer_name.ilike.%${s}%,customer_phone.ilike.%${s}%`);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
-    const { data: rows, error } = await q;
-    if (error) throw new Error("Failed to load invoices");
-    const ids = (rows ?? []).map((r: { id: string }) => r.id);
-    const [{ data: items }, { data: pays }] = ids.length
-      ? await Promise.all([
-          supabase.from("pos_sale_items").select("sale_id, name, sku, unit, qty, rate, discount, tax_percent, tax_amount, line_total, note").in("sale_id", ids),
-          supabase.from("pos_payments").select("sale_id, method, amount, kind, status").in("sale_id", ids).eq("status", "completed"),
-        ])
-      : [{ data: [] }, { data: [] }];
+    const { rows, more } = await fetchNewest(() => {
+      let q = supabase
+        .from("pos_sales")
+        .select("id, doc_number, doc_type, status, payment_status, customer_name, customer_phone, subtotal, discount_total, tax_total, delivery, grand_total, paid_total, balance, notes, created_at, payload, salesman_id, created_by")
+        .in("doc_type", data.estimates ? ["quotation"] : ["sale", "return"]);
+      // Converted estimates live on as invoices only, so hide them from the Estimates list.
+      if (data.estimates) q = q.neq("status", "converted");
+      if (s) q = q.or(`doc_number.ilike.%${s}%,customer_name.ilike.%${s}%,customer_phone.ilike.%${s}%`);
+      if (data.from) q = q.gte("created_at", data.from);
+      if (data.to) q = q.lte("created_at", data.to);
+      return q;
+    }, data.limit ?? LIST_FIRST);
+    const ids = rows.map((r: { id: string }) => r.id);
+    // 200 bills easily hold more than 1000 lines, so the lines are read page by page too.
+    const [items, pays] = await Promise.all([
+      fetchAllIn(ids, (part) => supabase.from("pos_sale_items").select("id, sale_id, name, sku, unit, qty, rate, discount, tax_percent, tax_amount, line_total, note").in("sale_id", part)),
+      fetchAllIn(ids, (part) => supabase.from("pos_payments").select("id, sale_id, method, amount, kind, status").in("sale_id", part).eq("status", "completed")),
+    ]);
     type Item = { sale_id: string; name: string; sku: string | null; unit: string | null; qty: number; rate: number; discount: number; tax_percent: number; tax_amount: number; line_total: number; note: string | null };
     type Pay = { sale_id: string; method: string; amount: number; kind: string; status: string };
     const itemsOf = new Map<string, Item[]>();
-    for (const it of (items ?? []) as Item[]) itemsOf.set(it.sale_id, [...(itemsOf.get(it.sale_id) ?? []), it]);
+    for (const it of items as Item[]) itemsOf.set(it.sale_id, [...(itemsOf.get(it.sale_id) ?? []), it]);
     const paysOf = new Map<string, Pay[]>();
-    for (const p of (pays ?? []) as Pay[]) paysOf.set(p.sale_id, [...(paysOf.get(p.sale_id) ?? []), p]);
+    for (const p of pays as Pay[]) paysOf.set(p.sale_id, [...(paysOf.get(p.sale_id) ?? []), p]);
     return {
-      sales: (rows ?? []).map((r: Record<string, unknown>) => ({
+      more,
+      sales: (rows as any).map((r: Record<string, unknown>) => ({
         ...r,
         items: itemsOf.get(r.id as string) ?? [],
         payments: paysOf.get(r.id as string) ?? [],
@@ -224,11 +242,11 @@ export const getCustomerBalance = createServerFn({ method: "GET" })
     if (phone.length < 10) return { found: false, balance: 0, creditLimit: null as number | null, customerId: null as string | null };
     const { data: c } = await supabase.from("customers").select("id, opening_balance, credit_limit").eq("phone", phone).maybeSingle();
     if (!c) return { found: false, balance: 0, creditLimit: null, customerId: null };
-    const [{ data: sales }, { data: pays }] = await Promise.all([
-      supabase.from("pos_sales").select("doc_type, grand_total").eq("customer_id", c.id).in("doc_type", ["sale", "return"]).neq("status", "cancelled"),
-      supabase.from("pos_payments").select("direction, amount").eq("customer_id", c.id).eq("status", "completed"),
+    const [sales, pays] = await Promise.all([
+      fetchAll(() => supabase.from("pos_sales").select("id, doc_type, grand_total").eq("customer_id", c.id).in("doc_type", ["sale", "return"]).neq("status", "cancelled")),
+      fetchAll(() => supabase.from("pos_payments").select("id, direction, amount").eq("customer_id", c.id).eq("status", "completed")),
     ]);
-    return { found: true, balance: customerBalance(c.opening_balance, sales ?? [], pays ?? []), creditLimit: c.credit_limit == null ? null : Number(c.credit_limit), customerId: c.id as string };
+    return { found: true, balance: customerBalance(c.opening_balance, sales, pays), creditLimit: c.credit_limit == null ? null : Number(c.credit_limit), customerId: c.id as string };
   });
 
 /** Purana API (backward compat) — naya code savePosDoc use kare. */
