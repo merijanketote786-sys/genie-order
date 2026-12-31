@@ -32,7 +32,8 @@ export default defineConfig(({ command, mode }) => ({
     }),
     // Hosting output (.output) is only needed for a build; Cloudflare is the default target.
     // `previews` lets Cloudflare's branch builds run `wrangler preview`; the live deploy does not use it.
-    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module", cloudflare: { wrangler: { previews: {} } } })] : []),
+    // `placement` runs the server code next to the Supabase database (Singapore), so its many small queries do not each cross the sea.
+    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module", cloudflare: { wrangler: { previews: {}, placement: { region: "aws:ap-southeast-1" } } } })] : []),
     viteReact(),
     VitePWA({
       strategies: "generateSW",

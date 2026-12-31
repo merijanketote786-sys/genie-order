@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { Eye, EyeOff, Loader2, LogIn, PlayCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { storedOfflineUser } from "@/lib/offline-sync";
@@ -109,6 +109,13 @@ const DEMO = demoConfig(import.meta.env as Record<string, string | undefined>);
 function AuthPage() {
   const navigate = useNavigate();
   const { next } = Route.useSearch();
+  const router = useRouter();
+  // While the person types their password, download the dashboard's code so it opens at once after sign-in.
+  // Only the code: preloading the route itself would remember "nobody is signed in".
+  useEffect(() => {
+    const t = setTimeout(() => { void router.loadRouteChunk(router.routesByPath["/pos-dashboard"])?.catch(() => {}); }, 1500);
+    return () => clearTimeout(t);
+  }, [router]);
   const goNext = () => {
     if (next) window.location.href = next;
     else navigate({ to: "/pos-dashboard", replace: true });
@@ -159,13 +166,13 @@ function AuthPage() {
   };
 
   // Mobile signups wait for owner approval before they can sign in.
-  const isPending = async (): Promise<boolean> => {
-    const { data: u } = await supabase.auth.getUser();
-    if (!u.user) return false;
+  // The user comes straight from the sign-in answer, so no extra trip is needed to ask who signed in.
+  const isPending = async (userId: string | undefined): Promise<boolean> => {
+    if (!userId) return false;
     const { data: req } = await (supabase as any)
       .from("signup_requests")
       .select("approved_at")
-      .eq("user_id", u.user.id)
+      .eq("user_id", userId)
       .maybeSingle();
     if (req && !req.approved_at) {
       pendingRef.current = true;
@@ -208,9 +215,9 @@ function AuthPage() {
     try {
       const loginEmail = resolveEmail();
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
+        const { data: signed, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
         if (error) throw error;
-        if (await isPending()) return;
+        if (await isPending(signed.user?.id)) return;
         toast.success("Welcome back");
       } else if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
@@ -223,9 +230,9 @@ function AuthPage() {
         });
         if (error) throw error;
         if (!data.session && usePhone) {
-          const { error: signErr } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
+          const { data: signed, error: signErr } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
           if (!signErr) {
-            await isPending();
+            await isPending(signed.user?.id);
             return;
           }
         }
