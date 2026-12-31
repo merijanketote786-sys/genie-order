@@ -31,7 +31,8 @@ export default defineConfig(({ command, mode }) => ({
       server: { entry: "server" },
     }),
     // Hosting output (.output) is only needed for a build; Cloudflare is the default target.
-    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module" })] : []),
+    // `previews` lets Cloudflare's branch builds run `wrangler preview`; the live deploy does not use it.
+    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module", cloudflare: { wrangler: { previews: {} } } })] : []),
     viteReact(),
     VitePWA({
       strategies: "generateSW",
