@@ -1,3 +1,4 @@
+import { publicOrigin } from "@/lib/test-site";
 import { usePlanOn } from "@/components/plan-gate";
 import { pf } from "@/lib/plan-gate";
 import { createFileRoute } from "@tanstack/react-router";
@@ -308,7 +309,7 @@ function ShipmentDrawer({ id, business, cf, onClose, onTracking, run }: { id: st
   const r = q.data?.shipment;
   const events = q.data?.events ?? [];
   const act = (p: Promise<unknown>, ok: string) => run(p, ok).then(() => qc.invalidateQueries({ queryKey: ["shipment-detail", id] }));
-  const link = r ? `${typeof window !== "undefined" ? window.location.origin : ""}/confirm/${r.confirm_token}` : "";
+  const link = r ? `${typeof window !== "undefined" ? publicOrigin() : ""}/confirm/${r.confirm_token}` : "";
   const canBook = r && !r.tracking_number && !["manual", "confirmflow", "custom"].includes(r.courier) && r.confirmation !== "cancelled" && r.confirmation !== "pending";
 
   return (

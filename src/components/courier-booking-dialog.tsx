@@ -1,3 +1,4 @@
+import { publicOrigin } from "@/lib/test-site";
 import { useEffect, useMemo, useState } from "react";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -97,7 +98,7 @@ export function CourierBookingDialog({ source, business, onClose, accountId, pro
       else if (s?.tracking_number) toast.success(`Booked — tracking ${s.tracking_number}`);
       else toast.success("Shipment saved");
       if (s?.confirmation === "pending" && !r.duplicate) {
-        const link = `${window.location.origin}/confirm/${s.confirm_token}`;
+        const link = `${publicOrigin()}/confirm/${s.confirm_token}`;
         const msg = confirmMessage(business, s.doc_number, f.name, num(f.cod) || 0, link);
         // Booking finished after a wait, so WhatsApp opens from a fresh tap (browsers block app launch without one).
         toast("Send the confirmation link on WhatsApp", { duration: 20000, action: { label: "Open WhatsApp", onClick: () => openWhatsApp(f.phone, msg) } });

@@ -1,3 +1,4 @@
+import { publicOrigin } from "@/lib/test-site";
 import { pf } from "@/lib/plan-gate";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,7 +56,7 @@ export function CourierSettings({ onClose, provider }: { onClose: () => void; pr
     catch (e) { toast.error(e instanceof Error ? e.message : "Check failed"); }
     finally { setChecking(false); reload(); }
   }
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const origin = typeof window !== "undefined" ? publicOrigin() : "";
 
   const startNew = (courier: string) => setEdit({ courier, label: COURIER_NAMES[courier] ?? courier, isActive: true, isDefault: false, settings: { requireConfirmation: true }, credentialSettings: {}, secretChanges: {}, savedSecrets: {}, config: emptyCustomConfig() });
   const startEdit = (a: Acc) => setEdit({

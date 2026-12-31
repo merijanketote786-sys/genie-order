@@ -1,3 +1,4 @@
+import { publicOrigin } from "@/lib/test-site";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -224,7 +225,7 @@ function AuthPage() {
           email: loginEmail,
           password,
           options: {
-            emailRedirectTo: next ? window.location.origin + next : window.location.origin,
+            emailRedirectTo: next ? publicOrigin() + next : publicOrigin(),
             data: { full_name: fullName },
           },
         });
@@ -246,7 +247,7 @@ function AuthPage() {
         }
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: `${publicOrigin()}/reset-password`,
         });
         if (error) throw error;
         setSent("A password reset link has been sent to your email.");

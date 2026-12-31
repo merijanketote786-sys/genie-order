@@ -77,7 +77,7 @@ async function readLimited(res: Response, maxBytes: number): Promise<Uint8Array>
 export interface SafeResponse { status: number; ok: boolean; text: string; json: unknown; bytes?: Uint8Array; contentType?: string }
 
 export async function safeFetch(url: string, o: SafeFetchOptions = {}): Promise<SafeResponse> {
-  if (TEST_SITE) throw new OutboundError("This is the test website: couriers and order services are switched off here");
+  if (TEST_SITE) throw new OutboundError("This is the preview website: couriers and order services work only on www.hbpos.click");
   const method = (o.method ?? "GET").toUpperCase();
   if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new OutboundError("HTTP method not allowed");
   const headers = o.headers ?? {};

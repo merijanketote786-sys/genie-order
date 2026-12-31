@@ -86,7 +86,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: TEST_SITE ? "TEST — HBPOS" : "HBPOS — Smart POS & Business Management" },
+      { title: TEST_SITE ? "PREVIEW — HBPOS" : "HBPOS — Smart POS & Business Management" },
       ...(TEST_SITE ? [{ name: "robots", content: "noindex, nofollow" }] : []),
       {
         name: "description",
@@ -105,7 +105,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
-      { name: "apple-mobile-web-app-title", content: TEST_SITE ? "HBPOS TEST" : "HBPOS" },
+      { name: "apple-mobile-web-app-title", content: TEST_SITE ? "HBPOS PREVIEW" : "HBPOS" },
       { name: "twitter:title", content: "HBPOS — Smart POS & Business Management" },
       { name: "twitter:description", content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop." },
     ],
