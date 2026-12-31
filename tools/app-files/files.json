@@ -1,0 +1,17 @@
+{
+  "partBytes": 20971520,
+  "files": {
+    "HBPOS-Setup-1.0.0-x64.exe": {
+      "size": 121104414,
+      "sha256": "641a2d9253b1244c6df4e16af6160407ff84e8da3866e52828a3fd15a37f1a24",
+      "type": "application/octet-stream",
+      "from": "https://hbpos.lovable.app/__l5e/assets-v1/b27dd9ea-5831-4697-baa5-d45feb5b36e2/HBPOS-Setup-1.0.0-x64.exe"
+    },
+    "HB-POS-1.0.0.apk": {
+      "size": 55519974,
+      "sha256": "3e5c11e86fbe843591fe69ed21cc22e2f9cfba2b23100cfcbef80b5a34de2495",
+      "type": "application/vnd.android.package-archive",
+      "from": "https://hbpos.lovable.app/__l5e/assets-v1/879086e4-d7e8-4a1b-a896-355a7738ef14/HB-POS.apk"
+    }
+  }
+}
