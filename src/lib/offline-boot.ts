@@ -4,12 +4,13 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import { get, set, del } from "idb-keyval";
 import { clearCacheFor, createCacheScope, LEGACY_CACHE_KEY } from "@/lib/query-cache-scope";
 import { savePagesForOffline, startOfflineSync } from "@/lib/offline-sync";
+import { TEST_SITE } from "@/lib/test-site";
 import { readEntryEnv, shouldEnterPos } from "@/lib/pos-entry";
 
 const SW_URL = "/sw.js";
 
 function swRefused() {
-  if (!import.meta.env.PROD) return true;
+  if (!import.meta.env.PROD || TEST_SITE) return true; // the test website must always show the newest build
   try { if (window.self !== window.top) return true; } catch { return true; }
   if (new URLSearchParams(window.location.search).get("sw") === "off") return true;
   return false;

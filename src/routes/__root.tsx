@@ -13,6 +13,8 @@ import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { MODULE_RECOVERY_SCRIPT } from "../lib/module-recovery";
 import { Button } from "@/components/ui/button";
+import { TestSiteMark } from "@/components/test-site-mark";
+import { TEST_SITE } from "@/lib/test-site";
 
 function NotFoundComponent() {
   return (
@@ -84,7 +86,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "HBPOS — Smart POS & Business Management" },
+      { title: TEST_SITE ? "PREVIEW — HBPOS" : "HBPOS — Smart POS & Business Management" },
+      ...(TEST_SITE ? [{ name: "robots", content: "noindex, nofollow" }] : []),
       {
         name: "description",
         content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop.",
@@ -102,7 +105,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
-      { name: "apple-mobile-web-app-title", content: "HBPOS" },
+      { name: "apple-mobile-web-app-title", content: TEST_SITE ? "HBPOS PREVIEW" : "HBPOS" },
       { name: "twitter:title", content: "HBPOS — Smart POS & Business Management" },
       { name: "twitter:description", content: "Cloud POS for billing, invoices, estimates, inventory, purchases, parties, reports and courier shipments — works offline on mobile and desktop." },
     ],
@@ -121,7 +124,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "icon", type: "image/png", href: "/app-icon.png" },
       { rel: "apple-touch-icon", href: "/app-icon.png" },
-      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "manifest", href: TEST_SITE ? "/manifest-test.webmanifest" : "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -139,6 +142,7 @@ function RootShell({ children }: { children: ReactNode }) {
       </head>
       <body>
         {children}
+        <TestSiteMark />
         <Scripts />
       </body>
     </html>

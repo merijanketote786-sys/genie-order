@@ -1,3 +1,4 @@
+import { publicOrigin } from "@/lib/test-site";
 import { toast } from "sonner";
 import { shareId, waAppUrl, waWebUrl } from "@/lib/whatsapp-link";
 
@@ -46,7 +47,7 @@ export function openWhatsApp(phone: string | null | undefined, text: string) {
 function shareOrigin() {
   const h = window.location.hostname;
   if (h === "localhost" || h.startsWith("127.")) return "https://www.hbpos.click";
-  return window.location.origin;
+  return publicOrigin();
 }
 
 /** Uploads a PDF and returns a short link that opens it in any browser (no app, no sign-in). Null when it cannot be shared. */

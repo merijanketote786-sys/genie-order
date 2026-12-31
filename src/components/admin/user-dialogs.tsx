@@ -1,3 +1,4 @@
+import { publicOrigin } from "@/lib/test-site";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ export function CreateUserDialog({ open, onClose }: { open: boolean; onClose: ()
           role,
           invite,
           password: invite ? undefined : password,
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo: `${publicOrigin()}/reset-password`,
         },
       }),
     onSuccess: (res) => {
@@ -165,7 +166,7 @@ export function PasswordDialog({ user, onClose }: { user: AdminUserRow | null; o
   const reset = useMutation({
     mutationFn: (userId: string) =>
       sendPasswordReset({
-        data: { userId, redirectTo: `${window.location.origin}/reset-password` },
+        data: { userId, redirectTo: `${publicOrigin()}/reset-password` },
       }),
     onSuccess: (res) => (res.ok ? toast.success(res.message) : toast.error(res.message)),
     onError: () => toast.error("Could not send email."),

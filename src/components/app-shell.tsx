@@ -4,7 +4,6 @@ import { OfflineStatus } from "@/components/offline-status";
 import logoUrl from "@/assets/logo.webp";
 import { FontSizeControl } from "@/components/font-size-control";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
 import { PosSidebar } from "@/components/pos-subnav";
 import { FeatureAccessMenu } from "@/components/feature-access-menu";
@@ -212,7 +211,6 @@ function AppShellInner({
                 <RefreshCw className="h-4 w-4" />
               </Button>
               <span data-pf={pf("app", "Light / dark theme")} className="contents"><ThemeToggle /></span>
-              <span className={cn("contents", !navHidden && "xl:hidden")}><SignOutButton /></span>
               {showClear && onClear ? (
                 <Button
                   variant="outline"
