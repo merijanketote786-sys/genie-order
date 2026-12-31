@@ -159,6 +159,8 @@ export function quickSaleData(o: {
   billDiscount?: { amount: number; ui: { billDiscount: string; discType: "amt" | "pct" } }; charges?: InvoiceCustomField[]; notes?: string;
   /** Salesman picked on the bill (empty = the person saving); commissionPct is sent only by an admin/manager, "" = the usual %. */
   salesmanId?: string; commissionPct?: string;
+  /** Customer's balance before this bill, for reprints. */
+  previousBalance?: number;
   /** Manager PIN that unlocked rate/discount changes for this bill (verified and never stored by the database). */
   managerPin?: string;
 }) {
@@ -192,6 +194,7 @@ export function quickSaleData(o: {
       creditTax: { enabled: false, percent: 0, name: o.creditTaxName },
       customerName: name, customerPhone: phone, customerAddress: "", customerCityArea: "", courierServiceName: "", goodsAddaName: "",
       ...(o.salesmanId ? { salesmanId: o.salesmanId } : {}), ...(o.commissionPct != null ? { commissionPct: o.commissionPct.trim() } : {}),
+      ...(o.previousBalance ? { previousBalance: o.previousBalance } : {}),
       currency: o.currency, customFields: o.charges ?? [],
     },
     clientRef: o.clientRef,

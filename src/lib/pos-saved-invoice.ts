@@ -6,6 +6,8 @@ import { roundPosAmount } from "./pos-tax";
 type SavedUi = {
   customerAddress?: string; customerCityArea?: string; courierServiceName?: string; goodsAddaName?: string;
   customFields?: InvoiceCustomField[]; cart?: { taxIncl?: boolean }[]; currency?: string;
+  /** What the customer owed before this bill, kept so a reprint matches the first print. */
+  previousBalance?: number;
 };
 export type SavedSaleRow = {
   id: string; doc_number: string; doc_type: string; status: string; payment_status: string;
@@ -16,6 +18,14 @@ export type SavedSaleRow = {
   items: { name: string; sku: string | null; unit: string | null; qty: number; rate: number; discount: number; tax_percent: number; tax_amount?: number; line_total: number; note: string | null }[];
   payments: { method: string; amount: number; kind: string }[];
 };
+
+/** The save function stores a bill's note JSON-quoted ("" for none), so reprints showed `Note: ""`. */
+export function plainNote(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  let t = v;
+  if (t.length > 1 && t.startsWith('"') && t.endsWith('"')) { try { const d: unknown = JSON.parse(t); if (typeof d === "string") t = d; } catch { /* typed quotes, not JSON */ } }
+  return t.trim() ? t : null;
+}
 
 /** Subtotal is already net of item discounts; only the bill discount is subtracted below it. */
 export function savedBillDiscount(s: SavedSaleRow) {
@@ -35,6 +45,7 @@ export function savedSaleToDoc(s: SavedSaleRow): PrintDoc {
   }
   totals.push({ label: "Grand Total", value: Number(s.grand_total), bold: true });
   const quote = s.doc_type === "quotation";
+  if (s.doc_type === "sale" && Number(ui?.previousBalance) > 0) totals.push({ label: "Previous balance", value: Number(ui!.previousBalance) });
   return {
     kind: quote ? "quotation" : "pos", id: s.id,
     title: s.doc_type === "return" ? "Sale Return" : quote ? "Estimate" : "Invoice",
@@ -55,6 +66,7 @@ export function savedSaleToReceipt(s: SavedSaleRow, business: string, currency: 
     customerAddress: ui?.customerAddress, customerCityArea: ui?.customerCityArea, customFields: ui?.customFields,
     lines: s.items.map((i, index) => ({ key: String(index), name: i.name, unit: i.unit ?? "", rateType: "sale", price: Number(i.rate), qty: Number(i.qty), discount: Number(i.discount || 0), taxPercent: Number(i.tax_percent), taxIncl: ui?.cart?.[index]?.taxIncl, savedTaxAmount: i.tax_amount == null ? undefined : Number(i.tax_amount), savedLineTotal: Number(i.line_total) })),
     billDiscount: savedBillDiscount(s), delivery: Number(s.delivery), payMode: s.payments.map(p => p.method).join("+") || "Credit", paid: Number(s.paid_total),
+    ...(s.doc_type === "sale" && Number(ui?.previousBalance) > 0 ? { previousBalance: Number(ui!.previousBalance) } : {}),
     notes: s.notes ?? undefined, currency: ui?.currency || currency,
     savedTotals: { subtotal: Number(s.subtotal), taxTotal: Number(s.tax_total), total: Number(s.grand_total) },
   };

@@ -219,7 +219,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const [customFieldValues, setCustomFieldValues] = useState<Record<number, string>>({});
   const [customFieldTotals, setCustomFieldTotals] = useState<Record<number, boolean>>({});
   const [customFieldOn, setCustomFieldOn] = useState<Record<number, boolean>>({});
-  const [editing, setEditing] = useState<{ id: string; number: string; docType?: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; number: string; docType?: string; /** balance before this bill, and whose it was */ prev?: { phone: string; amount?: number } } | null>(null);
   const [manualNumber, setManualNumber] = useState("");
   // Number ConfirmFlow already got for this unsaved bill; an estimate number switches to INV if saved as an invoice.
   const cfReserved = useRef<{ num: string; kind: "sale" | "quotation" } | null>(null);
@@ -724,7 +724,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     payMode: methodLabel,
     payments: payParts,
     paid: paidNum,
-    previousBalance: balance?.found && balance.balance > 0 ? balance.balance : undefined,
+    // The live balance of a saved bill's customer already includes that bill, so an edit keeps the saved figure.
+    previousBalance: editing?.docType === "sale" && editing.prev?.phone === phoneDigits ? editing.prev.amount : balance?.found && balance.balance > 0 ? balance.balance : undefined,
     notes: notes.trim() || undefined,
     customFields: billCustomFields,
     currency: cfg.business.currencySymbol || ws?.currency || "Rs",
@@ -830,7 +831,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             lineTotal: lineTotal(l),
             note: [l.note, l.weight?.trim() ? `Wt: ${l.weight.trim()}` : "", l.size?.trim() ? `Size: ${l.size.trim()}` : ""].filter(Boolean).join(" · ") || undefined,
           })),
-           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), ...(salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct.trim() } : {}), currency: r.currency, customFields: r.customFields },
+           ui: { cart, billDiscount, discType, delivery, notes, pays, creditTax: { enabled: creditTaxEnabled && creditShown, percent: creditPct, name: creditName }, customerName, customerPhone, customerAddress, customerCityArea, courierServiceName, goodsAddaName, ...(customerRef.trim() ? { customerRef: customerRef.trim() } : {}), ...(salesman ? { salesmanId: salesman } : {}), ...(customPctShown ? { commissionPct: customPct.trim() } : {}), ...(kind === "sale" && r.previousBalance ? { previousBalance: r.previousBalance } : {}), currency: r.currency, customFields: r.customFields },
           clientRef: docRef.current,
           ...(unlocked && unlockPin ? { managerPin: unlockPin } : {}),
       };
@@ -915,7 +916,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       const docType = (d as PosDocRow & { doc_type?: string }).doc_type ?? (docsOpen === "quotation" ? "quotation" : "held");
       // Editing a saved invoice / return keeps its number (the database re-saves under it).
       setManualNumber(docType === "quotation" ? (asInvoice ? estimateInvoiceNumber(d.doc_number) : d.doc_number) : docType === "sale" || docType === "return" ? d.doc_number : "");
-      setEditing(asInvoice || docType === "quotation" ? { id: d.id, number: d.doc_number, docType } : null);
+      setEditing(asInvoice || docType === "quotation" ? { id: d.id, number: d.doc_number, docType, prev: { phone: (ui.customerPhone ?? d.customer_phone ?? "").replace(/\D/g, ""), amount: (ui as { previousBalance?: number }).previousBalance } } : null);
       if (docType === "quotation") setEstimate(!asInvoice);
       setDocsOpen(null);
       toast.success(`${d.doc_number} opened — now Save`);

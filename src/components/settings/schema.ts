@@ -96,6 +96,7 @@ export const BLOCKS: Record<SectionId, { id: string; title: string; hint?: strin
     { id: "show", title: "What prints on the invoice" },
     { id: "columns", title: "Item table columns" },
     { id: "text", title: "Text at the bottom" },
+    { id: "again", title: "Printing a bill again" },
   ],
   printing: [{ id: "design", title: "Print design" }],
   printers: [{ id: "printers", title: "Printers" }],
@@ -193,6 +194,7 @@ export const FIELDS: Field[] = [
   { s: "invoices", b: "text", path: "terms", label: "Terms and conditions", type: "textarea", wide: true },
   { s: "invoices", b: "text", path: "receiptFooter", label: "Last line", type: "text", placeholder: "Thank you! Please visit again." },
   { s: "invoices", b: "text", path: "printing.signatureLabel", label: "Text under the signature line", type: "text", placeholder: "Authorized signature" },
+  { s: "invoices", b: "again", path: "printing.markDuplicate", label: "Print DUPLICATE on the second copy", type: "bool", def: true, help: "Shows that the paper is a reprint, not a new bill. Not added to PDFs." },
 
 
   // Notifications

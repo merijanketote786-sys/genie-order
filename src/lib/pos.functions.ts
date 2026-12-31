@@ -1,3 +1,4 @@
+import { plainNote } from "@/lib/pos-saved-invoice";
 import { fetchAll, fetchAllIn, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 import { withStore } from "@/lib/pos-store.server";
 import { createServerFn } from "@tanstack/react-start";
@@ -186,6 +187,7 @@ export const listPosSales = createServerFn({ method: "GET" })
       more,
       sales: (rows as any).map((r: Record<string, unknown>) => ({
         ...r,
+        notes: plainNote(r.notes),
         items: itemsOf.get(r.id as string) ?? [],
         payments: paysOf.get(r.id as string) ?? [],
       })),
@@ -208,7 +210,7 @@ export const getSaleForEdit = createServerFn({ method: "GET" })
       supabase.from("pos_sale_items").select("sale_id, name, sku, unit, qty, rate, discount, tax_percent, tax_amount, line_total, note").eq("sale_id", data.id),
       supabase.from("pos_payments").select("sale_id, method, amount, kind, status").eq("sale_id", data.id).eq("status", "completed"),
     ]);
-    return { sale: { ...r, items: items ?? [], payments: pays ?? [] } };
+    return { sale: { ...r, notes: plainNote(r.notes), items: items ?? [], payments: pays ?? [] } };
   });
 
 /** Held bill wapas kholne par band (converted) mark karein. */

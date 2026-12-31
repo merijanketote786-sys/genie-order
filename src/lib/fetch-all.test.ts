@@ -1,3 +1,4 @@
+import { plainNote } from "./pos-saved-invoice";
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
@@ -54,7 +55,7 @@ function handlers(file: string): Record<string, (a: unknown) => Promise<any>> {
     if (id === "zod") return { z };
     if (id === "./fetch-all") return paging;
     if (id === "./shift-calc") return { shiftSummary: (_f: number, pays: R[]) => ({ n: pays.length }) };
-    return { requireSupabaseAuth: {}, withStore: (q: unknown) => q, friendlyDbError: (_e: unknown, m: string) => m, cleanTags: (t: string) => t };
+    return { requireSupabaseAuth: {}, withStore: (q: unknown) => q, friendlyDbError: (_e: unknown, m: string) => m, cleanTags: (t: string) => t, plainNote };
   };
   new Function("require", "exports", code)(req, exports);
   return exports;

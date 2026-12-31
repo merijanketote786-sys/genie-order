@@ -6,7 +6,8 @@ import { DriveBackup } from "@/components/settings/drive-backup";
 import { SalesmanCommissionSwitch } from "@/components/salesman-commission-switch";
 import { POS_ROLES, exportPosBackup, restorePosBackup, listPosMembers, savePosSettings, setManagerPin, setPosMemberCommission, setPosMemberRole } from "@/lib/pos-access.functions";
 import { pf } from "@/lib/plan-gate";
-import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, resolveCfg, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole } from "@/lib/pos-config";
+import { BASE_PAY_METHODS, DEFAULT_TAX_RATES, FORMAT_LABEL, resolveCfg, ROLE_LABEL, type ColKey, type FieldKey, type PaperFormat, type PosConfig, type PrinterCfg, type PrinterRole, type ResolvedCfg } from "@/lib/pos-config";
+import { devicePrinter, readDevicePrinters, withDevicePrinter, writeDevicePrinters, type DevicePrinters, type DeviceRole } from "@/lib/print/device-printers";
 import { exportData, getSyncOverview, listAuditLog, savePrinters } from "@/lib/print-admin.functions";
 import { printBridge, type BridgePrinter } from "@/lib/print/dispatch";
 import { SettingsCard, SettingRow, NumberBox, ToggleTile, inp } from "@/components/settings/ui";
@@ -208,6 +209,34 @@ const PRINTER_TYPES: { v: PrinterCfg["type"]; l: string; paper: PaperFormat; hin
   { v: "other", l: "Other printer", paper: "a4", hint: "Any other printer" },
 ];
 
+const DEVICE_ROLES: { r: DeviceRole; l: string; h: string }[] = [
+  { r: "pos", l: "Bills and receipts", h: "Counter bills, payment receipts, vouchers" },
+  { r: "sales", l: "Estimates, returns and purchases", h: "Full-page documents" },
+  { r: "report", l: "Reports and statements", h: "Ledgers, day book, reports" },
+];
+
+/** Saved on this device only, so every counter can print on its own printer. */
+function ThisComputer({ cfg }: { cfg: ResolvedCfg }) {
+  const [dev, setDev] = useState(readDevicePrinters);
+  const set = (next: DevicePrinters) => { if (writeDevicePrinters(next)) { setDev(next); toast.success("Saved on this computer"); } else toast.error("This browser did not allow saving"); };
+  return (
+    <SettingsCard flush title="This computer" hint="For a shop with more than one counter. Saved on this computer only; other counters do not change.">
+      {DEVICE_ROLES.map(({ r, l, h }) => (
+        <SettingRow key={r} label={l} help={h}>
+          <select className={inp} aria-label={`${l} on this computer`} value={devicePrinter(cfg, r, dev)?.id ?? ""} onChange={(e) => set(withDevicePrinter(cfg, dev, r, e.target.value || null))}>
+            <option value="">Same as the shop</option>
+            {cfg.printers.map((p) => <option key={p.id} value={p.id}>{p.name} ({FORMAT_LABEL[p.paper]})</option>)}
+          </select></SettingRow>
+      ))}
+      <SettingRow label="Receipt length" help="Change this only if receipts come out cut, sideways or with extra blank paper">
+        <select className={inp} aria-label="Receipt length on this computer" value={dev.rollLength ?? "fit"} onChange={(e) => set({ ...dev, rollLength: e.target.value as "fit" | "printer" })}>
+          <option value="fit">Fit the bill</option>
+          <option value="printer">Use the printer&rsquo;s own setting</option>
+        </select></SettingRow>
+    </SettingsCard>
+  );
+}
+
 export function PrintersManager({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const qc = useQueryClient();
   const { cfg, can } = usePosAccess();
@@ -220,11 +249,14 @@ export function PrintersManager({ onDirty }: { onDirty?: (dirty: boolean) => voi
   const [newPaper, setNewPaper] = useState<PaperFormat>("t80");
   const [saving, setSaving] = useState(false);
   const bridge = printBridge();
-  useEffect(() => { setList(cfg.printers); setDefs(cfg.printerDefaults); }, [cfg.printers, cfg.printerDefaults]);
+  // By content: a background refresh of the same settings must not wipe a printer that is being added.
+  const savedKey = JSON.stringify([cfg.printers, cfg.printerDefaults]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setList(cfg.printers); setDefs(cfg.printerDefaults); }, [savedKey]);
   const refresh = async () => { if (!bridge) return; try { setSys(await bridge.getPrinters()); } catch { toast.error("Could not fetch printers list"); } };
   useEffect(() => { void refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  const dirty = JSON.stringify([list, defs]) !== JSON.stringify([cfg.printers, cfg.printerDefaults]);
+  const dirty = JSON.stringify([list, defs]) !== savedKey;
   useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
 
   const save = async () => {
@@ -353,6 +385,8 @@ export function PrintersManager({ onDirty }: { onDirty?: (dirty: boolean) => voi
           );
         })}
       </div>
+
+      {cfg.printers.length ? <ThisComputer cfg={cfg} /> : null}
 
       {/* Save */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">

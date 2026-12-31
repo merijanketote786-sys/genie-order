@@ -110,6 +110,8 @@ export type PosConfig = {
     };
     custom?: { widthMm?: number; heightMm?: number | null };
     signatureLabel?: string;
+    /** Print DUPLICATE on a bill that is printed again (default on). */
+    markDuplicate?: boolean;
     preset?: string;
     fontFamily?: InvoiceFont;
     fontSizes?: Partial<Record<InvoiceTextField, number>>;
@@ -177,6 +179,7 @@ export function resolveCfg(c: PosConfig = {}) {
       thermal: { fontPt: 8.5, showQtyRate: true, boldTotal: true, showBarcode: false, showQr: false, showCustomer: true, footer: "", feedLines: 3, marginMm: 2, ...(pr.thermal ?? {}) },
       custom: { widthMm: 100, heightMm: null as number | null, ...(pr.custom ?? {}) },
       signatureLabel: pr.signatureLabel ?? "Authorized signature",
+      markDuplicate: pr.markDuplicate ?? true,
       fontFamily: pr.fontFamily ?? "default",
       fontSizes: pr.fontSizes ?? {},
       customFields: (pr.customFields ?? []).slice(0, 20),
