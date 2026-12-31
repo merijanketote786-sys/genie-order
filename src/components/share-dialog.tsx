@@ -63,7 +63,7 @@ function PdfShareDialog({ title, phone, doc, onOpenPdf, onClose }: Props & { doc
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
           <MessageCircle className="size-4 text-success" /> WhatsApp (PDF)
         </div>
-        <WhatsAppPdfSection doc={doc} phone={phone} onSent={onClose} />
+        <WhatsAppPdfSection doc={doc} phone={phone} />
       </div>
       <div className="rounded-xl border border-border p-3">
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">

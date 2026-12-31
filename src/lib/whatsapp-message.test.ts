@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { PrintDoc } from "./print/render";
-import { waMessage } from "./whatsapp-message";
+import { waHeading, waMessage } from "./whatsapp-message";
 import { withPdfLink } from "./whatsapp-link";
 
 const doc: PrintDoc = {
@@ -41,4 +41,8 @@ test("a very long bill says how many items are left out and still shows the tota
   assert.match(t, /\.\.\.and \d+ more \(see the PDF\)/);
   assert.match(t, /Grand Total: Rs 1,400/);
   assert.ok(t.length < 6000);
+});
+
+test("the PDF button's text is the heading and the link", () => {
+  assert.equal(withPdfLink(waHeading(doc, "HB"), "https://x/d/abc"), "*HB*\n*Invoice: INV-1*\nDate: 31/12/2026\nPDF: https://x/d/abc");
 });

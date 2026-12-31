@@ -26,10 +26,15 @@ function itemLines(l: PrintLine, i: number, money: (n: unknown) => string): stri
   ].join("\n");
 }
 
+/** Business, bill number and date: the short text that goes with a PDF link. */
+export function waHeading(doc: PrintDoc, business: string): string {
+  return [...(business ? [`*${business}*`] : []), `*${doc.title}${doc.number ? `: ${doc.number}` : ""}*`, `Date: ${dateText(doc.date)}`].join("\n");
+}
+
 /** The whole bill as WhatsApp text. Every figure is the one printed on the PDF; nothing is calculated again here. */
 export function waMessage(doc: PrintDoc, business: string): string {
   const money = (n: unknown) => `${doc.currency?.trim() || "Rs"} ${num(n)}`;
-  const out: string[] = [...(business ? [`*${business}*`] : []), `*${doc.title}${doc.number ? `: ${doc.number}` : ""}*`, `Date: ${dateText(doc.date)}`];
+  const out: string[] = waHeading(doc, business).split("\n");
   if (doc.party?.name) out.push(`${doc.party.label || "Customer"}: ${doc.party.name}`);
   if (doc.party?.phone) out.push(`Phone: ${doc.party.phone}`);
   if (doc.party?.address) out.push(`Address: ${doc.party.address}`);
