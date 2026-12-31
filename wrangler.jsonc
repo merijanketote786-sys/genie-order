@@ -1,0 +1,5 @@
+{
+  // Merged into the generated .output/server/wrangler.json by the build.
+  // `npx wrangler preview`, which Cloudflare runs for every non-production branch, refuses to run without this block.
+  "previews": {}
+}
