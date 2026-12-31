@@ -3,6 +3,8 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { z } from "zod";
+import * as businessDay from "./business-day";
+import * as customerBalance from "./customer-balance";
 import * as paging from "./fetch-all";
 
 const { fetchAll, fetchAllIn, fetchNewest } = paging;
@@ -53,6 +55,8 @@ function handlers(file: string): Record<string, (a: unknown) => Promise<any>> {
     if (id === "@tanstack/react-start") return { createServerFn: () => builder };
     if (id === "zod") return { z };
     if (id === "./fetch-all") return paging;
+    if (id === "./business-day") return businessDay;
+    if (id === "./customer-balance") return customerBalance;
     if (id === "./shift-calc") return { shiftSummary: (_f: number, pays: R[]) => ({ n: pays.length }) };
     return { requireSupabaseAuth: {}, withStore: (q: unknown) => q, friendlyDbError: (_e: unknown, m: string) => m, cleanTags: (t: string) => t };
   };

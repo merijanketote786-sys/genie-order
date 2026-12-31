@@ -150,6 +150,8 @@ function PosDashboardPage() {
     throwOnError: false,
   });
   const d = q.data;
+  // Also checked here because a dashboard saved on this device may be older than the permission.
+  const seeProfit = can("view_profit");
   const maxBar = d ? Math.max(1, ...d.series.map((p) => Math.max(p.sales, p.purchases))) : 1;
 
   return (
@@ -213,7 +215,7 @@ function PosDashboardPage() {
             <h3 className="text-xs font-bold uppercase text-muted-foreground">Today</h3>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               <Stat label="Sales" value={rs(d.today.sales)} hint={`${d.today.bills} bills`} icon={<ShoppingCart className="size-4" />} />
-              <Stat label="Profit" value={rs(d.today.profit)} hint="after returns & expenses" tone={d.today.profit >= 0 ? "good" : "bad"} icon={<TrendingUp className="size-4" />} />
+              {seeProfit && d.today.profit != null ? <Stat label="Profit" value={rs(d.today.profit)} hint="after returns & expenses" tone={d.today.profit >= 0 ? "good" : "bad"} icon={<TrendingUp className="size-4" />} /> : null}
               <Stat label="Cash in" value={rs(d.today.cashIn)} hint={`Out ${rs(d.today.cashOut)}`} icon={<Wallet className="size-4" />} />
               <Stat label="Returns" value={rs(d.today.returns)} icon={<Undo2 className="size-4" />} />
               <Stat label="Purchases" value={rs(d.today.purchases)} icon={<Truck className="size-4" />} />
@@ -223,7 +225,7 @@ function PosDashboardPage() {
             <h3 className="text-xs font-bold uppercase text-muted-foreground">Last 30 days & balances</h3>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               <Stat label="Sales (30d)" value={rs(d.month.sales)} hint={`${d.month.bills} bills · avg ${rs(d.month.avgBill)}`} icon={<BarChart3 className="size-4" />} />
-              <Stat label="Net profit (30d)" value={rs(d.month.profit)} tone={d.month.profit >= 0 ? "good" : "bad"} icon={<TrendingUp className="size-4" />} />
+              {seeProfit && d.month.profit != null ? <Stat label="Net profit (30d)" value={rs(d.month.profit)} tone={d.month.profit >= 0 ? "good" : "bad"} icon={<TrendingUp className="size-4" />} /> : null}
               <Stat label="Purchases (30d)" value={rs(d.month.purchases)} icon={<Truck className="size-4" />} />
               <Stat label="Expenses (30d)" value={rs(d.month.expenses)} icon={<Receipt className="size-4" />} />
               <div data-pf={pf("credit", "Receivables")} className="contents"><Stat label="To receive" value={rs(d.receivable)} hint={`${d.unpaidBills} unpaid bills`} icon={<Users className="size-4" />} />
@@ -236,7 +238,7 @@ function PosDashboardPage() {
                 <Panel title="Last 14 days — sales vs purchases">
                   <div className="flex h-44 items-end gap-1.5">
                     {d.series.map((p) => (
-                      <div key={p.date} className="flex flex-1 flex-col items-center gap-1" title={`${p.date}\nSales ${rs(p.sales)}\nPurchases ${rs(p.purchases)}\nProfit ${rs(p.profit)}`}>
+                      <div key={p.date} className="flex flex-1 flex-col items-center gap-1" title={`${p.date}\nSales ${rs(p.sales)}\nPurchases ${rs(p.purchases)}${seeProfit && p.profit != null ? `\nProfit ${rs(p.profit)}` : ""}`}>
                         <div className="flex h-36 w-full items-end gap-0.5">
                           <div className="flex-1 rounded-t bg-primary" style={{ height: `${(Math.max(0, p.sales) / maxBar) * 100}%` }} />
                           <div className="flex-1 rounded-t bg-muted-foreground/40" style={{ height: `${(Math.max(0, p.purchases) / maxBar) * 100}%` }} />
@@ -251,7 +253,7 @@ function PosDashboardPage() {
               <Panel title="Stock" action={can("edit_stock") ? <Link to="/inventory" className="text-xs text-primary">Open</Link> : null}>
                 <div className="grid grid-cols-2 gap-2 text-sm">
                   <div><p className="text-muted-foreground text-xs">Products</p><p className="font-bold">{d.stock.products}</p></div>
-                  <div><p className="text-muted-foreground text-xs">Stock value</p><p className="font-bold">{rs(d.stock.value)}</p></div>
+                  {seeProfit && d.stock.value != null ? <div><p className="text-muted-foreground text-xs">Stock value</p><p className="font-bold">{rs(d.stock.value)}</p></div> : null}
                   <div><p className="text-muted-foreground text-xs">Low stock</p><p className="font-bold text-warning">{d.stock.low}</p></div>
                   <div><p className="text-muted-foreground text-xs">Out of stock</p><p className="font-bold text-destructive">{d.stock.out}</p></div>
                 </div>
