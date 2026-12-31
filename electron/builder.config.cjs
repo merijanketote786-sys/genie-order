@@ -1,4 +1,4 @@
-// GitHub Actions builds installers on Windows, not in Lovable's web runtime.
+// GitHub Actions builds installers on Windows, not in the web runtime.
 const fs = require('node:fs');
 const path = require('node:path');
 const configFile = path.join(__dirname, 'release-config.json');

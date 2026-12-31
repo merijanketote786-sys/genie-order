@@ -1,66 +1,81 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
-import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
+import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import tsConfigPaths from "vite-tsconfig-paths";
 
-export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
+export default defineConfig(({ command, mode }) => ({
+  // Inline every VITE_* value in the server bundle too: src/lib/env-fallback.ts depends on it.
+  define: Object.fromEntries(
+    Object.entries(loadEnv(mode, process.cwd(), "VITE_")).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)]),
+  ),
+  css: { transformer: "lightningcss" },
+  resolve: {
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-query", "@tanstack/query-core"],
   },
-  vite: {
-    plugins: [
-      mcpPlugin(),
-      VitePWA({
-        strategies: "generateSW",
-        registerType: "autoUpdate",
-        injectRegister: null,
-        manifest: false,
-        filename: "sw.js",
-        // Browser files are served from dist/client; the default adds "client/" to every saved address (404), so the worker never installs.
-        outDir: "dist/client",
-        devOptions: { enabled: false },
-        workbox: {
-          globPatterns: ["**/*.{js,css,woff2,png,svg,ico}"],
-          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-          navigateFallback: null,
-          cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
-          // Start the page request while the worker is still waking up, instead of after it.
-          navigationPreload: true,
-          runtimeCaching: [
-            // Fonts are needed before the first paint; keep them on the device so a repeat open never waits on Google.
-            {
-              urlPattern: ({ url }) => url.origin === "https://fonts.googleapis.com",
-              handler: "StaleWhileRevalidate",
-              options: { cacheName: "hbpos-font-css", cacheableResponse: { statuses: [0, 200] } },
-            },
-            {
-              urlPattern: ({ url }) => url.origin === "https://fonts.gstatic.com",
-              handler: "CacheFirst",
-              options: { cacheName: "hbpos-font-files", cacheableResponse: { statuses: [0, 200] }, expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 } },
-            },
-            {
-              urlPattern: ({ request, url }) => request.mode === "navigate" && !url.pathname.startsWith("/~oauth"),
-              handler: "NetworkFirst",
-              // No cacheName: pages live in the default runtime cache, which offline-sync.ts fills (pagesCacheName).
-              options: { networkTimeoutSeconds: 4 },
-            },
-            {
-              urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),
-              handler: "CacheFirst",
-              options: { cacheName: "hbpos-assets", expiration: { maxEntries: 400 } },
-            },
-          ],
-        },
-      }),
-    ],
+  optimizeDeps: {
+    include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
   },
-});
+  server: { host: "::", port: 8080 },
+  plugins: [
+    tailwindcss(),
+    tsConfigPaths({ projects: ["./tsconfig.json"] }),
+    tanstackStart({
+      // Server-only files must never reach the browser bundle.
+      importProtection: { behavior: "error", client: { files: ["**/server/**"], specifiers: ["server-only"] } },
+      // Use src/server.ts (our SSR error wrapper) as the server entry.
+      server: { entry: "server" },
+    }),
+    // Hosting output (.output) is only needed for a build; Cloudflare is the default target.
+    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module" })] : []),
+    viteReact(),
+    VitePWA({
+      strategies: "generateSW",
+      registerType: "autoUpdate",
+      injectRegister: null,
+      manifest: false,
+      filename: "sw.js",
+      // Browser files are served from dist/client; the default adds "client/" to every saved address (404), so the worker never installs.
+      outDir: "dist/client",
+      devOptions: { enabled: false },
+      workbox: {
+        globPatterns: ["**/*.{js,css,woff2,png,svg,ico}"],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        navigateFallback: null,
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        // Start the page request while the worker is still waking up, instead of after it.
+        navigationPreload: true,
+        runtimeCaching: [
+          // Fonts are needed before the first paint; keep them on the device so a repeat open never waits on Google.
+          {
+            urlPattern: ({ url }) => url.origin === "https://fonts.googleapis.com",
+            handler: "StaleWhileRevalidate",
+            options: { cacheName: "hbpos-font-css", cacheableResponse: { statuses: [0, 200] } },
+          },
+          {
+            urlPattern: ({ url }) => url.origin === "https://fonts.gstatic.com",
+            handler: "CacheFirst",
+            options: { cacheName: "hbpos-font-files", cacheableResponse: { statuses: [0, 200] }, expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 } },
+          },
+          {
+            urlPattern: ({ request, url }) => request.mode === "navigate",
+            handler: "NetworkFirst",
+            // No cacheName: pages live in the default runtime cache, which offline-sync.ts fills (pagesCacheName).
+            options: { networkTimeoutSeconds: 4 },
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),
+            handler: "CacheFirst",
+            options: { cacheName: "hbpos-assets", expiration: { maxEntries: 400 } },
+          },
+        ],
+      },
+    }),
+  ],
+}));

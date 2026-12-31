@@ -3,7 +3,6 @@ const nope = () => {
   throw new Error("Server-only module is not available in the offline app.");
 };
 
-export const createLovableAiGatewayProvider = nope;
 export const requireUserId = nope;
 export const createPublicSupabase = nope;
 export const getOwnerWorkspaceId = nope;
