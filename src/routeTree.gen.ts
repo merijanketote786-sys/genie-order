@@ -12,7 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedAccountingRouteImport } from './routes/_authenticated/accounting'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAttendanceRouteImport } from './routes/_authenticated/attendance'
@@ -47,6 +49,7 @@ import { Route as IclockDevicecmdRouteImport } from './routes/iclock/devicecmd'
 import { Route as IclockGetrequestRouteImport } from './routes/iclock/getrequest'
 import { Route as ApiPublicAttendanceRouteImport } from './routes/api/public/attendance'
 import { Route as ApiPublicConfirmflowTokenRouteImport } from './routes/api/public/confirmflow/$token'
+import { Route as ApiPublicGoogleDriveCallbackRouteImport } from './routes/api/public/google-drive/callback'
 import { Route as TTokenIclockCdataRouteImport } from './routes/t/$token/iclock/cdata'
 import { Route as TTokenIclockDevicecmdRouteImport } from './routes/t/$token/iclock/devicecmd'
 import { Route as TTokenIclockGetrequestRouteImport } from './routes/t/$token/iclock/getrequest'
@@ -65,9 +68,19 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAccountingRoute = AuthenticatedAccountingRouteImport.update({
@@ -247,6 +260,12 @@ const ApiPublicConfirmflowTokenRoute =
     path: '/api/public/confirmflow/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicGoogleDriveCallbackRoute =
+  ApiPublicGoogleDriveCallbackRouteImport.update({
+    id: '/api/public/google-drive/callback',
+    path: '/api/public/google-drive/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const TTokenIclockCdataRoute = TTokenIclockCdataRouteImport.update({
   id: '/t/$token/iclock/cdata',
   path: '/t/$token/iclock/cdata',
@@ -266,7 +285,9 @@ const TTokenIclockGetrequestRoute = TTokenIclockGetrequestRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/terms': typeof TermsRoute
   '/accounting': typeof AuthenticatedAccountingRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
@@ -301,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/iclock/getrequest': typeof IclockGetrequestRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
+  '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
   '/t/$token/iclock/devicecmd': typeof TTokenIclockDevicecmdRoute
   '/t/$token/iclock/getrequest': typeof TTokenIclockGetrequestRoute
@@ -308,7 +330,9 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/terms': typeof TermsRoute
   '/accounting': typeof AuthenticatedAccountingRoute
   '/admin': typeof AuthenticatedAdminRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
@@ -343,6 +367,7 @@ export interface FileRoutesByTo {
   '/iclock/getrequest': typeof IclockGetrequestRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
+  '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
   '/t/$token/iclock/devicecmd': typeof TTokenIclockDevicecmdRoute
   '/t/$token/iclock/getrequest': typeof TTokenIclockGetrequestRoute
@@ -352,7 +377,9 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/terms': typeof TermsRoute
   '/_authenticated/accounting': typeof AuthenticatedAccountingRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/attendance': typeof AuthenticatedAttendanceRoute
@@ -387,6 +414,7 @@ export interface FileRoutesById {
   '/iclock/getrequest': typeof IclockGetrequestRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
+  '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
   '/t/$token/iclock/devicecmd': typeof TTokenIclockDevicecmdRoute
   '/t/$token/iclock/getrequest': typeof TTokenIclockGetrequestRoute
@@ -396,7 +424,9 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/privacy'
     | '/reset-password'
+    | '/terms'
     | '/accounting'
     | '/admin'
     | '/attendance'
@@ -431,6 +461,7 @@ export interface FileRouteTypes {
     | '/iclock/getrequest'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
+    | '/api/public/google-drive/callback'
     | '/t/$token/iclock/cdata'
     | '/t/$token/iclock/devicecmd'
     | '/t/$token/iclock/getrequest'
@@ -438,7 +469,9 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/privacy'
     | '/reset-password'
+    | '/terms'
     | '/accounting'
     | '/admin'
     | '/attendance'
@@ -473,6 +506,7 @@ export interface FileRouteTypes {
     | '/iclock/getrequest'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
+    | '/api/public/google-drive/callback'
     | '/t/$token/iclock/cdata'
     | '/t/$token/iclock/devicecmd'
     | '/t/$token/iclock/getrequest'
@@ -481,7 +515,9 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/privacy'
     | '/reset-password'
+    | '/terms'
     | '/_authenticated/accounting'
     | '/_authenticated/admin'
     | '/_authenticated/attendance'
@@ -516,6 +552,7 @@ export interface FileRouteTypes {
     | '/iclock/getrequest'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
+    | '/api/public/google-drive/callback'
     | '/t/$token/iclock/cdata'
     | '/t/$token/iclock/devicecmd'
     | '/t/$token/iclock/getrequest'
@@ -525,7 +562,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  TermsRoute: typeof TermsRoute
   ConfirmTokenRoute: typeof ConfirmTokenRoute
   DIdRoute: typeof DIdRoute
   IclockCdataRoute: typeof IclockCdataRoute
@@ -533,6 +572,7 @@ export interface RootRouteChildren {
   IclockGetrequestRoute: typeof IclockGetrequestRoute
   ApiPublicAttendanceRoute: typeof ApiPublicAttendanceRoute
   ApiPublicConfirmflowTokenRoute: typeof ApiPublicConfirmflowTokenRoute
+  ApiPublicGoogleDriveCallbackRoute: typeof ApiPublicGoogleDriveCallbackRoute
   TTokenIclockCdataRoute: typeof TTokenIclockCdataRoute
   TTokenIclockDevicecmdRoute: typeof TTokenIclockDevicecmdRoute
   TTokenIclockGetrequestRoute: typeof TTokenIclockGetrequestRoute
@@ -561,11 +601,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/accounting': {
@@ -806,6 +860,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicConfirmflowTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/google-drive/callback': {
+      id: '/api/public/google-drive/callback'
+      path: '/api/public/google-drive/callback'
+      fullPath: '/api/public/google-drive/callback'
+      preLoaderRoute: typeof ApiPublicGoogleDriveCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/t/$token/iclock/cdata': {
       id: '/t/$token/iclock/cdata'
       path: '/t/$token/iclock/cdata'
@@ -897,7 +958,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  TermsRoute: TermsRoute,
   ConfirmTokenRoute: ConfirmTokenRoute,
   DIdRoute: DIdRoute,
   IclockCdataRoute: IclockCdataRoute,
@@ -905,6 +968,7 @@ const rootRouteChildren: RootRouteChildren = {
   IclockGetrequestRoute: IclockGetrequestRoute,
   ApiPublicAttendanceRoute: ApiPublicAttendanceRoute,
   ApiPublicConfirmflowTokenRoute: ApiPublicConfirmflowTokenRoute,
+  ApiPublicGoogleDriveCallbackRoute: ApiPublicGoogleDriveCallbackRoute,
   TTokenIclockCdataRoute: TTokenIclockCdataRoute,
   TTokenIclockDevicecmdRoute: TTokenIclockDevicecmdRoute,
   TTokenIclockGetrequestRoute: TTokenIclockGetrequestRoute,

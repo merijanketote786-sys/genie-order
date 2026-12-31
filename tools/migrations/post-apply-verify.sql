@@ -60,7 +60,9 @@ f(name, sig, must_contain, must_not_contain, from_mig, until_mig) AS (VALUES
   ('current_workspace hides a pending signup',     'public.current_workspace()',             'signup_requests',        NULL,  133, 9999),
   ('current_workspace: only a self-workspace signup can be pending', 'public.current_workspace()', 'p.workspace_id = p.id', NULL, 133, 9999),
   ('current_workspace: approval lifts it',         'public.current_workspace()',             'approved_at IS NULL',    NULL,  133, 9999),
-  ('demo switch is the operator function',         'public.demo_account_set_enabled(boolean,text)', 'at least 12',     NULL,  133, 9999)
+  ('demo switch is the operator function',         'public.demo_account_set_enabled(boolean,text)', 'at least 12',     NULL,  133, 9999),
+  -- 0134: the daily demo reset must not write a password back
+  ('demo reset leaves the login alone (0134)',     'public.pos_reset_demo_workspace()',      'pos_firms', 'encrypted_password', 134, 9999)
 ),
 g(sig, want, from_mig) AS (VALUES   -- who may call what: entry points yes, internals no
   ('public.pos_save_sale(jsonb)', true, 122), ('public.pos_save_doc_v3(jsonb)', true, 122), ('public.pos_save_doc_v2(jsonb)', true, 122),
@@ -130,6 +132,10 @@ checks AS (
   SELECT '0133 demo account disabled (banned) or absent',
          NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = '11111111-1111-4111-8111-111111111111' AND (u.banned_until IS NULL OR u.banned_until <= now()))
   FROM p WHERE p.thr >= 133
+  UNION ALL
+  -- 0134: on Supabase crypt()/gen_salt() live in "extensions"; without it in the search_path the demo switch fails
+  SELECT '0134 demo switch can reach pgcrypto', coalesce((SELECT array_to_string(proconfig, ',') LIKE '%extensions%' FROM pg_proc WHERE oid = to_regprocedure('public.demo_account_set_enabled(boolean,text)')), false)
+  FROM p WHERE p.thr >= 134
   UNION ALL
   -- no second copy of an entry point under another argument list (a stale overload would be reachable by name)
   SELECT 'single definition: ' || n,

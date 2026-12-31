@@ -939,6 +939,20 @@
       "when": 1798010000000,
       "tag": "0133_owner_signup_demo_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1798020000000,
+      "tag": "0134_demo_login_stays_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1798030000000,
+      "tag": "0135_google_drive_auto_backup",
+      "breakpoints": true
     }
   ]
 }

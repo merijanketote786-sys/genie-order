@@ -150,6 +150,40 @@ test("H7-1. the public demo login cannot authenticate any more: password replace
   await db.close();
 });
 
+test("H7-1b. with pgcrypto in the extensions schema (Supabase): 0134 makes the switch work and the daily reset keeps its hands off the login", async () => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  const m = src("drizzle/migrations/0134_demo_login_stays_off.sql");
+  const known = `(encrypted_password = extensions.crypt('known-public-pw', encrypted_password))`;
+  const state = () => one<{ banned: string | null; known: boolean }>(db, `SELECT banned_until::text banned, ${known} known FROM auth.users`);
+  await db.exec(`
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA extensions; CREATE EXTENSION pgcrypto SCHEMA extensions; CREATE SCHEMA auth;
+    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, encrypted_password text, banned_until timestamptz, updated_at timestamptz);
+    INSERT INTO auth.users VALUES ('${DEMO_USER_ID}', 'demo@hbpos.demo', extensions.crypt('known-public-pw', extensions.gen_salt('bf')), '2999-01-01');
+    CREATE FUNCTION public.pos_reset_demo_workspace() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+    BEGIN
+      UPDATE auth.users
+      SET encrypted_password = crypt('known-public-pw', gen_salt('bf')),
+          email = 'demo@hbpos.demo',
+          updated_at = now()
+      WHERE id = '${DEMO_USER_ID}';
+    END; $$;`);
+  await assert.rejects(db.exec(m), /0133 must be applied before 0134/);
+  await db.exec("ROLLBACK");
+  const from = mig.indexOf("CREATE OR REPLACE FUNCTION public.demo_account_set_enabled");
+  await db.exec(mig.slice(from));
+  await assert.rejects(db.exec("SELECT public.demo_account_set_enabled(false)"), /gen_salt/);   // the 0133 fault this migration repairs
+  await db.exec(m);
+  assert.deepEqual(await state(), { banned: "2999-01-01 00:00:00+00", known: false });
+  await db.exec("SELECT public.demo_account_set_enabled(true, 'a-long-operator-chosen-pw'); SELECT public.pos_reset_demo_workspace()");
+  assert.deepEqual(await state(), { banned: null, known: false });
+  assert.equal((await one<{ ok: boolean }>(db, "SELECT (encrypted_password = extensions.crypt('a-long-operator-chosen-pw', encrypted_password)) ok FROM auth.users")).ok, true);
+  await db.exec("SELECT public.demo_account_set_enabled(false)");
+  assert.match(String((await state()).banned), /^2999-01-01/);
+  await db.exec(m);   // safe to run again
+  await db.close();
+});
+
 test("H7-2. demo credentials are not in the app source; the demo button needs an explicit build flag; the demo user cannot manage accounts", () => {
   const auth = src("src/routes/auth.tsx");
   assert.ok(!/hbpos-demo-2026/.test(auth) && !/demo@hbpos\.demo/.test(auth));
@@ -181,7 +215,7 @@ test("H7-3. the demo workspace is its own tenant: demo data is keyed to the demo
 
 test("H6-7. migration 0133 structure: journal, prerequisites, no destructive statement, Needs 0132", () => {
   const j = JSON.parse(src("drizzle/migrations/meta/_journal.json")) as { entries: { idx: number; tag: string; when: number }[] };
-  const last = j.entries[j.entries.length - 1]!, prev = j.entries[j.entries.length - 2]!;
+  const last = j.entries[133]!, prev = j.entries[132]!;
   assert.equal(last.tag, "0133_owner_signup_demo_hardening"); assert.equal(last.idx, 133); assert.ok(last.when > prev.when);
   assert.match(mig, /Needs 0132/); assert.match(mig, /0132 must be applied before 0133/);
   assert.ok(!/\bDROP\s+(TABLE|SCHEMA)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b/i.test(mig));

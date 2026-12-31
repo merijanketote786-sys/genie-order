@@ -19,7 +19,7 @@ export const SECTIONS: { id: SectionId; label: string; keywords: string; group?:
   { id: "printers", label: "Printers", keywords: "printer printers default test print thermal a4 a5 silent desktop", group: "Printing", hint: "Connected printers and defaults" },
   { id: "users", label: "Users & Permissions", keywords: "user staff role permission pin manager cashier salesman", group: "Staff", hint: "Staff accounts, roles and permissions" },
   { id: "notifications", label: "Notifications", keywords: "notification alert low stock reminder credit limit sync failed printer error", group: "System", hint: "Which alerts you receive" },
-  { id: "backup", label: "Backup & Data", keywords: "backup export csv excel data import products customers sales", group: "System", hint: "Export and import your data" },
+  { id: "backup", label: "Backup & Data", keywords: "backup google drive automatic daily weekly monthly export csv excel data import products customers sales", group: "System", hint: "Export and import your data" },
   { id: "audit", label: "Audit Logs", keywords: "audit log history reprint cancellation settings change price discount", group: "System", hint: "History of important changes" },
   { id: "attendance", label: "Attendance & Salary", keywords: "attendance biometric machine zkteco fingerprint face labour staff salary wages daily weekly monthly half day leave usb wifi expense", group: "Staff", hint: "Attendance machines, labour and salary" },
   { id: "advanced", label: "Advanced", keywords: "advanced decimal precision timezone date format time currency formatting api session", group: "System", hint: "Date, time, decimals and technical status" },
