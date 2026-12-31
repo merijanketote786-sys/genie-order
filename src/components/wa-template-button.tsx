@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import type { ReceiptInput } from "@/lib/pos";
+import { receiptToDoc, type ReceiptInput } from "@/lib/pos";
+import { waMessage } from "@/lib/whatsapp-message";
 import { renderWaTemplate as render } from "@/lib/pos-wa-template";
 import { waNumber } from "@/components/whatsapp-send";
 import { openWhatsApp } from "@/lib/whatsapp-open";
@@ -33,6 +34,8 @@ Thank you for your order!`;
 
 const VARS = ["business", "invoice_number", "date", "customer_name", "customer_phone", "customer_address", "city", "items", "subtotal", "tax", "discount", "delivery", "grand_total", "paid", "balance", "payment", "notes"];
 const KEY = "pos_wa_templates";
+/** Without a template of their own, people get the full bill message, the same one that goes with the PDF. */
+const messageFor = (t: Tpl | undefined, r: ReceiptInput) => (t ? render(t.body, r) : waMessage(receiptToDoc(r), r.business));
 /** Extra buttons in the popup footer (e.g. Push to ConfirmFlow). Receives the message as currently shown; the popup closes first. */
 export type WaPopupAction = { label: string; icon?: ReactNode; disabled?: boolean; onClick: (message: string) => void };
 
@@ -74,7 +77,7 @@ export function WaTemplateButton({ getReceipt, disabled, compact, label, actions
   const current = st.templates.find((t) => t.id === st.selected) ?? st.templates[0];
   const openPopup = () => {
     if (disabled) { toast.error("Add at least one item to the bill first"); return; }
-    setText(render(current?.body ?? DEFAULT_BODY, getReceipt()));
+    setText(messageFor(current, getReceipt()));
     setEdit(null);
     setOpen(true);
   };
@@ -96,7 +99,7 @@ export function WaTemplateButton({ getReceipt, disabled, compact, label, actions
   const del = (id: string) => {
     const templates = st.templates.filter((t) => t.id !== id);
     void persist({ ...st, templates, selected: templates[0]?.id ?? null });
-    setText(render(templates[0]?.body ?? DEFAULT_BODY, getReceipt()));
+    setText(messageFor(templates[0], getReceipt()));
   };
   const phone = useMemo(() => (open ? waNumber(getReceipt().customerPhone) : ""), [open, getReceipt]);
 

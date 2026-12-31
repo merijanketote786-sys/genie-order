@@ -3,7 +3,6 @@ import { usePlanOn } from "@/components/plan-gate";
 import { pf } from "@/lib/plan-gate";
 import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
-import { openWhatsApp } from "@/lib/whatsapp-open";
 import { parseWeightBarcode, weightInProductUnit } from "@/lib/weight-barcode";
 import { billDiscountAmount, productTaxPercent } from "@/lib/pos-tax";
 import { creditTaxBreakdown, creditTaxSettings, DEFAULT_CREDIT_TAX } from "@/lib/credit-tax";
@@ -11,6 +10,7 @@ import { ProductEditDialog } from "@/components/product-edit-dialog";
 import { PosTabs } from "@/components/pos-tabs";
 import { PosCustomerSearch } from "@/components/pos-customer-search";
 import { WaTemplateButton } from "@/components/wa-template-button";
+import { WhatsAppSendDialog } from "@/components/whatsapp-send";
 import { ShippingCalcButton } from "@/components/shipping-calc-button";
 import { PosSubnav } from "@/components/pos-subnav";
 import { CustomerPasteBox } from "@/components/customer-paste-box";
@@ -183,6 +183,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const [customPct, setCustomPct] = useState("");
   const customPctBad = customPct.trim() !== "" && !(/^\d{1,3}(\.\d{1,2})?$/.test(customPct.trim()) && Number(customPct) <= 100);
   const [lastDoc, setLastDoc] = useState<PrintDoc | null>(null);
+  const [waDoc, setWaDoc] = useState<PrintDoc | null>(null);
   // Saved copy of the last bill, so it can be reopened for editing straight from the "Last:" strip.
   const [lastRow, setLastRow] = useState<(PosDocRow & { doc_type: string }) | null>(null);
   const [pinNode, askPin] = usePinPrompt();
@@ -1001,9 +1002,6 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       onNumber: (num) => { if (!editing && !manualNumber.trim()) { setManualNumber(num); cfReserved.current = { num, kind: estimate ? "quotation" : "sale" }; toast.message(`${estimate ? "Estimate" : "Invoice"} number ${num} reserved — this bill will save with it`); } },
     });
   };
-  const whatsapp = (r: ReceiptInput) => {
-    openWhatsApp(r.customerPhone, receiptText(r));
-  };
   const share = async (r: ReceiptInput) => {
     const text = receiptText(r);
     try {
@@ -1024,6 +1022,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
         {pc.node}
         {cf.node}
         {guardNode}
+        {waDoc ? <WhatsAppSendDialog doc={waDoc} onClose={() => setWaDoc(null)} /> : null}
         <PosAlerts cfg={cfg} products={products} credit={balance?.found && balance.creditLimit != null && balance.balance + Math.max(0, total - paidNum) > balance.creditLimit ? { limit: balance.creditLimit, after: balance.balance + Math.max(0, total - paidNum) } : null} />
 
         <div className="border border-border bg-card">
@@ -1554,7 +1553,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 <Button size="sm" variant="outline" onClick={() => lastDoc && pc.preview(lastDoc, true, lastDoc.kind === "pos" || lastDoc.kind === "quotation" ? cf.previewActions(lastDoc.id, last.invoiceNumber, lastDoc.kind === "pos" && last ? receiptBook(last, lastDoc.id ?? null) : undefined) : undefined)}><ReceiptText /> Preview</Button>
                 <Button data-pf={pf("documents", "PDF download")} size="sm" variant="outline" onClick={() => lastDoc && pc.pdf(lastDoc)}><Download /> PDF</Button>
                 <Button size="sm" variant="outline" onClick={() => share(last)}><Share2 /> Share</Button>
-                <Button data-pf={pf("documents", "WhatsApp bill sharing")} size="sm" variant="outline" onClick={() => whatsapp(last)}><MessageCircle /> WhatsApp</Button>
+                <Button data-pf={pf("documents", "WhatsApp bill sharing")} size="sm" variant="outline" onClick={() => setWaDoc(lastDoc)}><MessageCircle /> WhatsApp</Button>
                 {cf.available && (lastDoc?.kind === "pos" || (cf.isConfirmFlow && lastDoc?.kind === "quotation")) && lastDoc.id ? <Button size="sm" variant="outline" disabled={cf.busy === lastDoc.id} onClick={() => cf.push({ saleId: lastDoc.id!, label: last.invoiceNumber, book: lastDoc.kind === "pos" ? receiptBook(last, lastDoc.id!) : undefined })}><Send /> {cf.label}</Button> : null}
               </div>
             ) : null}
