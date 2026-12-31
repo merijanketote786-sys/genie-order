@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -10,10 +11,13 @@ import tsConfigPaths from "vite-tsconfig-paths";
 const LIVE_DATABASE = "ljyhcttatsikdrowoicp";
 
 export default defineConfig(({ command, mode }) => {
+  // Each build of the test website gets its own number, so an open page can tell that a newer one is out (test-site-mark.tsx).
+  if (process.env["VITE_TEST_SITE"] === "1") process.env["VITE_TEST_BUILD"] ??= String(Date.now());
   const viteEnv = loadEnv(mode, process.cwd(), "VITE_");
   // The test website (Worker hb-pos-test) must never be built against the real shop's database, and needs no backup timer.
   const testSite = viteEnv["VITE_TEST_SITE"] === "1";
   if (testSite && (!viteEnv["VITE_SUPABASE_URL"] || JSON.stringify(viteEnv).includes(LIVE_DATABASE))) throw new Error("The test website must use the staging database, not the live one");
+  if (testSite && command === "build") writeFileSync(fileURLToPath(new URL("./public/test-version.json", import.meta.url)), JSON.stringify({ build: viteEnv["VITE_TEST_BUILD"] }));
   return ({
   // Inline every VITE_* value in the server bundle too: src/lib/env-fallback.ts depends on it.
   define: Object.fromEntries(

@@ -49,3 +49,6 @@ out2.txt
 
 # production backups (contain customer data)
 backups/
+
+# written by a test website build
+public/test-version.json
