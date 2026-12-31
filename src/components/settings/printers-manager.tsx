@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, CircleAlert, FileText, Monitor, Plus, Printer, ReceiptText, RefreshCw, Save, Store, Tag, Trash2, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { WindowsDownloadButton } from "@/components/windows-download";
 import { usePosAccess } from "@/components/pos-access";
 import { usePrintCenter } from "@/components/print-center";
 import { Fold, sampleDoc } from "@/components/settings/sections";
@@ -299,7 +300,8 @@ export function PrintersManager({ onDirty, onOpenDesign }: { onDirty?: (dirty: b
         <div className="flex gap-3 rounded-xl border border-border bg-card p-4">
           <Monitor className="size-5 shrink-0 text-muted-foreground" />
           <div className="min-w-0 text-sm text-muted-foreground"><p className="font-semibold text-foreground">Printing from a browser</p>
-            <p>A print window opens for each bill. Choose your printer there once and Chrome remembers it. To print without that window, use the HB POS Windows app; the download is on the sign-in page.</p></div>
+            <p>A print window opens for each bill. Choose your printer there once and Chrome remembers it. To print without that window, and send each kind of bill to its own printer, use the HB POS Windows app on the shop computer.</p>
+            <WindowsDownloadButton hideInApp wrapClassName="mt-3 hidden items-center gap-2 sm:flex" className={buttonVariants({ variant: "outline", size: "sm" })} infoClassName="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted" /></div>
         </div>
       ) : list.length ? <p className="flex items-center gap-2 text-xs text-muted-foreground"><Store className="size-4" /> You are in the Windows app. Printers with a Windows printer chosen print directly.</p> : null}
 
