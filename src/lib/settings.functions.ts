@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { byCreated, fetchAll } from "./fetch-all";
 import {
   DEFAULT_USER_SETTINGS,
   DEFAULT_WORKSPACE_SETTINGS,
@@ -288,17 +289,14 @@ export const exportMyRecordsCsv = createServerFn({ method: "POST" })
       invoices: "invoice_number, customer_name, phone, total, payment_status, paid_at, created_at",
       customers: "name, phone, city, address, created_at",
     };
-    const { data: rows, error } = await supabase
-      .from(data.kind)
-      .select(columns[data.kind]!)
-      .eq("created_by", context.userId)
-      .limit(5000);
-    if (error) return { ok: false as const, message: error.message };
+    const found = await fetchAll(() => supabase.from(data.kind).select(`id, ${columns[data.kind]!}`).eq("created_by", context.userId)).catch((e: Error) => e);
+    if (found instanceof Error) return { ok: false as const, message: found.message };
+    const rows = found.sort(byCreated).map(({ id: _id, ...r }) => r);
     return {
       ok: true as const,
       fileName: `my-${data.kind}-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: toCsv((rows ?? []) as Record<string, unknown>[]),
-      rows: rows?.length ?? 0,
+      csv: toCsv(rows),
+      rows: rows.length,
       message: "",
     };
   });

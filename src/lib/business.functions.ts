@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
+import { byCreated, byName, fetchAll, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 import { getRequestHeader } from "@tanstack/react-start/server";
 
 const amt = z.number().min(0).max(1e9);
@@ -15,25 +16,25 @@ export const listSuppliers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: sups }, { data: purs }, { data: pays }] = await Promise.all([
-      sb.from("suppliers").select("id, name, phone, address, opening_balance, is_active").eq("is_active", true).order("name"),
-      sb.from("purchases").select("supplier_id, doc_type, grand_total, paid_total").neq("status", "cancelled").neq("doc_type", "order"),
-      sb.from("pos_payments").select("supplier_id, amount, kind, purchase_id").in("kind", ["supplier_payment", "purchase_refund"]).eq("status", "completed"),
+    const [sups, purs, pays] = await Promise.all([
+      fetchAll(() => sb.from("suppliers").select("id, name, phone, address, opening_balance, is_active").eq("is_active", true)),
+      fetchAll(() => sb.from("purchases").select("id, supplier_id, doc_type, grand_total, paid_total").neq("status", "cancelled").neq("doc_type", "order")),
+      fetchAll(() => sb.from("pos_payments").select("id, supplier_id, amount, kind, purchase_id").in("kind", ["supplier_payment", "purchase_refund"]).eq("status", "completed")),
     ]);
     const bal = new Map<string, number>();
-    for (const p of purs ?? []) {
+    for (const p of purs) {
       if (!p.supplier_id) continue;
       const due = Number(p.grand_total) - Number(p.paid_total);
       bal.set(p.supplier_id, (bal.get(p.supplier_id) ?? 0) + (p.doc_type === "purchase" ? due : -due));
     }
-    for (const p of (pays ?? []) as any[]) {
+    for (const p of pays) {
       if (!p.supplier_id) continue;
       if (p.kind === "supplier_payment") bal.set(p.supplier_id, (bal.get(p.supplier_id) ?? 0) - Number(p.amount));
       else if (!p.purchase_id) bal.set(p.supplier_id, (bal.get(p.supplier_id) ?? 0) + Number(p.amount));
     }
     type Sup = { id: string; name: string; phone: string; address: string; openingBalance: number; balance: number };
     return {
-      suppliers: ((sups ?? []) as any[]).map((s: any): Sup => ({
+      suppliers: sups.sort(byName).map((s: any): Sup => ({
         id: s.id as string,
         name: s.name as string,
         phone: (s.phone ?? "") as string,
@@ -77,9 +78,8 @@ export const ensurePurchaseParty = createServerFn({ method: "POST" })
     if (customerError || !customer) throw new Error("Party not found");
     const digits = String(customer.phone ?? "").replace(/\D/g, "");
     if (digits.length < 7) throw new Error("Add a valid phone number to this party first");
-    const { data: suppliers, error: listError } = await sb.from("suppliers").select("id, name, phone").eq("is_active", true);
-    if (listError) throw new Error("Could not check parties");
-    const matching = (suppliers ?? []).filter((s: any) => String(s.phone ?? "").replace(/\D/g, "").slice(-10) === digits.slice(-10));
+    const suppliers = await fetchAll(() => sb.from("suppliers").select("id, name, phone").eq("is_active", true));
+    const matching = suppliers.filter((s: any) => String(s.phone ?? "").replace(/\D/g, "").slice(-10) === digits.slice(-10));
     if (matching.length > 1) throw new Error("Multiple purchase records share this phone. Please select the exact party record in Purchases.");
     if (matching.length) return { id: matching[0].id as string, name: matching[0].name as string };
     const { data: created, error } = await sb.from("suppliers").insert({ name: customer.name || customer.phone, phone: customer.phone }).select("id, name").single();
@@ -103,19 +103,19 @@ export const getSupplierLedger = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: s }, { data: purs }, { data: pays }] = await Promise.all([
+    const [{ data: s }, purs, pays] = await Promise.all([
       sb.from("suppliers").select("name, opening_balance").eq("id", data.id).maybeSingle(),
-      sb.from("purchases").select("id, doc_number, doc_type, status, grand_total, paid_total, created_at").eq("supplier_id", data.id).order("created_at"),
-      sb.from("pos_payments").select("id, amount, method, kind, note, created_at, status, purchase_id").eq("supplier_id", data.id).order("created_at"),
+      fetchAll(() => sb.from("purchases").select("id, doc_number, doc_type, status, grand_total, paid_total, created_at").eq("supplier_id", data.id)),
+      fetchAll(() => sb.from("pos_payments").select("id, amount, method, kind, note, created_at, status, purchase_id").eq("supplier_id", data.id)),
     ]);
     type E = { date: string; ref: string; kind: string; debit: number; credit: number; id: string; entity: "purchase" | "payment"; standalone: boolean };
     const rows: E[] = [];
-    for (const p of purs ?? []) {
+    for (const p of purs) {
       if (p.status === "cancelled" || p.doc_type === "order") continue;
       if (p.doc_type === "purchase") rows.push({ date: p.created_at, ref: p.doc_number, kind: "Purchase", debit: 0, credit: Number(p.grand_total), id: p.id, entity: "purchase", standalone: true });
       else rows.push({ date: p.created_at, ref: p.doc_number, kind: "Purchase return", debit: Number(p.grand_total), credit: 0, id: p.id, entity: "purchase", standalone: true });
     }
-    for (const p of pays ?? []) {
+    for (const p of pays) {
       if (p.status !== "completed") continue;
       const standalone = !p.purchase_id;
       if (p.kind === "purchase" || p.kind === "supplier_payment") rows.push({ date: p.created_at, ref: p.note || p.method, kind: p.kind === "purchase" ? `Paid (${p.method})` : `Payment (${p.method})`, debit: Number(p.amount), credit: 0, id: p.id, entity: "payment", standalone });
@@ -135,9 +135,9 @@ export const getSupplierLedger = createServerFn({ method: "GET" })
 export const listProductsLite = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data } = await (context.supabase as Sb).from("products").select("id, name, unit, sku, barcode, category, tags, purchase_price, sale_price, stock").eq("is_active", true).eq("scope", "pos").order("name").limit(5000);
+    const rows = await fetchAll(() => (context.supabase as Sb).from("products").select("id, name, unit, sku, barcode, category, tags, purchase_price, sale_price, stock").eq("is_active", true).eq("scope", "pos"));
     type P = { id: string; name: string; unit: string; sku: string | null; barcode: string | null; category: string | null; tags: string | null; purchasePrice: number | null; salePrice: number; stock: number };
-    return { products: ((data ?? []) as any[]).map((p: any): P => ({ id: p.id as string, name: p.name as string, unit: p.unit as string, sku: p.sku as string | null, barcode: p.barcode as string | null, category: p.category as string | null, tags: (p.tags ?? null) as string | null, purchasePrice: p.purchase_price == null ? null : Number(p.purchase_price), salePrice: Number(p.sale_price), stock: Number(p.stock ?? 0) })) };
+    return { products: rows.sort(byName).map((p: any): P => ({ id: p.id as string, name: p.name as string, unit: p.unit as string, sku: p.sku as string | null, barcode: p.barcode as string | null, category: p.category as string | null, tags: (p.tags ?? null) as string | null, purchasePrice: p.purchase_price == null ? null : Number(p.purchase_price), salePrice: Number(p.sale_price), stock: Number(p.stock ?? 0) })) };
   });
 
 export const savePurchase = createServerFn({ method: "POST" })
@@ -246,13 +246,15 @@ function orderTotals(items: z.infer<typeof orderItem>[]) {
 
 export const listPurchases = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional(), limit: z.number().int().min(1).max(LIST_MAX).optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    let q = (context.supabase as Sb).from("purchases").select("id, doc_number, doc_type, status, payment_status, supplier_id, supplier_name, ref_purchase_id, discount_total, notes, supplier_bill_no, freight, grand_total, paid_total, balance, created_at").neq("status", "cancelled").order("created_at", { ascending: false }).limit(100);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
-    const { data: rows } = await q;
-    return { purchases: (rows ?? []).map((p: any) => ({ ...p, discount_total: Number(p.discount_total), freight: Number(p.freight ?? 0), grand_total: Number(p.grand_total), paid_total: Number(p.paid_total), balance: Number(p.balance) })) as Array<{ id: string; doc_number: string; doc_type: string; status: string; payment_status: string; supplier_id: string | null; ref_purchase_id: string | null; discount_total: number; freight: number; supplier_bill_no: string | null; notes: string | null; supplier_name: string | null; grand_total: number; paid_total: number; balance: number; created_at: string }> };
+    const { rows, more } = await fetchNewest(() => {
+      let q = (context.supabase as Sb).from("purchases").select("id, doc_number, doc_type, status, payment_status, supplier_id, supplier_name, ref_purchase_id, discount_total, notes, supplier_bill_no, freight, grand_total, paid_total, balance, created_at").neq("status", "cancelled");
+      if (data.from) q = q.gte("created_at", data.from);
+      if (data.to) q = q.lte("created_at", data.to);
+      return q;
+    }, data.limit ?? LIST_FIRST);
+    return { more, purchases: rows.map((p: any) => ({ ...p, discount_total: Number(p.discount_total), freight: Number(p.freight ?? 0), grand_total: Number(p.grand_total), paid_total: Number(p.paid_total), balance: Number(p.balance) })) as Array<{ id: string; doc_number: string; doc_type: string; status: string; payment_status: string; supplier_id: string | null; ref_purchase_id: string | null; discount_total: number; freight: number; supplier_bill_no: string | null; notes: string | null; supplier_name: string | null; grand_total: number; paid_total: number; balance: number; created_at: string }> };
   });
 
 export const getPurchaseItems = createServerFn({ method: "GET" })
@@ -365,13 +367,15 @@ export const saveUnlinkedSalesReturn = createServerFn({ method: "POST" })
 
 export const listReturns = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(d ?? {}))
+  .validator((d: unknown) => z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional(), limit: z.number().int().min(1).max(LIST_MAX).optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    let q = (context.supabase as Sb).from("pos_sales").select("id, doc_number, customer_name, grand_total, paid_total, notes, status, created_at").eq("doc_type", "return").order("created_at", { ascending: false }).limit(100);
-    if (data.from) q = q.gte("created_at", data.from);
-    if (data.to) q = q.lte("created_at", data.to);
-    const { data: rows } = await q;
-    return { returns: (rows ?? []).map((r: any) => ({ ...r, grand_total: Number(r.grand_total), paid_total: Number(r.paid_total) })) as Array<{ id: string; doc_number: string; customer_name: string | null; grand_total: number; paid_total: number; notes: string | null; status: string; created_at: string }> };
+    const { rows, more } = await fetchNewest(() => {
+      let q = (context.supabase as Sb).from("pos_sales").select("id, doc_number, customer_name, grand_total, paid_total, notes, status, created_at").eq("doc_type", "return");
+      if (data.from) q = q.gte("created_at", data.from);
+      if (data.to) q = q.lte("created_at", data.to);
+      return q;
+    }, data.limit ?? LIST_FIRST);
+    return { more, returns: rows.map((r: any) => ({ ...r, grand_total: Number(r.grand_total), paid_total: Number(r.paid_total) })) as Array<{ id: string; doc_number: string; customer_name: string | null; grand_total: number; paid_total: number; notes: string | null; status: string; created_at: string }> };
   });
 
 export const cancelDoc = createServerFn({ method: "POST" })
