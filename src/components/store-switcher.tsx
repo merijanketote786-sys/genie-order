@@ -4,10 +4,13 @@ import { toast } from "sonner";
 import { ArrowRightLeft, Plus, Settings2, Store, Warehouse } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { usePosAccess } from "@/components/pos-access";
+import { useMySubscription } from "@/components/subscription";
+import { navAllowed } from "@/lib/plan-features";
 import { Switch } from "@/components/ui/switch";
 import { getAllStoresStock, getStoreStock, listStores, saveStore, setCommonProducts, type PosStore } from "@/lib/stores.functions";
 import { ALL_STORES_ID, setSelectedStoreId, useSelectedStoreId } from "@/lib/pos-store-client";
-import { StockTransferOrders } from "@/components/stock-transfer-orders";
+import { EmbedPage, GuardedPopup } from "@/components/side-work";
 
 const inp = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground";
 
@@ -50,6 +53,7 @@ export function StoreSwitcher() {
   const sel = useSelectedStoreId();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [transfer, setTransfer] = useState(false);
   // keep saved selection valid
   useEffect(() => { if (store && sel !== ALL_STORES_ID && sel !== store.id) setSelectedStoreId(store.id); }, [store, sel]);
   const change = (id: string) => {
@@ -67,34 +71,21 @@ export function StoreSwitcher() {
         </select>
       </div>
       <Button size="icon-sm" variant="outline" aria-label="Stores & transfer" title="Stores, godowns & stock transfer" onClick={() => setOpen(true)}><Settings2 /></Button>
-      <StoresDialog open={open} onOpenChange={setOpen} />
+      <StoresDialog open={open} onOpenChange={setOpen} onTransfer={() => { setOpen(false); setTransfer(true); }} />
+      <GuardedPopup open={transfer} title="Stock transfer" onClose={() => setTransfer(false)}>{transfer ? <EmbedPage to="/stock-transfer" /> : null}</GuardedPopup>
     </div>
   );
 }
 
-function StoresDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (b: boolean) => void }) {
-  const [tab, setTab] = useState<"stores" | "transfer">("stores");
+function StoresDialog({ open, onOpenChange, onTransfer }: { open: boolean; onOpenChange: (b: boolean) => void; onTransfer: () => void }) {
+  const { can } = usePosAccess();
+  const off = useMySubscription().data?.features_off;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader><DialogTitle>Stores & godowns</DialogTitle></DialogHeader>
-        <div className="flex gap-2">
-          <Button size="sm" variant={tab === "stores" ? "default" : "outline"} onClick={() => setTab("stores")}><Store /> Stores</Button>
-          <Button size="sm" variant={tab === "transfer" ? "default" : "outline"} onClick={() => setTab("transfer")}><ArrowRightLeft /> Stock transfer</Button>
-        </div>
-        {tab === "stores" ? <StoresTab /> : <StockTransferOrders />}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Stock transfer on its own (side menu / Quick actions). */
-export function StockTransferDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (b: boolean) => void }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <DialogHeader><DialogTitle className="flex items-center gap-2"><ArrowRightLeft className="size-4" /> Stock transfer</DialogTitle></DialogHeader>
-        {open ? <StockTransferOrders /> : null}
+        {can("edit_stock") && navAllowed(off, "stock-transfer") ? <Button size="sm" variant="outline" className="justify-self-start" onClick={onTransfer}><ArrowRightLeft /> Open stock transfer</Button> : null}
+        <StoresTab />
       </DialogContent>
     </Dialog>
   );

@@ -1,11 +1,12 @@
 import { AppShell } from "@/components/app-shell";
 import { useMySubscription } from "@/components/subscription";
+import { GuideAnswer, GuideRow } from "@/components/guide-entry";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GUIDE_FAQS } from "@/lib/pos-guide-faqs";
 import { availableFaqs, matchGuideQuestion, type GuideFaq } from "@/lib/pos-guide";
 import { createFileRoute } from "@tanstack/react-router";
-import { BookOpen, CircleHelp, Search, Send, X } from "lucide-react";
+import { BookOpen, Search, Send, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 export const Route = createFileRoute("/_authenticated/pos-guide")({
@@ -42,11 +43,11 @@ function GuidePage() {
         {result.length ? <div className="space-y-5">{result.map((faq) => <Answer key={faq.id} faq={faq} />)}</div> : <p className="text-sm text-muted-foreground">No ready-made answer matches this question yet. Try the feature name or choose a question below. For account-specific issues, contact your admin.</p>}
       </section>}
       <div className="mt-7 flex flex-wrap gap-2" aria-label="Guide topics">{categories.map((name) => <Button key={name} variant={category === name ? "default" : "outline"} size="sm" aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</Button>)}</div>
-      <div className="mt-5 divide-y divide-border">{rows.map((faq) => <details key={faq.id} className="group py-4"><summary className="flex cursor-pointer list-none items-start gap-3 font-medium text-foreground"><CircleHelp className="mt-0.5 size-4 shrink-0 text-primary" /><span className="min-w-0 flex-1">{faq.question}</span><span className="text-muted-foreground group-open:hidden">+</span></summary><p className="mt-3 pl-7 text-sm leading-7 text-muted-foreground">{faq.answer}</p></details>)}</div>
+      <div className="mt-5 divide-y divide-border">{rows.map((faq) => <GuideRow key={faq.id} faq={faq} />)}</div>
     </section>
   </AppShell>;
 }
 
 function Answer({ faq }: { faq: GuideFaq }) {
-  return <article><p className="mb-1 text-xs font-semibold uppercase text-primary">{faq.category}</p><h4 className="font-semibold">{faq.question}</h4><p className="mt-2 text-sm leading-7 text-muted-foreground">{faq.answer}</p></article>;
+  return <article><p className="mb-1 text-xs font-semibold uppercase text-primary">{faq.category}</p><h4 className="font-semibold">{faq.question}</h4><div className="mt-2"><GuideAnswer faq={faq} /></div></article>;
 }

@@ -16,7 +16,6 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, Factory, Users as PartiesIcon } from "lucide-react";
 import { ItemsDialog } from "@/components/items-dialog";
-import { StockTransferDialog } from "@/components/store-switcher";
 import { ArrowRightLeft } from "lucide-react";
 import { AttendanceDialog } from "@/components/attendance";
 import { CalendarCheck } from "lucide-react";
@@ -87,7 +86,6 @@ function PosDashboardPage() {
   const { data: mfg } = useMfgStatus();
   const [partiesOpen, setPartiesOpen] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(false);
-  const [transferOpen, setTransferOpen] = useState(false);
   const [attOpen, setAttOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [payDir, setPayDir] = useState<"in" | "out">("in");
@@ -126,7 +124,7 @@ function PosDashboardPage() {
       { label: "Units", icon: Ruler, run: () => setPop({ title: "Units & conversions", kind: "units" }), gate: pfOn("products", "Units / sub-units / conversions") },
       { label: "Categories", icon: Tags, run: () => setPop({ title: "Item categories", kind: "categories" }), gate: pfOn("products", "Item categories") },
       { label: "Inventory", icon: Boxes, run: page("/inventory", "Inventory"), nav: "/inventory", show: can("edit_stock") },
-      { label: "Stock transfer", icon: ArrowRightLeft, run: () => setTransferOpen(true), nav: "stock-transfer", show: can("edit_stock") },
+      { label: "Stock transfer", icon: ArrowRightLeft, run: page("/stock-transfer", "Stock transfer"), nav: "stock-transfer", show: can("edit_stock") },
       { label: "Manufacture", icon: Factory, run: () => setMfgOpen(true), nav: "manufacture", show: !!mfg?.canManufacture },
     ]),
     G("People", [
@@ -196,7 +194,6 @@ function PosDashboardPage() {
           ) : null}
           <ManufactureDialog open={mfgOpen} onOpenChange={setMfgOpen} />
           <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} />
-          {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
           <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} />
           {tx.node}
           <PartiesDialog open={partiesOpen} onOpenChange={setPartiesOpen} />
