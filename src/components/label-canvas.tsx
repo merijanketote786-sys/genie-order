@@ -1,243 +1,84 @@
 /**
- * LabelCanvas — WYSIWYG preview of the actual label.
- * Click an element to select it, drag to move it,
- * use the corner handle to resize width and font size — all directly on the preview.
+ * LabelCanvas: the sticker as it prints (LabelCard), with a frame over each part.
+ * Click to select, drag to move (snaps to the middle), drag the corner to resize, arrow keys for small steps.
  */
-import { Barcode } from "@/components/barcode";
-import { renderTemplate, type LabelConfig, type LabelValues, type PrinterProfile } from "@/lib/label-settings";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { LabelCard } from "@/components/labels/label-card";
+import { renderTemplate, type BarcodeBlock, type LabelConfig, type LabelField, type LabelValues, type PrinterProfile } from "@/lib/label-settings";
+import { textCut } from "@/lib/label-text";
+import { cn } from "@/lib/utils";
 
-const PT_TO_MM = 0.352_777_8;
-
+const PT_MM = 25.4 / 72;
 export type CanvasSelection = { kind: "field"; id: string } | { kind: "barcode" } | null;
+type Box = { x: number; y: number; w: number; h: number };
 
-type DragState = {
-  mode: "move" | "resize";
-  startX: number;
-  startY: number;
-  origin: { x: number; y: number; w: number; h: number };
-};
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const r1 = (v: number) => Math.round(v * 10) / 10;
 
-export function LabelCanvas({
-  config,
-  printer,
-  values,
-  scale,
-  selection,
-  onSelect,
-  onPatchField,
-  onPatchBarcode,
-  onEditText,
-}: {
-  config: LabelConfig;
-  printer: PrinterProfile;
-  values: LabelValues;
-  scale: number; // px per mm
-  selection: CanvasSelection;
-  onSelect: (s: CanvasSelection) => void;
-  onPatchField: (id: string, patch: Record<string, number>) => void;
-  onPatchBarcode: (patch: Record<string, number>) => void;
-  /** Double-click on the preview to edit text — returns the template text. */
-  onEditText?: (id: string, template: string) => void;
+export function LabelCanvas({ config, printer, values, scale, selection, onSelect, onPatchField, onPatchBarcode, onEditText }: {
+  config: LabelConfig; printer: PrinterProfile; values: LabelValues; /** px per mm */ scale: number; selection: CanvasSelection;
+  onSelect: (s: CanvasSelection) => void; onPatchField: (id: string, patch: Partial<LabelField>) => void; onPatchBarcode: (patch: Partial<BarcodeBlock>) => void; onEditText: () => void;
 }) {
-  const drag = useRef<DragState | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState("");
-  const editRef = useRef<HTMLInputElement | null>(null);
+  const drag = useRef<{ mode: "move" | "resize"; x: number; y: number; from: Box } | null>(null);
+  const [mid, setMid] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
+  const { widthMm: W, heightMm: H } = printer;
 
-  useEffect(() => {
-    if (editingId) requestAnimationFrame(() => editRef.current?.select());
-  }, [editingId]);
-
-  const commitEdit = () => {
-    if (editingId && onEditText) onEditText(editingId, editDraft);
-    setEditingId(null);
-  };
-
-  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-
-  const startDrag = (
-    e: ReactPointerEvent,
-    mode: DragState["mode"],
-    origin: DragState["origin"],
-    apply: (patch: Record<string, number>) => void,
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const target = e.currentTarget as HTMLElement;
-    target.setPointerCapture(e.pointerId);
-    drag.current = { mode, startX: e.clientX, startY: e.clientY, origin };
-
-    const move = (ev: PointerEvent) => {
+  const frame = (key: string, name: string, box: Box, active: boolean, note: string, select: () => void, move: (x: number, y: number) => void, resize: (w: number, h: number) => void, edit?: () => void) => {
+    const down = (mode: "move" | "resize") => (e: ReactPointerEvent<HTMLElement>) => {
+      if (e.button) return;
+      e.stopPropagation();
+      select();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { mode, x: e.clientX, y: e.clientY, from: box };
+    };
+    const go = (e: ReactPointerEvent<HTMLElement>) => {
       const d = drag.current;
       if (!d) return;
-      const dx = (ev.clientX - d.startX) / scale;
-      const dy = (ev.clientY - d.startY) / scale;
-      if (d.mode === "move") {
-        apply({
-          x: Number(clamp(d.origin.x + dx, -5, printer.widthMm).toFixed(2)),
-          y: Number(clamp(d.origin.y + dy, -5, printer.heightMm).toFixed(2)),
-        });
-      } else {
-        apply({
-          w: Number(clamp(d.origin.w + dx, 3, printer.widthMm + 10).toFixed(2)),
-          h: Number(clamp(d.origin.h + dy, 2, printer.heightMm + 10).toFixed(2)),
-        });
-      }
+      e.stopPropagation();
+      const dx = (e.clientX - d.x) / scale, dy = (e.clientY - d.y) / scale;
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 3) return;
+      if (d.mode === "resize") { resize(r1(clamp(d.from.w + dx, 3, W + 10)), r1(clamp(d.from.h + dy, 1, H + 10))); return; }
+      let x = clamp(d.from.x + dx, -5, W), y = clamp(d.from.y + dy, -5, H);
+      const cx = (W - d.from.w) / 2, cy = (H - d.from.h) / 2;
+      const nearX = Math.abs(x - cx) < 0.7, nearY = Math.abs(y - cy) < 0.7;
+      if (nearX) x = cx;
+      if (nearY) y = cy;
+      setMid({ x: nearX, y: nearY });
+      move(r1(x), r1(y));
     };
-    const up = () => {
-      drag.current = null;
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    const end = () => { drag.current = null; setMid({ x: false, y: false }); };
+    const keys = (e: KeyboardEvent) => {
+      const step = e.shiftKey ? 2 : 0.5;
+      const by = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, [number, number]>)[e.key];
+      if (!by) return;
+      e.preventDefault();
+      move(r1(box.x + by[0]), r1(box.y + by[1]));
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    return (
+      <div key={key} role="button" tabIndex={0} aria-pressed={active} aria-label={`${name}${note ? `, ${note}` : ""}. Arrow keys move it.`}
+        onPointerDown={down("move")} onPointerMove={go} onPointerUp={end} onPointerCancel={end} onFocus={select} onKeyDown={keys} onDoubleClick={edit}
+        className={cn("absolute cursor-move touch-none outline-none", active ? "z-10 ring-2 ring-primary" : "hover:ring-1 hover:ring-primary/70", note && !active && "ring-1 ring-destructive/60")}
+        style={{ left: box.x * scale, top: box.y * scale, width: box.w * scale, height: Math.max(box.h * scale, 10) }}>
+        {note === "empty" ? <span className="block truncate text-[11px] italic leading-none text-neutral-500">{name} (empty)</span> : null}
+        {active ? <span onPointerDown={down("resize")} onPointerMove={go} onPointerUp={end} onPointerCancel={end} className="absolute -bottom-2.5 -right-2.5 grid size-6 cursor-nwse-resize touch-none place-items-center" title="Drag to make it bigger or smaller"><span className="size-3.5 rounded-full border-2 border-white bg-primary shadow" /></span> : null}
+      </div>
+    );
   };
 
   const b = config.barcode;
-
   return (
-    <div
-      className="relative select-none overflow-hidden bg-white text-black shadow-sm ring-1 ring-border"
-      style={{ width: printer.widthMm * scale, height: printer.heightMm * scale, touchAction: "none" }}
-      onPointerDown={() => onSelect(null)}
-    >
-      {config.fields
-        .filter((f) => f.enabled)
-        .map((f) => {
-          // Same text as print — no fallback, otherwise the canvas and actual label look different.
-          const text = renderTemplate(f.template, values);
-          const active = selection?.kind === "field" && selection.id === f.id;
-          return (
-            <div
-              key={f.id}
-              onPointerDown={(e) => {
-                if (editingId === f.id) return;
-                onSelect({ kind: "field", id: f.id });
-                startDrag(e, "move", { x: f.xMm, y: f.yMm, w: f.widthMm, h: 0 }, (p) => {
-                  const xMm = p["x"];
-                  const yMm = p["y"];
-                  if (xMm !== undefined && yMm !== undefined) onPatchField(f.id, { xMm, yMm });
-                });
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                if (!onEditText) return;
-                onSelect({ kind: "field", id: f.id });
-                setEditDraft(f.template);
-                setEditingId(f.id);
-              }}
-              title="Double-click to edit text right here"
-              className={`absolute cursor-move ${active ? "outline outline-1 outline-primary" : ""}`}
-              style={{
-                left: f.xMm * scale,
-                top: f.yMm * scale,
-                width: f.widthMm * scale,
-                fontSize: f.fontPt * PT_TO_MM * scale,
-                fontFamily: f.fontFamily,
-                fontWeight: f.bold ? 700 : 400,
-                fontStyle: f.italic ? "italic" : "normal",
-                textTransform: f.uppercase ? "uppercase" : "none",
-                textDecoration: f.underline ? "underline" : "none",
-                textAlign: f.align,
-                lineHeight: 1.1,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-              }}
-            >
-              {editingId === f.id ? (
-                <input
-                  ref={editRef}
-                  value={editDraft}
-                  onChange={(e) => setEditDraft(e.target.value)}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onBlur={commitEdit}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitEdit();
-                    if (e.key === "Escape") setEditingId(null);
-                  }}
-                  aria-label="Edit label text"
-                  className="w-full bg-white/90 text-inherit outline outline-1 outline-primary"
-                  style={{
-                    font: "inherit",
-                    textAlign: f.align,
-                    textTransform: "none",
-                    padding: 0,
-                    margin: 0,
-                    border: 0,
-                  }}
-                />
-              ) : text ? (
-                text
-              ) : (
-                <span className="text-muted-foreground/70 italic">{f.label} (empty)</span>
-              )}
-              {active && editingId !== f.id ? (
-                <span
-                  onPointerDown={(e) =>
-                    startDrag(e, "resize", { x: f.xMm, y: f.yMm, w: f.widthMm, h: f.fontPt }, (p) => {
-                      const widthMm = p["w"];
-                      const draggedHeight = p["h"];
-                      if (widthMm !== undefined && draggedHeight !== undefined) {
-                        const fontPt = Number(clamp(draggedHeight, 3, 72).toFixed(1));
-                        onPatchField(f.id, { widthMm, fontPt });
-                      }
-                    })
-                  }
-                  className="absolute -bottom-1.5 -right-1.5 size-4 cursor-nwse-resize rounded-full border-2 border-background bg-primary shadow-sm"
-                  title="Drag to resize font and width"
-                  aria-label="Resize font and width"
-                />
-              ) : null}
-            </div>
-          );
-        })}
-
-      {b.enabled && values.code.trim() ? (
-        <div
-          onPointerDown={(e) => {
-            onSelect({ kind: "barcode" });
-            startDrag(e, "move", { x: b.xMm, y: b.yMm, w: b.widthMm, h: b.heightMm }, (p) => {
-              const xMm = p["x"];
-              const yMm = p["y"];
-              if (xMm !== undefined && yMm !== undefined) onPatchBarcode({ xMm, yMm });
-            });
-          }}
-          className={`absolute cursor-move ${
-            selection?.kind === "barcode" ? "outline outline-1 outline-primary" : ""
-          }`}
-          style={{
-            left: b.xMm * scale,
-            top: b.yMm * scale,
-            width: b.widthMm * scale,
-            height: b.heightMm * scale,
-          }}
-        >
-          <div className="pointer-events-none h-full w-full">
-            <Barcode
-              value={values.code}
-              format={b.format}
-              height={Math.max(10, b.heightMm * 3.78)}
-              moduleWidth={b.moduleWidth}
-              displayValue={b.showText}
-              fontSize={Math.round(b.textPt * 1.6)}
-            />
-          </div>
-          {selection?.kind === "barcode" ? (
-            <span
-              onPointerDown={(e) =>
-                startDrag(e, "resize", { x: b.xMm, y: b.yMm, w: b.widthMm, h: b.heightMm }, (p) => {
-                  const widthMm = p["w"];
-                  const heightMm = p["h"];
-                  if (widthMm !== undefined && heightMm !== undefined) onPatchBarcode({ widthMm, heightMm });
-                })
-              }
-              className="absolute -bottom-1 -right-1 size-3 cursor-nwse-resize rounded-full bg-primary"
-            />
-          ) : null}
-        </div>
-      ) : null}
+    <div className="relative shrink-0 select-none" style={{ width: W * scale, height: H * scale }} onPointerDown={() => onSelect(null)}>
+      <LabelCard design={config} size={printer} values={values} scale={scale} className="rounded-sm shadow-md ring-1 ring-border" />
+      {mid.x ? <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-primary" /> : null}
+      {mid.y ? <span className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-primary" /> : null}
+      {config.fields.filter((f) => f.enabled).map((f) => {
+        const text = renderTemplate(f.template, values);
+        return frame(f.id, f.label, { x: f.xMm, y: f.yMm, w: f.widthMm, h: f.fontPt * PT_MM * 1.1 }, selection?.kind === "field" && selection.id === f.id, !text ? "empty" : textCut(text, f) ? "cut" : "",
+          () => onSelect({ kind: "field", id: f.id }), (xMm, yMm) => onPatchField(f.id, { xMm, yMm }),
+          (widthMm, h) => onPatchField(f.id, { widthMm, fontPt: clamp(Math.round((h / (PT_MM * 1.1)) * 2) / 2, 3, 72) }), onEditText);
+      })}
+      {b.enabled ? frame("barcode", "Barcode", { x: b.xMm, y: b.yMm, w: b.widthMm, h: b.heightMm }, selection?.kind === "barcode", "",
+        () => onSelect({ kind: "barcode" }), (xMm, yMm) => onPatchBarcode({ xMm, yMm }), (widthMm, heightMm) => onPatchBarcode({ widthMm: Math.max(5, widthMm), heightMm: Math.max(2, heightMm) })) : null}
     </div>
   );
 }

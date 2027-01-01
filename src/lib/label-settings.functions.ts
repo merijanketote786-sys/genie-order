@@ -14,12 +14,14 @@ export const getMyLabelSettings = createServerFn({ method: "GET" })
   .validator((data: unknown) => ({ scope: scopeOf(data) }))
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as unknown as AnySupabase;
-    const { data: row } = await supabase
+    const { data: row, error } = await supabase
       .from("label_settings")
       .select("config")
       .eq("user_id", context.userId)
       .eq("scope", data.scope)
       .maybeSingle();
+    // Never answer with the standard design when the read failed: the page would save it over the real one.
+    if (error) throw new Error("Could not load your label designs");
     return { config: normalizeConfig(row?.config) };
   });
 

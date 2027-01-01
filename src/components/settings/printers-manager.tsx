@@ -14,6 +14,7 @@ import { permissionAwareError } from "@/lib/pos-errors";
 import { savePrinters } from "@/lib/print-admin.functions";
 import { devicePrinter, readDevicePrinters, withDevicePrinter, writeDevicePrinters, type DevicePrinters } from "@/lib/print/device-printers";
 import { printBridge, shopPrinter, type BridgePrinter } from "@/lib/print/dispatch";
+import { labelOutput, shopLabelPrinter } from "@/lib/print/label-output";
 import { JOBS, PRESETS, claimJobs, guessPreset, isRoll, printerChanges, printerStatus, takesPaper, uniqueName } from "@/lib/print/printer-setup";
 import { cn } from "@/lib/utils";
 
@@ -146,6 +147,9 @@ export function PrintersManager({ onDirty, onOpenDesign }: { onDirty?: (dirty: b
     setTested(p.id);
   };
 
+  const labelPrinters = list.filter((p) => p.type === "label");
+  const labelOut = labelOutput(cfg, dev, !!bridge);
+  const labelHere = labelOut.via !== "window" ? `Now: ${labelOut.name}` : labelOut.hint ? `Now: ${labelOut.hint}, chosen in the print window` : "Now: chosen in the print window";
   const options = (paper?: PaperFormat) => list.map((p) => <option key={p.id} value={p.id}>{p.name || "Printer"} · {FORMAT_LABEL[p.paper]}{paper && !takesPaper(p.paper, paper) ? " (other paper)" : ""}</option>);
   const found = sys?.filter((s) => !list.some((p) => p.deviceName === s.name)) ?? [];
 
@@ -186,6 +190,14 @@ export function PrintersManager({ onDirty, onOpenDesign }: { onDirty?: (dirty: b
                 </SettingRow>
               );
             })}
+            <SettingRow htmlFor={scope === "shop" ? "job-shop-label" : undefined} label={<span className="inline-flex items-center gap-2"><Tag className="size-4 text-muted-foreground" />Barcode labels</span>} help={scope === "shop" ? "Stickers from the Labels page" : labelHere}>
+              {scope === "shop" ? (
+                <select id="job-shop-label" className={inp} disabled={!allowed || !labelPrinters.length} value={labelPrinters.some((p) => p.id === defs.label) ? defs.label : ""} onChange={(e) => setDefs({ ...defs, label: e.target.value || undefined })}>
+                  <option value="">{labelPrinters.length ? `Automatic (${labelPrinters[0]!.name || "Label printer"})` : "Add a label printer first"}</option>
+                  {labelPrinters.map((p) => <option key={p.id} value={p.id}>{p.name || "Label printer"}</option>)}
+                </select>
+              ) : <Link to="/pos-labels" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full")}>Choose on the Labels page</Link>}
+            </SettingRow>
             {scope === "device" ? (
               <SettingRow htmlFor="roll-length" label="Receipt length" help="Change this only if receipts come out cut, sideways or with extra blank paper">
                 <select id="roll-length" className={inp} value={dev.rollLength ?? "fit"} onChange={(e) => setDev({ ...dev, rollLength: e.target.value as "fit" | "printer" })}>
@@ -241,7 +253,7 @@ export function PrintersManager({ onDirty, onOpenDesign }: { onDirty?: (dirty: b
                     <p className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-foreground"><span className="min-w-0 break-words">{p.name || "Printer without a name"}</span>{isNew ? <span className="rounded-full bg-primary/20 px-2 text-xs font-semibold">Not saved yet</span> : null}</p>
                     <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><span>{FORMAT_LABEL[p.paper]}</span>{(p.copies ?? 1) > 1 ? <span>· {p.copies} copies</span> : null}
                       {bridge && p.deviceName && sys ? <Status ok={!!st?.ok}>{st ? st.text : "Not on this computer"}</Status> : null}</p>
-                    <p className="text-xs text-muted-foreground">{p.type === "label" ? "For barcode labels" : jobs.length ? jobs.join(", ") : "Not used for anything yet"}{here ? " · chosen on this device" : ""}</p>
+                    <p className="text-xs text-muted-foreground">{p.type === "label" ? (shopLabelPrinter(draftCfg)?.id === p.id ? "Barcode labels (default)" : "For barcode labels") : jobs.length ? jobs.join(", ") : "Not used for anything yet"}{here ? " · chosen on this device" : ""}</p>
                   </div>
                   <div className="flex w-full gap-2 sm:w-auto">
                     <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => void test(p)}><Printer /> Test print</Button>

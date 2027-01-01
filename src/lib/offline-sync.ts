@@ -95,6 +95,12 @@ function cachedWorkspace(userId: string): string | null {
   const v = readIdentityCache()[userId]?.workspaceId;
   return typeof v === "string" && v ? v : null;
 }
+/** Names the signed-in user and firm for things kept only on this device; "" while either is unknown. */
+export function deviceScope(): string {
+  const id = storedOfflineUser()?.id;
+  const ws = id ? cachedWorkspace(id) : null;
+  return id && ws ? `${id}|${ws}` : "";
+}
 /** The user's server-confirmed default store and allowed stores, as last learned online. Null = never confirmed. */
 function storeFacts(userId: string): StoreFacts | null {
   if (OFFLINE_BUILD) return { defaultStoreId: OFFLINE_STORE, stores: [OFFLINE_STORE] };

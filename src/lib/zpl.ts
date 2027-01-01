@@ -59,3 +59,16 @@ export function zplLabel(opts: {
     `^PQ${copies},0,1,Y^XZ\n`
   );
 }
+
+/** The same label for printers that speak TSPL (TSC, most Xprinter): a 0 bit is black there. */
+export function tsplLabel(opts: { widthMm: number; heightMm: number; gapMm: number; heightDots: number; bytesPerRow: number; data: Uint8Array; copies?: number }): Uint8Array {
+  const copies = Math.max(1, Math.min(9999, Math.floor(opts.copies ?? 1)));
+  const text = (t: string) => new TextEncoder().encode(t);
+  const head = text(`SIZE ${opts.widthMm} mm,${opts.heightMm} mm\r\nGAP ${opts.gapMm} mm,0 mm\r\nDIRECTION 1\r\nREFERENCE 0,0\r\nCLS\r\nBITMAP 0,0,${opts.bytesPerRow},${opts.heightDots},0,`);
+  const tail = text(`\r\nPRINT 1,${copies}\r\n`);
+  const out = new Uint8Array(head.length + opts.data.length + tail.length);
+  out.set(head);
+  opts.data.forEach((b, i) => { out[head.length + i] = ~b & 0xff; });
+  out.set(tail, head.length + opts.data.length);
+  return out;
+}

@@ -4,7 +4,11 @@ import type { DocKind, PaperFormat, PrinterCfg, PrinterRole, ResolvedCfg } from 
 const KEY = "hb-device-printers";
 export type DeviceRole = Extract<PrinterRole, "pos" | "sales" | "report">;
 /** Several ids per role: one per firm used on this computer (printer ids differ between firms). */
-export type DevicePrinters = { roles?: Partial<Record<DeviceRole, string[]>>; /** "printer" = leave the receipt length to the printer driver */ rollLength?: "fit" | "printer" };
+export type DevicePrinters = { roles?: Partial<Record<DeviceRole, string[]>>; /** "printer" = leave the receipt length to the printer driver */ rollLength?: "fit" | "printer"; /** where barcode labels go from this device (label-output.ts) */ label?: LabelChoice };
+export type LabelChoice =
+  | { via: "window" }
+  | { via: "windows"; deviceName: string }
+  | { via: "usb"; vendorId: number; productId: number; serial?: string; name: string; lang: "zpl" | "tspl" };
 
 export const ROLE_FOR_KIND: Record<DocKind, DeviceRole> = {
   pos: "pos", sale: "sales", quotation: "sales", return: "sales", purchase: "sales", purchase_return: "sales",

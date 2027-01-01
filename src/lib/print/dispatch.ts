@@ -39,7 +39,7 @@ export function shopPrinter(cfg: ResolvedCfg, kind: DocKind, format: PaperFormat
   return (fr ? byId(d[fr]) : null) ?? docP ?? cfg.printers.find((p) => p.paper === format) ?? null;
 }
 
-function browserPrint(html: string) {
+export function browserPrint(html: string) {
   // Phone app: its embedded browser has no print dialog, so the app shell prints the page itself.
   const native = (window as unknown as { hbNativePrint?: (html: string) => void }).hbNativePrint;
   if (typeof native === "function") { native(html); return Promise.resolve(); }
