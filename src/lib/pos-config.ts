@@ -7,7 +7,7 @@ export type PrintBehavior = "auto" | "ask" | "never";
 export type DocKind =
   | "pos" | "sale" | "quotation" | "return" | "purchase" | "purchase_return"
   | "statement" | "receipt" | "expense" | "report";
-export type PrinterRole = "sales" | "pos" | "a4" | "a5" | "thermal" | "report";
+export type PrinterRole = "sales" | "pos" | "a4" | "a5" | "thermal" | "report" | "label";
 export type BarcodePage = "sale" | "quotation" | "return" | "do" | "purchase" | "purchase_return" | "transfer";
 /** Which per-page barcode setting applies to a printed document. */
 export function barcodePageOf(doc: { kind: string; title?: string }): BarcodePage | null {
@@ -133,7 +133,7 @@ export const DOC_LABEL: Record<DocKind, string> = {
   pos: "POS receipt", sale: "Sales invoice", quotation: "Quotation", return: "Sales return", purchase: "Purchase", purchase_return: "Purchase return",
   statement: "Customer / supplier statement", receipt: "Payment receipt", expense: "Expense receipt", report: "Reports",
 };
-export const ROLE_LABEL: Record<PrinterRole, string> = { sales: "Sales printer", pos: "POS printer", a4: "A4 printer", a5: "A5 printer", thermal: "Thermal printer", report: "Report printer" };
+export const ROLE_LABEL: Record<PrinterRole, string> = { sales: "Sales printer", pos: "POS printer", a4: "A4 printer", a5: "A5 printer", thermal: "Thermal printer", report: "Report printer", label: "Label printer" };
 
 const DEFAULT_FORMATS: Record<DocKind, PaperFormat> = {
   pos: "t80", sale: "a4", quotation: "a4", return: "t80", purchase: "a4", purchase_return: "a4", statement: "a4", receipt: "t80", expense: "t80", report: "a4",
