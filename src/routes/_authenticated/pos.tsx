@@ -158,8 +158,13 @@ function Field({ label, className = "", pfKey, children }: { label: string; clas
   return <div data-pf={pfKey} className={`relative min-w-0 ${className}`}>{children}<span aria-hidden="true" className="pointer-events-none absolute left-3 top-1.5 text-[10px] font-semibold leading-none text-muted-foreground">{label}</span></div>;
 }
 
-function SectionTitle({ icon, title, hint }: { icon: ReactNode; title: string; hint?: string }) {
-  return <h2 className="flex items-center gap-2 text-sm font-bold text-foreground"><span className="grid size-7 place-items-center rounded-lg bg-primary/15 text-primary">{icon}</span>{title}{hint ? <span className="hidden sm:inline"><K>{hint}</K></span> : null}</h2>;
+/** Button text with its keyboard shortcut underneath (computers only), so each key is learnt where it works. */
+function Keyed({ keys, children }: { keys?: string | false; children: ReactNode }) {
+  return <span className="flex flex-col items-center leading-tight"><span className="whitespace-nowrap">{children}</span>{keys ? <span aria-hidden="true" className="hidden whitespace-nowrap font-mono text-[11px] font-medium opacity-80 md:block">{keys}</span> : null}</span>;
+}
+
+function SectionTitle({ icon, title, hint }: { icon: ReactNode; title: string; hint?: string | false }) {
+  return <h2 className="flex items-center gap-2 text-sm font-bold text-foreground"><span className="grid size-7 place-items-center rounded-lg bg-primary/15 text-primary">{icon}</span>{title}{hint ? <span className="hidden md:inline"><K>{hint}</K></span> : null}</h2>;
 }
 
 /** Code, stock and other rates of an item, in one line. */
@@ -367,6 +372,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const scanRef = useRef<HTMLInputElement>(null);
   // Ready to type or scan at once, without scrolling the customer fields out of view on a phone.
   useEffect(() => { scanRef.current?.focus({ preventScroll: true }); }, []);
+  // Keys are written on the screen only while they are switched on (Settings > Billing screen).
+  const keysOn = cfg.pos.shortcuts;
   const pageRef = useRef<HTMLDivElement>(null);
   // Held bills / quotations open at the top of the page; bring them into view when a shortcut opens them.
   useEffect(() => { if (docsOpen) pageRef.current?.scrollTo({ top: 0 }); }, [docsOpen]);
@@ -1088,8 +1095,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
           <h1 className="sr-only">{estimate ? "Estimate" : "Sale"}</h1>
           <div className="flex flex-wrap items-center gap-2 p-3">
             <div className="flex gap-1 rounded-lg bg-muted p-1 max-sm:order-first" role="group" aria-label="Document type" title="Switch Invoice / Estimate (Alt+E)">
-              <Button type="button" size="sm" variant={estimate ? "ghost" : "default"} aria-pressed={!estimate} onClick={() => setEstimate(false)} className="h-8 min-w-20">Invoice</Button>
-              <Button type="button" size="sm" variant={estimate ? "default" : "ghost"} aria-pressed={estimate} onClick={() => setEstimate(true)} className="h-8 min-w-20" data-pf={pf("billing", "Estimate / quotation")}>Estimate</Button>
+              <Button type="button" size="sm" variant={estimate ? "ghost" : "default"} aria-pressed={!estimate} onClick={() => setEstimate(false)} className="h-9 min-w-20"><Keyed keys={keysOn && estimate && "Alt+E"}>Invoice</Keyed></Button>
+              <Button type="button" size="sm" variant={estimate ? "default" : "ghost"} aria-pressed={estimate} onClick={() => setEstimate(true)} className="h-9 min-w-20" data-pf={pf("billing", "Estimate / quotation")}><Keyed keys={keysOn && !estimate && "Alt+E"}>Estimate</Keyed></Button>
             </div>
             <span className="text-xs text-muted-foreground max-sm:hidden">{editing ? <b className="text-foreground">{displayedNumber || editing.number}</b> : "New"}</span>
                           <input
@@ -1114,13 +1121,13 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 <input aria-label="Custom commission percent for this bill" inputMode="decimal" maxLength={6} placeholder="Auto" value={customPct} onChange={(e) => setCustomPct(e.target.value.replace(/[^0-9.]/g, ""))} aria-invalid={customPctBad}
                   className={`h-8 w-16 rounded-md border bg-background px-2 text-right text-xs tabular-nums text-foreground focus:outline-none focus:ring-1 focus:ring-ring ${customPctBad ? "border-destructive" : "border-input"}`} />
               </label> : null}
-            <div className="bill-tools flex flex-wrap items-center gap-1.5 max-sm:contents lg:ml-auto">
+            <div className="bill-tools flex flex-wrap lg:max-2xl:[&>button>svg]:hidden items-center gap-1.5 max-sm:contents lg:ml-auto">
               <StoreSwitcher />
               <Button type="button" size="sm" variant="outline" disabled={!cart.length} onClick={() => pc.preview(toChallan(receiptToDoc(receipt(displayedNumber || editing?.number || "Draft"), { date: billDate(estimate ? "quotation" : "sale") })), false)} title="Delivery order (D-O) for this bill" data-pf={pf("documents", "D-O")}><Truck /> D-O</Button>
-              <Button data-pf={pf("billing", "Hold / restore bill")} type="button" variant="outline" size="sm" onClick={() => setDocsOpen("held")} title="Held bills (Alt+H)"><FolderOpen /> Held bills</Button>
-              <Button data-pf={pf("billing", "Estimate / quotation")} type="button" variant="outline" size="sm" onClick={() => setDocsOpen("quotation")} title="Quotations (Alt+Q)"><FileText /> Quotations</Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => reset()} title="New bill (F2 / Alt+N)"><RotateCcw /> New (F2)</Button>
-              <Button type="button" size="icon-sm" variant="outline" className="hidden size-9 sm:inline-flex" onClick={() => setGuideOpen(true)} aria-label="Shortcuts (F1)" title="Keyboard shortcuts (F1)"><Keyboard /></Button>
+              <Button data-pf={pf("billing", "Hold / restore bill")} type="button" variant="outline" size="sm" onClick={() => setDocsOpen("held")} title="Held bills (Alt+H)"><FolderOpen /> <Keyed keys={keysOn && "Alt+H"}>Held bills</Keyed></Button>
+              <Button data-pf={pf("billing", "Estimate / quotation")} type="button" variant="outline" size="sm" onClick={() => setDocsOpen("quotation")} title="Quotations (Alt+Q)"><FileText /> <Keyed keys={keysOn && "Alt+Q"}>Quotations</Keyed></Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => reset()} title="New bill (F2 / Alt+N)"><RotateCcw /> <Keyed keys={keysOn && "F2 / Alt+N"}>New bill</Keyed></Button>
+              <Button type="button" size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setGuideOpen(true)} aria-label="Shortcuts (F1)" title="All keyboard shortcuts (F1, Alt+K or Ctrl+/)"><Keyboard /> <Keyed keys="F1 / Alt+K">All keys</Keyed></Button>
             </div>
           </div>
           {editing ? <p className="border-t border-border bg-primary/10 px-4 py-2 text-xs text-foreground">Open: <b>{editing.number}</b> — {editing.docType === "sale" || editing.docType === "return" ? "saving updates it under the same number and adjusts stock." : "this will close when saved."} <button className="underline" onClick={() => { if (editing.docType !== "quotation" && manualNumber.trim() === editing.number) setManualNumber(""); setEditing(null); }}>Detach</button></p> : null}
@@ -1142,7 +1149,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
         {/* 2. Customer */}
         <section aria-label="Customer" className={`${CARD} p-3 sm:p-4`}>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <SectionTitle icon={<User className="size-4" />} title="Customer" hint="Alt+C" />
+            <SectionTitle icon={<User className="size-4" />} title="Customer" hint={keysOn && "Alt+C"} />
             {balance?.found && Math.abs(balance.balance) > 0.009 ? (
               <span title="Customer outstanding balance before this bill" className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold ${balance.balance > 0 ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary"}`}>
                 {balance.balance > 0 ? "Dues" : "Advance"}: Rs {money(Math.abs(balance.balance))}
@@ -1151,7 +1158,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             <div className="ml-auto flex items-center gap-1.5">
               <ContactPickButton onPick={(c) => { setCustomerName(c.name); setCustomerPhone(c.phone); clearPickedDetails(); }} />
               <Button type="button" size="sm" variant="outline" aria-expanded={custPaste} onClick={() => setCustPaste((o) => !o)} title="Paste customer details from a message"><ClipboardPaste /> Paste<span className="-ml-1 max-sm:sr-only"> details</span></Button>
-              <Button type="button" size="sm" variant="outline" aria-expanded={partyOpen} onClick={() => setPartyOpen((o) => !o)} title="Add new party (Alt+P)"><UserPlus /> New party</Button>
+              <Button type="button" size="sm" variant="outline" aria-expanded={partyOpen} onClick={() => setPartyOpen((o) => !o)} title="Add new party (Alt+P)"><UserPlus /> <Keyed keys={keysOn && "Alt+P"}>New party</Keyed></Button>
             </div>
           </div>
           <div ref={custRef} className="grid grid-cols-2 gap-2 md:grid-cols-12">
@@ -1195,7 +1202,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
         {/* 3. Items: search strip, then the bill lines in the same columns */}
         <section aria-label="Items" className={`${CARD} overflow-hidden`}>
           <div className="flex flex-wrap items-center gap-2 p-3 sm:px-4">
-            <SectionTitle icon={<Package className="size-4" />} title="Items" />
+            <SectionTitle icon={<Package className="size-4" />} title="Items" hint={keysOn && "F4 / Alt+S"} />
             {cart.length ? <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-bold text-foreground">{cart.length}</span> : null}
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
                             {onlineShown ? <label data-pf={pf("billing", "Online sale / wholesale rates")} className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
@@ -1203,7 +1210,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 Online rates
               </label> : null}
               <Button type="button" size="sm" variant="outline" aria-expanded={itemsPaste} onClick={() => setItemsPaste((o) => !o)}><ListPlus /> Paste<span className="-ml-1 max-sm:sr-only"> items</span></Button>
-              <Button type="button" size="sm" variant={showGrid ? "secondary" : "outline"} onClick={toggleGrid} aria-expanded={showGrid} aria-label={showGrid ? "Hide shortcuts" : "Show product shortcuts"} title={showGrid ? "Hide product shortcuts" : "Show product shortcuts"}><LayoutGrid /> Shortcuts</Button>
+              <Button type="button" size="sm" variant={showGrid ? "secondary" : "outline"} onClick={toggleGrid} aria-expanded={showGrid} aria-label={showGrid ? "Hide shortcuts" : "Show product shortcuts"} title={showGrid ? "Hide product shortcuts" : "Show product shortcuts"}><LayoutGrid /> <span><span className="max-sm:hidden">Product s</span><span className="sm:hidden">S</span>hortcuts</span></Button>
             </div>
           </div>
                       {pendingCode ? (
@@ -1336,7 +1343,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
               />
                   {(term.trim() || staged || pendingNew) ? (
                     <Button type="button" size="icon-sm" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => { setTerm(""); setStaged(null); setPendingNew(null); setHi(-1); resetSf(); scanRef.current?.focus(); setDropOpen(false); }} aria-label="Clear item search" title="Clear — remove typed or staged item" className="size-9 shrink-0 rounded-lg text-muted-foreground"><X className="size-4" /></Button>
-                  ) : <span className="hidden shrink-0 xl:inline"><K>F4</K></span>}
+                  ) : null}
                     <Button data-pf={pf("billing", "Barcode scanning")} type="button" size="icon-sm" variant="ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => setCamOpen(true)} aria-label="Scan barcode with camera" title="Scan barcode with camera" className="size-9 shrink-0 rounded-lg bg-primary/10 text-primary"><ScanBarcode className="size-5" /></Button>
                   </div>
                   </div>
@@ -1430,7 +1437,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                   </label>
                   </div>
                   <div className="px-1">
-                    <Button type="button" size="icon" disabled={savingNew || !term.trim()} onMouseDown={(e) => e.preventDefault()} onClick={confirmStaged} aria-label={staged ? `Add ${staged.name} to bill` : "Select first match"} title={staged ? `Add ${staged.name} to bill` : "Select first match"} className="entry-add h-11 w-full rounded-lg"><Zap className="size-5" /></Button>
+                    <Button type="button" size="icon" disabled={savingNew || !term.trim()} onMouseDown={(e) => e.preventDefault()} onClick={confirmStaged} aria-label={staged ? `Add ${staged.name} to bill` : "Select first match"} title={staged ? `Add ${staged.name} to bill` : "Select first match"} className="entry-add h-11 w-full rounded-lg"><span className="flex flex-col items-center"><Zap className="size-5" /><span aria-hidden="true" className="hidden font-mono text-[10px] font-medium leading-none md:block">Enter</span></span></Button>
                   </div>
                 </div>
                 {staged ? (
@@ -1478,7 +1485,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
 
               <div className="flex items-center justify-between gap-2 border-t border-border bg-surface px-3 py-2 text-xs text-muted-foreground">
                 <Button type="button" size="sm" variant="outline" className="h-7 text-xs uppercase" onClick={() => scanRef.current?.focus()}><Plus /> Add row</Button>
-                <span className="hidden sm:inline"><K>Enter</K> add item · <K>Tab</K> next field · <K>Ctrl+Shift+Backspace</K> remove last item</span>
+                <span className="hidden sm:inline"><K>Enter</K> add item, or go back to search from a line's qty · <K>Tab</K> next field{keysOn ? <> · <K>Ctrl+Shift+Backspace</K> remove last item</> : null}</span>
                 <span>{cart.length} {cart.length === 1 ? "item" : "items"}</span>
               </div>
               <div className={`mtotal mgrid grid ${COLS} border-t border-border bg-surface-2 text-sm font-semibold text-foreground`}>
@@ -1499,7 +1506,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
           <div className="space-y-3">
             <section ref={payRef} aria-label="Payment" className={`${CARD} space-y-3 p-3 sm:p-4`}>
               <div className="flex flex-wrap items-center gap-2">
-                <SectionTitle icon={<Wallet className="size-4" />} title={`Payment${pays.length > 1 ? " (split)" : ""}`} hint="F8" />
+                <SectionTitle icon={<Wallet className="size-4" />} title={`Payment${pays.length > 1 ? " (split)" : ""}`} hint={keysOn && "F8 / Alt+M"} />
                 {balance?.found ? <span className={`ml-auto text-xs ${balance.balance > 0 ? "text-destructive" : "text-muted-foreground"}`}>Previous balance: <b>Rs {money(balance.balance)}</b>{balance.creditLimit ? ` · Credit limit Rs ${money(balance.creditLimit)}` : ""}</span> : null}
               </div>
               {pays.map((p, i) => (
@@ -1626,10 +1633,10 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             </div> : null}
           </div>
           <div className="flex items-center gap-1.5 max-sm:w-full">
-            <Button variant="outline" className="h-11 max-sm:w-11 max-sm:px-0" disabled={!cart.length || saving} onClick={() => checkout("held", false)} title="Hold bill (F10)" data-pf={pf("billing", "Hold / restore bill")}><Pause /><span className="max-sm:sr-only">Hold</span></Button>
+            <Button variant="outline" className="h-11 max-sm:w-11 max-sm:px-0" disabled={!cart.length || saving} onClick={() => checkout("held", false)} title="Hold bill (F10)" data-pf={pf("billing", "Hold / restore bill")}><Pause /><span className="max-sm:sr-only"><Keyed keys={keysOn && "F10 / Ctrl+Shift+H"}>Hold</Keyed></span></Button>
             <Button variant="outline" className="h-11 max-sm:w-11 max-sm:px-0" disabled={!cart.length || saving} onClick={() => checkout("quotation", false)} title="Save as quotation" data-pf={pf("billing", "Estimate / quotation")}><FileText /><span className="max-sm:sr-only">Quotation</span></Button>
-            <Button variant="outline" className="h-11 max-sm:flex-1" disabled={!cart.length || saving} onClick={() => checkout("sale", false)} title="Save without print (Ctrl+Enter)"><Save /> Save</Button>
-            <Button className="h-11 max-sm:flex-[1.6] sm:px-6 sm:text-base" disabled={!cart.length || saving} onClick={() => checkout("sale", true)} title="Save and print (F9 / Ctrl+S)"><Printer /> {saving ? "Saving…" : "Save + Print"}<span className="max-lg:hidden">(F9)</span></Button>
+            <Button variant="outline" className="h-11 max-sm:flex-1" disabled={!cart.length || saving} onClick={() => checkout("sale", false)} title="Save without print (Ctrl+Enter)"><Save /> <Keyed keys={keysOn && "Ctrl+Enter"}>Save</Keyed></Button>
+            <Button className="h-11 max-sm:flex-[1.6] sm:px-6 sm:text-base" disabled={!cart.length || saving} onClick={() => checkout("sale", true)} title="Save and print (F9 / Ctrl+S)"><Printer /> <Keyed keys={keysOn && "F9 / Ctrl+S"}>{saving ? "Saving…" : "Save + Print"}</Keyed></Button>
           </div>
         </div>
       </div>
