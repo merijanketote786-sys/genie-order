@@ -22,6 +22,7 @@ export const EMBED_PAGES: Record<string, { title: string; Page: ComponentType }>
   "/parties": { title: "Parties", Page: embed(() => import("@/routes/_authenticated/parties")) },
   "/shipments": { title: "Shipments", Page: embed(() => import("@/routes/_authenticated/shipments")) },
   "/pos-labels": { title: "Labels", Page: embed(() => import("@/routes/_authenticated/pos-labels")) },
+  "/stock-transfer": { title: "Stock transfer", Page: embed(() => import("@/routes/_authenticated/stock-transfer")) },
   "/shifts": { title: "Shifts", Page: embed(() => import("@/routes/_authenticated/shifts")) },
   "/fixed-assets": { title: "Fixed Assets", Page: embed(() => import("@/routes/_authenticated/fixed-assets")) },
   "/attendance": { title: "Attendance", Page: embed(() => import("@/routes/_authenticated/attendance")) },

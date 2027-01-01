@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { usePosAccess } from "@/components/pos-access";
 import { ItemsDialog } from "@/components/items-dialog";
-import { StockTransferDialog } from "@/components/store-switcher";
 import { PaymentInOutDialog } from "@/components/payment-in-out-dialog";
 import { EMBED_PAGES, EmbedPage, GuardedPopup, SideWorkCtx, type SideWork } from "@/components/side-work";
 import { EmbeddedUnsavedCtx, UnsavedCloseDialog, useUnsavedGuard, type UnsavedGuardState } from "@/hooks/use-unsaved-guard";
@@ -23,7 +22,7 @@ import { EmbeddedUnsavedCtx, UnsavedCloseDialog, useUnsavedGuard, type UnsavedGu
 type PageProps = { tabbed?: boolean; active?: boolean };
 type Tab = { id: number; label: number };
 
-type Dlg = "items" | "transfer" | "pay";
+type Dlg = "items" | "pay";
 
 /**
  * Each tab is its own independent bill; hidden tabs stay mounted so entries survive switching.
@@ -148,7 +147,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
       { label: "Day Book", icon: Notebook, run: page("/daybook"), show: can("view_reports") },
     ] },
     { title: "Stock & parties", items: [
-      { label: "Stock transfer", icon: ArrowRightLeft, run: () => setDlg("transfer"), show: can("edit_stock") },
+      { label: "Stock transfer", icon: ArrowRightLeft, run: page("/stock-transfer"), show: can("edit_stock") },
       { label: "Inventory", icon: Boxes, run: page("/inventory"), show: can("edit_stock") },
       { label: "Items", icon: Package, run: () => setDlg("items"), show: can("view_pos") },
       { label: "Labels", icon: QrCode, run: page("/pos-labels"), show: can("view_pos") },
@@ -230,7 +229,6 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
           {pop ? <EmbedPage to={pop} /> : null}
         </GuardedPopup>
         {dlg === "items" ? <ItemsDialog open onOpenChange={(o) => { if (!o) closeWork(); }} /> : null}
-        {dlg === "transfer" ? <StockTransferDialog open onOpenChange={(o) => { if (!o) closeWork(); }} /> : null}
         {dlg === "pay" ? <PaymentInOutDialog open onOpenChange={(o) => { if (!o) closeWork(); }} dir={payDir} onDirChange={setPayDir} closeOnSave={false} /> : null}
       </div>
     </AppShell>

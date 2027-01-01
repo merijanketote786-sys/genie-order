@@ -8,7 +8,6 @@ import { useSideWork } from "@/components/side-work";
 import { SupportWhatsAppButton } from "@/components/support-whatsapp";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ItemsDialog } from "@/components/items-dialog";
-import { StockTransferDialog } from "@/components/store-switcher";
 import { AttendanceDialog } from "@/components/attendance";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { usePosAccess } from "@/components/pos-access";
@@ -109,6 +108,8 @@ const FEATURES: { label: string; to: string; kw: string; /** POS Settings sectio
   { label: "Stock adjustment", to: "/inventory", kw: "stock adjust adjustment quantity" },
   { label: "Low / out of stock", to: "/inventory", kw: "low stock min stock out of stock reorder" },
   { label: "Stock transfer", to: "stock-transfer", kw: "stock transfer store godown branch move barcode scan" },
+  { label: "Transfer low stock items", to: "stock-transfer", kw: "low stock refill transfer godown shop" },
+  { label: "Transfer orders history", to: "stock-transfer", kw: "transfer order history reference sto repeat export" },
   { label: "Stores / godowns", to: "/inventory", kw: "store stores branch godown" },
   { label: "Barcode labels", to: "/pos-labels", kw: "barcode label print sticker" },
   { label: "Sales report", to: "/reports", kw: "sales report daily monthly" },
@@ -158,7 +159,6 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [attOpen, setAttOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [itemsOpen, setItemsOpen] = useState(false);
-  const [transferOpen, setTransferOpen] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const orderRef = useRef<string[]>([]);
@@ -198,7 +198,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const openKey = (k: string) => {
     setQ("");
     if (k === "items") setItemsOpen(true);
-    else if (k === "stock-transfer") { setTransferOpen(true); }
+    else if (k === "stock-transfer") { if (!side?.open("/stock-transfer")) void navigate({ to: "/stock-transfer" }); onNavigate?.(); }
     else if (k === "attendance-mark") setAttOpen(true);
     else if (k === "/admin") { void navigate({ to: "/admin", search: { from: "pos" } }); onNavigate?.(); }
     else if (k === "/super-admin") { void navigate({ to: "/super-admin" }); onNavigate?.(); }
@@ -246,7 +246,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
           } else if (k === "items") {
             body = <button type="button" onClick={() => openKey("items")} className={`${rowCls} ${idle} text-left`}><Package className="size-4 shrink-0" /> Items</button>;
           } else if (k === "stock-transfer") {
-            body = <button type="button" onClick={() => openKey("stock-transfer")} className={`${rowCls} ${idle} text-left`}><ArrowRightLeft className="size-4 shrink-0" /> Stock transfer</button>;
+            body = <button type="button" onClick={() => openKey("stock-transfer")} aria-current={pathname === "/stock-transfer" ? "page" : undefined} className={`${rowCls} ${pathname === "/stock-transfer" ? "bg-sidebar-accent text-sidebar-accent-foreground" : idle} text-left`}><ArrowRightLeft className="size-4 shrink-0" /> Stock transfer</button>;
           } else if (k === "attendance-mark") {
             body = <button type="button" onClick={() => openKey("attendance-mark")} className={`${rowCls} ${idle} text-left`}><CalendarCheck className="size-4 shrink-0" /> Mark attendance</button>;
           } else {
@@ -286,7 +286,7 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
           const gk = sortByOrder(g.keys.filter((k) => visible.includes(k)), order);
           if (!gk.length) return null;
           if (gk.length === 1) return renderRow(gk[0]);
-          const isOpen = openGroups[g.title] ?? gk.includes(pathname);
+          const isOpen = openGroups[g.title] ?? (gk.includes(pathname) || (pathname === "/stock-transfer" && gk.includes("stock-transfer")));
           return (
             <div key={g.title}>
               <button type="button" onClick={() => toggleGroup(g.title, !isOpen)} aria-expanded={isOpen} className="flex min-h-10 w-full items-center justify-between rounded-md px-2 text-[11px] font-bold uppercase tracking-wide text-sidebar-muted hover:bg-sidebar-accent/40">
@@ -308,7 +308,6 @@ export function PosSidebar({ onNavigate }: { onNavigate?: () => void }) {
           </div>
         ) : null}
         {itemsOpen ? <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} /> : null}
-        {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
         {attOpen ? <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} /> : null}
       </nav>
       <div data-pf={pf("app", "Support WhatsApp")} className="shrink-0 border-t border-sidebar-border px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">

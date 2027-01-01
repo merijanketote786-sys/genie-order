@@ -16,7 +16,7 @@ export const PLAN_FEATURES: PlanFeature[] = [
   { key: "reports", label: "Reports", hint: "Sales, profit and stock reports", nav: ["/reports"] },
   { key: "labels", label: "Barcode labels", hint: "Label printing", nav: ["/pos-labels"] },
   { key: "courier", label: "Courier & shipments", hint: "Shipments and courier calculator", nav: ["/shipments", "/courier-calculator"] },
-  { key: "stock_transfer", label: "Stock transfer", hint: "Move stock between stores / firms", nav: ["stock-transfer"] },
+  { key: "stock_transfer", label: "Stock transfer", hint: "Move stock between stores / firms", nav: ["stock-transfer", "/stock-transfer"] },
   { key: "manufacturing", label: "Manufacturing", hint: "Recipes and production", nav: ["/item-manufacturing", "manufacture"] },
   { key: "fixed_assets", label: "Fixed assets", hint: "Machinery and equipment register", nav: ["/fixed-assets"] },
   { key: "attendance", label: "Staff attendance", hint: "Attendance and salaries", nav: ["/attendance", "attendance-mark"] },

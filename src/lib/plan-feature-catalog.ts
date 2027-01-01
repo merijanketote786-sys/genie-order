@@ -12,7 +12,7 @@ const DETAILS: Record<string, string[]> = {
   reports: REPORT_GROUPS.flatMap((g) => g.reports.map((r) => r[1])),
   labels: ["Barcode label printing", "Saved label profiles", "Custom label design", "Bulk item labels", "USB label printing"],
   courier: ["Courier accounts", "Default shipping method", "Shipment booking", "Manual shipment orders", "Shipment tracking", "Shipment activity history", "PostEx dashboard", "PostEx airway bills", "PostEx pickup / cancellation", "ConfirmFlow order push", "Customer order confirmation", "Custom courier API configuration", "Courier rate calculator", "Delivery GST / COD withholding calculator"],
-  stock_transfer: ["Store transfer orders", "Sister-firm transfer orders", "From / To stock lookup", "Edit open transfer order", "Fulfil transfer order", "Cancel / reject transfer order", "Transfer print / PDF / WhatsApp"],
+  stock_transfer: ["Store transfer orders", "Sister-firm transfer orders", "From / To stock lookup", "Edit open transfer order", "Fulfil transfer order", "Cancel / reject transfer order", "Transfer print / PDF / WhatsApp", "Instant transfer between own stores", "Low stock refill list", "Transfer history export"],
   manufacturing: ["Item manufacturing recipes", "Raw materials / quantities", "Manufacturing expenses", "Recipe quantity / amount totals", "Production", "Finished-goods cost"],
   fixed_assets: ["Fixed asset register", "Add / edit fixed asset", "Asset search"],
   attendance: ["Staff / labour register", "Attendance marking", "Biometric device setup", "Attendance file import", "Salary sheet"],

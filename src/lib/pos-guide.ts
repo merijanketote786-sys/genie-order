@@ -1,6 +1,6 @@
 import type { ModuleAccess } from "@/lib/module-access";
 
-export type GuideFaq = { id: string; module: "pos" | "workspace"; category: string; question: string; answer: string; keywords: string };
+export type GuideFaq = { id: string; module: "pos" | "workspace"; category: string; question: string; answer: string; /** Shown as numbered steps under the answer. */ steps?: string[]; keywords: string };
 
 const aliases: Record<string, string> = {
   godown: "store", godam: "store", warehouse: "store", stores: "store", stock: "stock",
