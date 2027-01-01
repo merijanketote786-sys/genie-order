@@ -11,6 +11,9 @@ type UsbInterface = { interfaceNumber: number; alternates: UsbAlternate[] };
 export type UsbPrinter = {
   productName?: string;
   manufacturerName?: string;
+  vendorId?: number;
+  productId?: number;
+  serialNumber?: string;
   opened: boolean;
   configuration: { interfaces: UsbInterface[] } | null;
   open(): Promise<void>;
@@ -27,6 +30,7 @@ type UsbApi = {
 };
 
 const ZEBRA_VENDOR_ID = 0x0a5f;
+const TSC_VENDOR_ID = 0x1203;
 const PRINTER_CLASS = 0x07;
 
 function usb(): UsbApi | null {
@@ -66,7 +70,7 @@ export function printerName(d: UsbPrinter): string {
  * called straight from a click (before any await on other work) so the browser
  * allows the device chooser.
  */
-export async function pickUsbPrinter(forceChooser = false): Promise<UsbPrinter> {
+export async function pickUsbPrinter(forceChooser = false, saved?: SavedUsb): Promise<UsbPrinter> {
   const api = usb();
   if (!api) {
     throw new Error(
@@ -75,11 +79,28 @@ export async function pickUsbPrinter(forceChooser = false): Promise<UsbPrinter> 
   }
   if (!forceChooser) {
     const known = await api.getDevices();
+    if (saved) {
+      const mine = known.filter((d) => d.vendorId === saved.vendorId && d.productId === saved.productId);
+      const hit = mine.find((d) => !!saved.serial && d.serialNumber === saved.serial) ?? (mine.length === 1 || !saved.serial ? mine[0] : undefined);
+      if (hit) return hit;
+      // Never fall back to another printer in silence: the browser asks instead.
+      return choose(api);
+    }
     const zebra = known.find((d) => d.configuration?.interfaces.some((i) => i.alternates.some((a) => a.interfaceClass === PRINTER_CLASS))) ?? known[0];
     if (zebra) return zebra;
   }
+  return choose(api);
+}
+
+export type SavedUsb = { vendorId: number; productId: number; serial?: string };
+/** TSC and most Xprinter label printers speak TSPL; Zebra and the rest ZPL. */
+export function usbLanguage(d: Pick<UsbPrinter, "vendorId" | "productName" | "manufacturerName">): "zpl" | "tspl" {
+  return d.vendorId === TSC_VENDOR_ID || /\b(tsc|ttp|xprinter|xp-)/i.test(`${d.manufacturerName ?? ""} ${d.productName ?? ""}`) ? "tspl" : "zpl";
+}
+
+async function choose(api: UsbApi): Promise<UsbPrinter> {
   try {
-    return await api.requestDevice({ filters: [{ vendorId: ZEBRA_VENDOR_ID }, { classCode: PRINTER_CLASS }] });
+    return await api.requestDevice({ filters: [{ vendorId: ZEBRA_VENDOR_ID }, { vendorId: TSC_VENDOR_ID }, { classCode: PRINTER_CLASS }] });
   } catch (e) {
     const name = (e as { name?: string })?.name;
     if (name === "NotFoundError") throw new Error("No printer selected. Connect the printer with the OTG cable, switch it on and try again.");
@@ -100,8 +121,8 @@ function findOut(device: UsbPrinter): { iface: number; alt: number; endpoint: nu
   return candidates.find((c) => c.cls === PRINTER_CLASS) ?? candidates[0] ?? null;
 }
 
-/** Sends raw printer commands (ZPL) to the device in small chunks. */
-export async function sendRawToUsb(device: UsbPrinter, payload: string): Promise<void> {
+/** Sends raw printer commands (ZPL or TSPL) to the device in small chunks. */
+export async function sendRawToUsb(device: UsbPrinter, payload: Uint8Array): Promise<void> {
   if (!device.opened) await device.open();
   if (!device.configuration) await device.selectConfiguration(1);
   const target = findOut(device);
@@ -113,7 +134,7 @@ export async function sendRawToUsb(device: UsbPrinter, payload: string): Promise
   }
   try {
     if (target.alt) await device.selectAlternateInterface(target.iface, target.alt);
-    const bytes = new TextEncoder().encode(payload);
+    const bytes = new Uint8Array(payload);
     const CHUNK = 16 * 1024;
     for (let off = 0; off < bytes.length; off += CHUNK) {
       const res = await device.transferOut(target.endpoint, bytes.slice(off, off + CHUNK));

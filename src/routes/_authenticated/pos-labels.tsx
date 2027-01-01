@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LabelsPage } from "./labels";
+import { LabelStudio } from "@/components/labels/label-studio";
 
 export const Route = createFileRoute("/_authenticated/pos-labels")({
   head: () => ({
@@ -12,5 +12,5 @@ export const Route = createFileRoute("/_authenticated/pos-labels")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: () => <LabelsPage pos />,
+  component: () => <LabelStudio />,
 });
