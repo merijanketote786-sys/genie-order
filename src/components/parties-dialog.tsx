@@ -8,7 +8,7 @@ export function PartiesDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   useCloseOnTxEdit(() => onOpenChange(false));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <PaymentDialogContent open={open} className="max-w-4xl">
+      <PaymentDialogContent open={open} className="max-w-6xl">
         <DialogHeader className="shrink-0 px-5 pb-2 pt-5 pr-14"><DialogTitle>Parties</DialogTitle></DialogHeader>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
         <PartyBrowser enabled={open} />

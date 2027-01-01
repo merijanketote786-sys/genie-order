@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
+import { supplierDues } from "./party-balance";
 import { keepEditDate } from "./keep-edit-date";
 import type { SavedPurchaseRow } from "./saved-docs";
 import { byCreated, byName, fetchAll, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
@@ -23,17 +24,7 @@ export const listSuppliers = createServerFn({ method: "GET" })
       fetchAll(() => sb.from("purchases").select("id, supplier_id, doc_type, grand_total, paid_total").neq("status", "cancelled").neq("doc_type", "order")),
       fetchAll(() => sb.from("pos_payments").select("id, supplier_id, amount, kind, purchase_id").in("kind", ["supplier_payment", "purchase_refund"]).eq("status", "completed")),
     ]);
-    const bal = new Map<string, number>();
-    for (const p of purs) {
-      if (!p.supplier_id) continue;
-      const due = Number(p.grand_total) - Number(p.paid_total);
-      bal.set(p.supplier_id, (bal.get(p.supplier_id) ?? 0) + (p.doc_type === "purchase" ? due : -due));
-    }
-    for (const p of pays) {
-      if (!p.supplier_id) continue;
-      if (p.kind === "supplier_payment") bal.set(p.supplier_id, (bal.get(p.supplier_id) ?? 0) - Number(p.amount));
-      else if (!p.purchase_id) bal.set(p.supplier_id, (bal.get(p.supplier_id) ?? 0) + Number(p.amount));
-    }
+    const bal = supplierDues(purs, pays);
     type Sup = { id: string; name: string; phone: string; address: string; openingBalance: number; balance: number };
     return {
       suppliers: sups.sort(byName).map((s: any): Sup => ({

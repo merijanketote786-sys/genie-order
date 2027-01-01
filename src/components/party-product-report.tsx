@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { ReportView } from "@/routes/_authenticated/reports";
 import { useCloseOnTxEdit } from "@/lib/tx-edit";
-import type { Party } from "@/components/party-browser";
+import type { Party } from "@/lib/party-balance";
 
 export function PartyProductReport({ party, onClose }: { party: Party; onClose: () => void }) {
   useCloseOnTxEdit(onClose);
