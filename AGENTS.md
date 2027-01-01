@@ -1,5 +1,6 @@
 - Never force-push, rebase or amend commits that are already pushed.
 - Keep POS product search and staged field editing in the invoice table's entry row, aligned to the invoice columns; this makes keyboard entry and the bill a single continuous workflow.
+- Billing (pos.tsx) is four cards (bill, customer, items, payment + summary) above a save bar that is always visible; heading, search strip, lines and total share the COLS grid, and the phone layout of those rows lives in src/styles.css (.mgrid, .sale-entry, .mrow-sale), which depends on the cells' order.
 - Billing tabs retain mounted drafts, rove keyboard focus and keep New bill outside horizontal scrolling so it stays reachable.
 - Save bill-free sales returns through a dedicated permission-checked atomic database function; this keeps linked returns' invoice quantity limits intact while posting stock, refund, and accounting records together.
 

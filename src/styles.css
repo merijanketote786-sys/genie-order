@@ -306,6 +306,9 @@
 }
 
 /* The "add to bill" button at the end of the entry strip — solid, lifted, edged. */
+/* The search box shows its own focus border, so the plain focus outline of the input inside is not needed. */
+.item-search input:focus-visible { outline: none; box-shadow: none; }
+
 @utility entry-add {
   box-shadow: var(--shadow-elegant), 0 0 0 1px color-mix(in oklab, var(--primary) 35%, transparent);
 }
@@ -477,12 +480,30 @@
     font-weight: 600;
     color: var(--muted-foreground);
   }
+  .bill-tools > button { padding-inline: 9px; }
+  .bill-tools > button > svg { display: none; }
+  /* Billing search strip on phones: search across the full width, then two rows of fields with a tall add button. */
+  .sale-entry { grid-template-columns: repeat(3, minmax(0, 1fr)) 48px !important; padding-inline: 6px; }
+  .sale-entry > :nth-child(1) { display: none; }
+  .sale-entry > :nth-child(2) { grid-column: 1 / -1; }
+  .sale-entry > .contents > :nth-child(3n + 1) { grid-column: 1; }
+  .sale-entry > .contents > :nth-child(3n + 2) { grid-column: 2; }
+  .sale-entry > .contents > :nth-child(3n + 3) { grid-column: 3; }
+  .sale-entry > :last-child:last-child { grid-column: 4; grid-row: 2 / 4; align-self: stretch; padding-top: 18px; }
+  .sale-entry > :last-child > button { height: 100%; }
   .mtotal { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .mtotal > :empty { display: none; }
   .mrow-sale > :nth-child(n + 3):not(:last-child)::before {
     display: block; width: 100%; font-size: 10px; font-weight: 600; text-transform: uppercase; color: var(--muted-foreground);
   }
-  .mrow-sale > :nth-child(5) { flex-wrap: wrap; }
+  /* A bill line on phones: quantity and unit, price and amount, then weight and size, two to a row. */
+  .mrow-sale > :nth-child(5) { grid-column: 2 / 4; grid-row: 2; flex-wrap: wrap; }
+  .mrow-sale > :nth-child(6) { grid-column: 4 / 6; grid-row: 2; }
+  .mrow-sale > :nth-child(7) { grid-column: 2 / 4; grid-row: 3; }
+  .mrow-sale > :nth-child(8) { grid-column: 4 / 6; grid-row: 3; }
+  .mrow-sale > :nth-child(3) { grid-column: 2 / 4; grid-row: 4; }
+  .mrow-sale > :nth-child(4) { grid-column: 4 / 6; grid-row: 4; }
+  .mrow-sale > :nth-child(5) > input { flex: 1 1 0; width: auto; }
   .mrow-sale > :nth-child(3)::before { content: "Weight"; }
   .mrow-sale > :nth-child(4)::before { content: "Size"; }
   .mrow-sale > :nth-child(5)::before { content: "Qty"; }
