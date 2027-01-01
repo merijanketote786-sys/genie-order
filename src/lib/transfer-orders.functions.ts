@@ -80,6 +80,32 @@ export const fulfilTransferOrder = createServerFn({ method: "POST" })
     return r as { refNo: string; count: number };
   });
 
+/**
+ * Both stores are ours: raise the order and send it in one go. It is a normal order with its own reference, and the database
+ * makes the same store-access and stock checks as in two steps. If the sending half is refused, the order is cancelled again.
+ */
+export const sendTransferNow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({
+    fromStore: z.string().uuid(), toStore: z.string().uuid(), note: z.string().max(200),
+    items: z.array(z.object({ productId: z.string().uuid(), qty: z.number().positive().max(1e7) })).min(1).max(500),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as Sb;
+    const made = await sb.rpc("pos_create_transfer_order", {
+      _p: { from_store: data.fromStore, to_store: data.toStore, note: data.note, items: data.items.map((i) => ({ product_id: i.productId, qty: i.qty })) },
+    });
+    if (made.error) fail(made.error, "Transfer failed");
+    const order = made.data as { id: string; refNo: string };
+    // The database numbers the lines 1, 2, 3… in the order they were sent.
+    const sent = await sb.rpc("pos_fulfil_transfer_order", { _ref: order.refNo, _items: data.items.map((i, n) => ({ line: n + 1, qty: i.qty })), _note: "" });
+    if (sent.error) {
+      const undo = await sb.rpc("pos_close_transfer_order", { _id: order.id, _ref: null, _reason: "Not sent: " + String(sent.error.message ?? "").slice(0, 150) });
+      fail({ message: `${sent.error.message || "Transfer failed"}${undo.error ? ` — check order ${order.refNo} in Orders` : ""}` }, "Transfer failed");
+    }
+    return order;
+  });
+
 /** Requester cancels its open order; sender rejects it (needs the reference). */
 export const closeTransferOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
