@@ -199,7 +199,7 @@ function AppShellInner({
                 title={navHidden ? "Show menu (press B)" : "Hide menu (press B)"}
                 aria-label={navHidden ? "Show navigation menu (press B)" : "Hide navigation menu (press B)"}
               >
-                {navHidden ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+                <span className="flex flex-col items-center gap-0.5">{navHidden ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}<span aria-hidden="true" className="font-mono text-[10px] font-medium leading-none opacity-75">B</span></span>
               </Button>
               {access.data?.isOwner ? <FeatureAccessMenu /> : null}
               <FontSizeControl />
