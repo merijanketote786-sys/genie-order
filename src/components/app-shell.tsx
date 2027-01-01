@@ -17,7 +17,10 @@ import { usePosAccess } from "@/components/pos-access";
 import { navAllowed } from "@/lib/plan-features";
 import { getMyAccess } from "@/lib/admin.functions";
 import { getMySettings } from "@/lib/settings.functions";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useTxEditTarget } from "@/lib/tx-edit";
+
+const TxEditHost = lazy(() => import("@/components/tx-edit-host").then((m) => ({ default: m.TxEditHost })));
 
 /** Jab koi page popup ke andar render ho to shell (nav/header) nahi dikhta. */
 export const EmbeddedShell = createContext(false);
@@ -268,5 +271,13 @@ function AppShellInner({
 export function AppShell(props: AppShellProps & { wide?: boolean }) {
   const embedded = useContext(EmbeddedShell);
   if (embedded) return <div className="mx-auto w-full max-w-[1600px] px-3 pb-6">{props.children}</div>;
-  return <AppShellInner {...props} />;
+  return <><AppShellInner {...props} /><TxEdit /></>;
+}
+
+/** Loads the edit screen for a saved transaction on first use and keeps it, so its print preview outlives the edit. */
+function TxEdit() {
+  const target = useTxEditTarget();
+  const [used, setUsed] = useState(false);
+  useEffect(() => { if (target) setUsed(true); }, [target]);
+  return used ? <Suspense fallback={null}><TxEditHost /></Suspense> : null;
 }

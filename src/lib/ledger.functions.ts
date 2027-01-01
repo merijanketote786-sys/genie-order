@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { packTx } from "./tx-rules";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
@@ -153,7 +154,7 @@ export const getDayBook = createServerFn({ method: "GET" })
     const end = new Date(Date.parse(start) + 86400000).toISOString();
     const [before, today, expBefore, expToday, manBefore, manToday, salesToday, purToday, { data: accs }] = await Promise.all([
       fetchAll(() => sb.from("pos_payments").select("id, direction, amount").eq("status", "completed").eq("method", "Cash").lt("created_at", start)),
-      fetchAll(() => sb.from("pos_payments").select("id, direction, kind, method, amount, note, created_at, customer_id, supplier_id").eq("status", "completed").gte("created_at", start).lt("created_at", end)),
+      fetchAll(() => sb.from("pos_payments").select("id, direction, kind, method, amount, note, created_at, customer_id, supplier_id, sale_id, purchase_id").eq("status", "completed").gte("created_at", start).lt("created_at", end)),
       fetchAll(() => sb.from("expenses").select("id, amount").eq("status", "completed").eq("method", "Cash").lt("expense_date", data.date)),
       fetchAll(() => sb.from("expenses").select("id, category, amount, method, description, created_at").eq("status", "completed").eq("expense_date", data.date)),
       fetchAll(() => sb.from("pos_cash_entries").select("id, direction, amount").eq("status", "completed").eq("method", "Cash").lt("entry_date", data.date)),
@@ -167,11 +168,16 @@ export const getDayBook = createServerFn({ method: "GET" })
     const opening = r2(before.reduce((s, p) => s + (p.direction === "in" ? 1 : -1) * Number(p.amount), 0) - expBefore.reduce((s, e) => s + Number(e.amount), 0) + manSum);
     const LABEL: Record<string, string> = { sale: "Cash sale", receipt: "Customer payment", refund: "Sale refund", purchase: "Cash purchase", supplier_payment: "Supplier payment", purchase_refund: "Purchase refund", expense: "Expense" };
     const accName = new Map(((accs ?? []) as any[]).map((a) => [a.id, `${a.code} ${a.name}`]));
-    type Row = { time: string; kind: string; method: string; note: string; cashIn: number; cashOut: number; amount: number; dir: string; manualId?: string };
+    type Row = { time: string; kind: string; method: string; note: string; cashIn: number; cashOut: number; amount: number; dir: string; manualId?: string; /** What the row's actions work on: its bill when that is of the same day, else the payment itself. */ tx: string };
+    const bills = new Map<string, string>([
+      ...salesToday.map((s) => [s.id, packTx({ kind: "sale", id: s.id, number: s.doc_number, docType: s.doc_type })] as [string, string]),
+      ...purToday.map((p) => [p.id, packTx({ kind: "purchase", id: p.id, number: p.doc_number, docType: p.doc_type })] as [string, string]),
+    ]);
+    const payTx = (p: any) => bills.get(p.sale_id ?? p.purchase_id ?? "") ?? packTx({ kind: "payment", id: p.id, number: "this payment", standalone: !p.sale_id && !p.purchase_id });
     const rows: Row[] = [
-      ...today.map((p) => ({ time: p.created_at as string, kind: LABEL[p.kind] ?? p.kind, method: p.method as string, note: (p.note ?? "") as string, cashIn: p.method === "Cash" && p.direction === "in" ? Number(p.amount) : 0, cashOut: p.method === "Cash" && p.direction === "out" ? Number(p.amount) : 0, amount: Number(p.amount), dir: p.direction as string })),
-      ...expToday.map((e) => ({ time: e.created_at as string, kind: `Expense: ${e.category}`, method: e.method as string, note: (e.description ?? "") as string, cashIn: 0, cashOut: e.method === "Cash" ? Number(e.amount) : 0, amount: Number(e.amount), dir: "out" })),
-      ...manToday.filter((m) => m.status === "completed").map((m) => ({ time: m.created_at as string, kind: `Manual: ${m.category}`, method: m.method as string, note: [m.party, m.account_id ? accName.get(m.account_id) : null, m.note].filter(Boolean).join(" · "), cashIn: m.method === "Cash" && m.direction === "in" ? Number(m.amount) : 0, cashOut: m.method === "Cash" && m.direction === "out" ? Number(m.amount) : 0, amount: Number(m.amount), dir: m.direction as string, manualId: m.id as string })),
+      ...today.map((p) => ({ tx: payTx(p), time: p.created_at as string, kind: LABEL[p.kind] ?? p.kind, method: p.method as string, note: (p.note ?? "") as string, cashIn: p.method === "Cash" && p.direction === "in" ? Number(p.amount) : 0, cashOut: p.method === "Cash" && p.direction === "out" ? Number(p.amount) : 0, amount: Number(p.amount), dir: p.direction as string })),
+      ...expToday.map((e) => ({ tx: packTx({ kind: "other", id: e.id, number: "this expense", docType: "expense" }), time: e.created_at as string, kind: `Expense: ${e.category}`, method: e.method as string, note: (e.description ?? "") as string, cashIn: 0, cashOut: e.method === "Cash" ? Number(e.amount) : 0, amount: Number(e.amount), dir: "out" })),
+      ...manToday.filter((m) => m.status === "completed").map((m) => ({ tx: packTx({ kind: "other", id: m.id, number: "this entry", docType: "entry" }), time: m.created_at as string, kind: `Manual: ${m.category}`, method: m.method as string, note: [m.party, m.account_id ? accName.get(m.account_id) : null, m.note].filter(Boolean).join(" · "), cashIn: m.method === "Cash" && m.direction === "in" ? Number(m.amount) : 0, cashOut: m.method === "Cash" && m.direction === "out" ? Number(m.amount) : 0, amount: Number(m.amount), dir: m.direction as string, manualId: m.id as string })),
     ].sort((a, b) => a.time.localeCompare(b.time));
     const byKind: Record<string, number> = {};
     for (const r of rows) if (r.cashIn || r.cashOut) { const k = r.kind.startsWith("Expense") ? "Expenses" : r.kind.startsWith("Manual") ? "Manual entries" : r.kind; byKind[k] = r2((byKind[k] ?? 0) + r.cashIn - r.cashOut); }
@@ -180,8 +186,8 @@ export const getDayBook = createServerFn({ method: "GET" })
     const byMethod: Record<string, number> = {};
     for (const r of rows) byMethod[r.method] = r2((byMethod[r.method] ?? 0) + (r.dir === "in" ? r.amount : -r.amount));
     const docs = [
-      ...salesToday.map((s) => ({ time: s.created_at as string, type: s.doc_type === "sale" ? "Sale" : "Sale return", number: s.doc_number as string, party: (s.customer_name ?? "Walk-in") as string, total: Number(s.grand_total), paid: Number(s.paid_total), balance: Number(s.balance) })),
-      ...purToday.map((p) => ({ time: p.created_at as string, type: p.doc_type === "purchase" ? "Purchase" : "Purchase return", number: p.doc_number as string, party: (p.supplier_name ?? "") as string, total: Number(p.grand_total), paid: Number(p.paid_total), balance: Number(p.balance) })),
+      ...salesToday.map((s) => ({ tx: bills.get(s.id)!, time: s.created_at as string, type: s.doc_type === "sale" ? "Sale" : "Sale return", number: s.doc_number as string, party: (s.customer_name ?? "Walk-in") as string, total: Number(s.grand_total), paid: Number(s.paid_total), balance: Number(s.balance) })),
+      ...purToday.map((p) => ({ tx: bills.get(p.id)!, time: p.created_at as string, type: p.doc_type === "purchase" ? "Purchase" : "Purchase return", number: p.doc_number as string, party: (p.supplier_name ?? "") as string, total: Number(p.grand_total), paid: Number(p.paid_total), balance: Number(p.balance) })),
     ].sort((a, b) => a.time.localeCompare(b.time));
     const sum = (t: string, f: "total" | "balance") => r2(docs.filter((d) => d.type === t).reduce((s, d) => s + d[f], 0));
     const summary = { sales: sum("Sale", "total"), creditSales: sum("Sale", "balance"), salesReturns: sum("Sale return", "total"), purchases: sum("Purchase", "total"), creditPurchases: sum("Purchase", "balance"), expenses: r2(expToday.reduce((s, e) => s + Number(e.amount), 0)) };

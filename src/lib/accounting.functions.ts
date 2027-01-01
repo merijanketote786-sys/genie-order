@@ -268,7 +268,7 @@ export const getBalanceSheet = createServerFn({ method: "GET" })
 
 /* --------------------------------- AR / AP --------------------------------- */
 
-type Doc = { party: string; partyName: string; ref: string; date: string; amount: number };
+type Doc = { party: string; partyName: string; ref: string; date: string; amount: number; id?: string };
 type AgingRow = Doc & { due: string; paid: number; outstanding: number; days: number };
 
 function ageFifo(parties: Map<string, { name: string; opening: number; created: string }>, docs: Doc[], credits: Map<string, number>, creditDays: number, today: string) {
@@ -322,7 +322,7 @@ export const getReceivables = createServerFn({ method: "GET" })
     const credits = new Map<string, number>();
     const add = (id: string, v: number) => credits.set(id, r2((credits.get(id) ?? 0) + v));
     for (const s of sales) {
-      if (s.doc_type === "sale") docs.push({ party: s.customer_id, partyName: "", ref: s.doc_number, date: String(s.created_at).slice(0, 10), amount: Number(s.grand_total) });
+      if (s.doc_type === "sale") docs.push({ id: s.id, party: s.customer_id, partyName: "", ref: s.doc_number, date: String(s.created_at).slice(0, 10), amount: Number(s.grand_total) });
       else add(s.customer_id, Number(s.grand_total));
     }
     for (const p of pays) add(p.customer_id, p.direction === "in" ? Number(p.amount) : -Number(p.amount));
@@ -347,7 +347,7 @@ export const getPayables = createServerFn({ method: "GET" })
     const credits = new Map<string, number>();
     const add = (id: string, v: number) => credits.set(id, r2((credits.get(id) ?? 0) + v));
     for (const s of purs) {
-      if (s.doc_type === "purchase") docs.push({ party: s.supplier_id, partyName: "", ref: s.doc_number, date: String(s.created_at).slice(0, 10), amount: Number(s.grand_total) });
+      if (s.doc_type === "purchase") docs.push({ id: s.id, party: s.supplier_id, partyName: "", ref: s.doc_number, date: String(s.created_at).slice(0, 10), amount: Number(s.grand_total) });
       else add(s.supplier_id, Number(s.grand_total));
     }
     for (const p of pays) add(p.supplier_id, p.direction === "out" ? Number(p.amount) : -Number(p.amount));

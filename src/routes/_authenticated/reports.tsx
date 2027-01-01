@@ -1,6 +1,9 @@
 import { usePlanOn } from "@/components/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { usePosAccess } from "@/components/pos-access";
+import { useTxActions } from "@/components/tx-actions";
+import { unpackTx, type Tx } from "@/lib/tx-rules";
+import { voucherTx } from "@/lib/voucher-tx";
 import { usePrintCenter } from "@/components/print-center";
 import { useStores } from "@/components/store-switcher";
 import { posInput, rs } from "@/components/pos-subnav";
@@ -51,6 +54,14 @@ function ReportsPage(){
   </AppShell>;
 }
 
+/** The saved transaction behind a report row, if there is one. */
+function reportTx(r:Record<string,string|number>):Tx|null{
+  const t=unpackTx(r._tx); if(!t || t.kind !== "other") return t;
+  const s=(k:string)=>String(r[k] ?? "");
+  const entry=t.docType === "entry"; const out=Number(r.paid ?? r.repaid ?? 0);
+  return voucherTx(t,{date:s("date"),category:(s("category") || s("type")).replace(/^Expense: /,""),method:s("method"),amount:Math.abs(Number(r.amount ?? 0)) || out || Number(r.received ?? 0),note:s("note") || s("item"),store:s("store"),party:entry ? s("party"):"",direction:entry ? (out > 0 ? "out":"in"):undefined});
+}
+
 export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>void;initialParty?:string}){
   const ranking=id === "party-top-sales" || id === "party-top-purchases";
   const [[from,to],setDates]=useState<[string,string]>(()=>ranking ? ["1900-01-01",localDate(new Date())] : dates("month"));
@@ -58,12 +69,12 @@ export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>v
   const [top,setTop]=useState(0); const [returnsOnly,setReturnsOnly]=useState(false);
   const {can}=usePosAccess(); const qc=useQueryClient(); const [paying,setPaying]=useState<{id:string;name:string;balance:number}|null>(null);
   const [search,setSearch]=useState(""); const [page,setPage]=useState(0); const [sort,setSort]=useState<{key:string;desc:boolean}|null>({key:ranking ? "qty":"date",desc:true});
-  const {data:stores}=useStores(); const pc=usePrintCenter(); const accounting=["bank","balance-sheet"].includes(id); const orders=["orders","order-items"].includes(id);
+  const {data:stores}=useStores(); const pc=usePrintCenter(); const tx=useTxActions(); const accounting=["bank","balance-sheet"].includes(id); const orders=["orders","order-items"].includes(id);
   const valid=!!from && !!to && from <= to;
   const query=useQuery({queryKey:["pos-detailed-report",id,from,to,storeId,party,productId,category,method,salesman],queryFn:()=>getDetailedReport({data:{id,from,to,tzOffsetMin:new Date().getTimezoneOffset(),storeId:!accounting && !orders && storeId ? storeId:undefined,party:party||undefined,productId:productId||undefined,category:category||undefined,method:method||undefined,salesman:salesman||undefined}}),enabled:valid,staleTime:30000});
   const data=query.data;
   const rows=useMemo(()=>{
-    const list=(data?.rows ?? []).filter(r=>!search || Object.values(r).some(v=>String(v).toLowerCase().includes(search.toLowerCase())));
+    const list=(data?.rows ?? []).filter(r=>!search || Object.entries(r).some(([k,v])=>!k.startsWith("_") && String(v).toLowerCase().includes(search.toLowerCase())));
     if(sort)list.sort((a,b)=>{const x=a[sort.key],y=b[sort.key];const cmp=typeof x === "number" && typeof y === "number" ? x-y : String(x ?? "").localeCompare(String(y ?? ""));return sort.desc ? -cmp:cmp;});
     const shown=ranking && returnsOnly ? list.filter(r=>Number(r.returned) > 0):list;
     return ranking && top > 0 ? shown.slice(0,top):shown;
@@ -80,11 +91,13 @@ export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>v
       const blob=new Blob(["\ufeff"+[head,...tableRows].map(r=>r.map(c=>`"${csvSafe(c).replace(/"/g,'""')}"`).join(",")).join("\n")],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`${name}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
     }catch{toast.error("Export could not be created. Please retry.");}
   }
+  const hasTx=rows.some(r=>r._tx);
   const filters=()=>{setPage(0);};
   // Commission still owed for the dates on screen; paying needs the expenses permission as well as profit.
   const due=id === "salesman-commission" && can("manage_expenses") ? (data?.rows ?? []).filter(r=>Number(r.balance) > 0.009 && typeof r.salesmanId === "string" && r.salesmanId).map(r=>({id:String(r.salesmanId),name:String(r.salesman),balance:Number(r.balance)})):[];
   return <div className="space-y-4">
     {pc.node}
+    {tx.node}
     <div className="flex items-start gap-2"><Button variant="ghost" size="icon" aria-label="Back to reports" onClick={onBack}><ArrowLeft/></Button><h1 className="min-w-0 pt-1 text-xl font-bold">{reportTitle(id)}</h1></div>
     <div className="flex flex-wrap gap-2">{(ranking ? [["all","All time"],["today","Today"],["7d","Last 7 days"],["30d","Last 30 days"],["90d","Last 3 months"],["month","This month"],["lastmonth","Last month"],["year","This year"]]:[["today","Today"],["month","This month"],["lastmonth","Last month"],["year","This year"]]).map(([k,l])=>{const range:[string,string]=k === "all" ? ["1900-01-01",localDate(new Date())]:dates(k);return <Button key={k} size="sm" variant={ranking && range[0] === from && range[1] === to ? "default":"outline"} onClick={()=>{setDates(range);filters();}}>{l}</Button>;})}</div>
     <div className={`grid gap-3 ${ranking ? "grid-cols-2":"sm:grid-cols-2"} lg:grid-cols-4`}>
@@ -115,7 +128,7 @@ export function ReportView({id,onBack,initialParty=""}:{id:ReportId;onBack:()=>v
         <div className="flex flex-wrap gap-2">{due.map(d=><Button key={d.id} size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1.5 text-left" onClick={()=>setPaying(d)}><Wallet/>Pay {d.name} · {rs(d.balance)}</Button>)}</div>
       </section>}
       {paying && <CommissionPayDialog salesman={paying} from={from} to={to} storeId={storeId || undefined} onClose={()=>setPaying(null)} onDone={()=>{setPaying(null);void query.refetch();void qc.invalidateQueries({queryKey:["expenses"]});void qc.invalidateQueries({queryKey:["pos-dashboard"]});}}/>}
-      <div className="max-w-full overflow-x-auto border-y border-border"><table className="w-full text-sm"><thead><tr className="bg-muted">{data.columns.map(c=><th key={c.key} className={`whitespace-nowrap px-3 py-2 ${c.numeric ? "text-right":"text-left"}`}><Button variant="ghost" size="sm" className="px-0" onClick={()=>{setSort({key:c.key,desc:sort?.key===c.key ? !sort.desc:false});setPage(0);}}>{c.label}<ArrowUpDown className="size-3"/></Button></th>)}</tr></thead><tbody>{rows.slice(current*size,(current+1)*size).map((r,i)=><tr key={i} className="border-t border-border hover:bg-muted/50">{data.columns.map(c=><td key={c.key} className={`px-3 py-2 ${c.numeric ? "whitespace-nowrap text-right tabular-nums":"min-w-28"}`}>{typeof r[c.key] === "number" ? Number(r[c.key]).toLocaleString("en-PK",{maximumFractionDigits:3}):r[c.key]}</td>)}</tr>)}</tbody></table>{!rows.length && <p className="p-8 text-center text-sm text-muted-foreground">{id === "serials" ? "Serial tracking is not available in recorded POS data.":"No records for these filters."}</p>}</div>
+      <div className="max-w-full overflow-x-auto border-y border-border"><table className="w-full text-sm"><thead><tr className="bg-muted">{data.columns.map(c=><th key={c.key} className={`whitespace-nowrap px-3 py-2 ${c.numeric ? "text-right":"text-left"}`}><Button variant="ghost" size="sm" className="px-0" onClick={()=>{setSort({key:c.key,desc:sort?.key===c.key ? !sort.desc:false});setPage(0);}}>{c.label}<ArrowUpDown className="size-3"/></Button></th>)}{hasTx ? <th className="w-8"/>:null}</tr></thead><tbody>{rows.slice(current*size,(current+1)*size).map((r,i)=>{const t=hasTx ? reportTx(r):null;return <tr key={i} className="border-t border-border hover:bg-muted/50" {...(t ? tx.rowProps(t):{})}>{data.columns.map(c=><td key={c.key} className={`px-3 py-2 ${c.numeric ? "whitespace-nowrap text-right tabular-nums":"min-w-28"}`}>{typeof r[c.key] === "number" ? Number(r[c.key]).toLocaleString("en-PK",{maximumFractionDigits:3}):r[c.key]}</td>)}{hasTx ? <td className="px-1 text-right">{t ? tx.menu(t):null}</td>:null}</tr>;})}</tbody></table>{!rows.length && <p className="p-8 text-center text-sm text-muted-foreground">{id === "serials" ? "Serial tracking is not available in recorded POS data.":"No records for these filters."}</p>}</div>
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{rows.length.toLocaleString()} records · Page {current+1} of {pages}</span><div className="flex gap-2"><Button size="sm" variant="outline" disabled={current===0} onClick={()=>setPage(current-1)}>Previous</Button><Button size="sm" variant="outline" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>Next</Button></div></div>
     </>}
   </div>;

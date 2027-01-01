@@ -227,7 +227,7 @@ export const deletePosProducts = createServerFn({ method: "POST" })
   });
 
 export type ItemHistoryRow = {
-  date: string; kind: string; label: string; qty: number; rate: number | null; party: string; doc: string; store: string; refId?: string; source?: "sale" | "purchase";
+  date: string; kind: string; label: string; qty: number; rate: number | null; party: string; doc: string; store: string; refId?: string; source?: "sale" | "purchase"; docType?: string; status?: string;
 };
 
 /** Date-wise history of one item: sales, estimates, returns, purchases, manufacturing and stock moves. */
@@ -256,13 +256,13 @@ export const getItemHistory = createServerFn({ method: "GET" })
     for (const r of sales) {
       const s = r.pos_sales;
       rows.push({ date: s.created_at, kind: s.doc_type, label: (saleLabel[s.doc_type] ?? s.doc_type) + (s.status === "cancelled" ? " (cancelled)" : ""),
-        qty: Number(r.qty), rate: Number(r.rate), party: s.customer_name ?? "Walk-in", doc: s.doc_number, store: storeOfDoc(s.id, s.created_by), refId: s.id, source: "sale" });
+        qty: Number(r.qty), rate: Number(r.rate), party: s.customer_name ?? "Walk-in", doc: s.doc_number, store: storeOfDoc(s.id, s.created_by), refId: s.id, source: "sale", docType: s.doc_type, status: s.status });
     }
     for (const r of purch) {
       const p = r.purchases;
       rows.push({ date: p.created_at, kind: p.doc_type === "return" ? "purchase_return" : "purchase",
         label: (p.doc_type === "return" ? "Purchase return" : "Purchase") + (p.status === "cancelled" ? " (cancelled)" : ""),
-        qty: Number(r.qty), rate: Number(r.rate), party: p.supplier_name ?? "", doc: p.doc_number, store: storeOfDoc(p.id, p.created_by), refId: p.id, source: "purchase" });
+        qty: Number(r.qty), rate: Number(r.rate), party: p.supplier_name ?? "", doc: p.doc_number, store: storeOfDoc(p.id, p.created_by), refId: p.id, source: "purchase", docType: p.doc_type, status: p.status });
     }
     const moveLabel: Record<string, string> = { manufacture_in: "Manufactured", manufacture_out: "Used in manufacturing", transfer_in: "Transfer in", transfer_out: "Transfer out", adjust: "Stock adjustment", adjust_in: "Stock added", adjust_out: "Stock removed", opening: "Opening stock" };
     for (const m of moves) {

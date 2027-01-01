@@ -14,6 +14,7 @@ import { CourierSettings } from "@/components/courier-settings";
 import { useConfirmFlowPush } from "@/components/confirmflow-push";
 import { BOOKING_FILTERS, DELIVERY_FILTERS, PAYMENT_FILTERS, type BookingFilter, type DeliveryFilter } from "@/lib/shipment-rules";
 import { csvSafe } from "@/lib/csv-safe";
+import { useTxActions } from "@/components/tx-actions";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
@@ -125,6 +126,9 @@ function ShipmentsPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const sm = q.data?.summary;
   const refresh = () => qc.invalidateQueries({ queryKey: ["shipments"] });
+  // Actions of the invoice behind a parcel; the parcel itself opens with a click on its row.
+  const tx = useTxActions();
+  const invoiceMenu = (r: any) => (r.sale?.id ? tx.menu({ kind: "sale", id: r.sale.id, number: r.sale.doc_number, docType: r.sale.doc_type, status: r.sale.status, cancelLabel: "Cancel invoice" }) : null);
   const show = (k: ColKey) => !hidden.has(k);
 
   async function run(p: Promise<unknown>, ok: string) {
@@ -227,6 +231,7 @@ function ShipmentsPage() {
                         {c.sort ? <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => sortBy(c.sort as SortKey)}>{c.label}{sort === c.sort ? (dir === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />) : <ArrowUpDown className="size-3 opacity-40" />}</button> : c.label}
                       </th>
                     ))}
+                    <th className="w-8 p-2" />
                   </tr>
                 </thead>
                 <tbody>
@@ -242,6 +247,7 @@ function ShipmentsPage() {
                       {show("cod") ? <td className="whitespace-nowrap p-2 text-right font-semibold">{rs(Number(r.cod_amount))}</td> : null}
                       {show("payment") ? <td className="p-2 text-xs capitalize">{r.sale?.payment_status ?? "—"}</td> : null}
                       {show("date") ? <td className="whitespace-nowrap p-2 text-xs text-muted-foreground">{new Date(r.created_at).toLocaleDateString("en-GB")}</td> : null}
+                      <td className="p-1 text-right" onClick={(e) => e.stopPropagation()}>{invoiceMenu(r)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -256,6 +262,7 @@ function ShipmentsPage() {
                     <b>{r.doc_number}</b>
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusTone(r.status)}`}>{statusText(r)}</span>
                     <span className="ml-auto text-sm font-semibold">{rs(Number(r.cod_amount))}</span>
+                    <span onClick={(e) => e.stopPropagation()}>{invoiceMenu(r)}</span>
                   </div>
                   <div className="mt-1 text-sm text-muted-foreground">{r.consignee_name} · {r.consignee_phone} · {r.city}</div>
                   <div className="mt-0.5 text-xs text-muted-foreground">{COURIER_NAMES[r.courier] ?? r.courier}{r.tracking_number ? ` · #${r.tracking_number}` : ""} · {new Date(r.created_at).toLocaleDateString("en-GB")}</div>
@@ -275,6 +282,7 @@ function ShipmentsPage() {
       </div>
       {detail ? <ShipmentDrawer id={detail} business={business} cf={cf} onClose={() => setDetail(null)} onTracking={(id) => setTracking({ id, value: "" })} run={run} /> : null}
       {cf.node}
+      {tx.node}
       {tracking ? (
         <Dialog open onOpenChange={(o) => !o && setTracking(null)}>
           <DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Enter tracking number</DialogTitle><DialogDescription>For parcels booked on the courier's own portal.</DialogDescription></DialogHeader>

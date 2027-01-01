@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { z } from "zod";
 import * as paging from "./fetch-all";
+import * as txRules from "./tx-rules";
 
 const { fetchAll, fetchAllIn, fetchNewest } = paging;
 type R = Record<string, any>;
@@ -54,6 +55,7 @@ function handlers(file: string): Record<string, (a: unknown) => Promise<any>> {
     if (id === "@tanstack/react-start") return { createServerFn: () => builder };
     if (id === "zod") return { z };
     if (id === "./fetch-all") return paging;
+    if (id === "./tx-rules") return txRules;
     if (id === "./shift-calc") return { shiftSummary: (_f: number, pays: R[]) => ({ n: pays.length }) };
     return { requireSupabaseAuth: {}, withStore: (q: unknown) => q, friendlyDbError: (_e: unknown, m: string) => m, cleanTags: (t: string) => t, plainNote };
   };

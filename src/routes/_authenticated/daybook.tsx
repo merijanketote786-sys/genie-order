@@ -3,18 +3,20 @@ import { AppShell } from "@/components/app-shell";
 import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { cancelCashEntry, getDayBook, saveCashEntry } from "@/lib/ledger.functions";
+import { getDayBook, saveCashEntry } from "@/lib/ledger.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Plus, Printer, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Printer } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useTxActions } from "@/components/tx-actions";
+import { voucherTx } from "@/lib/voucher-tx";
+import { unpackTx, type Tx } from "@/lib/tx-rules";
 import { usePrintCenter } from "@/components/print-center";
 import { usePosAccess } from "@/components/pos-access";
 import { FullScreenPopup } from "@/components/fullscreen-popup";
 import { CashCountPanel } from "@/components/money-accounts";
 import { Wallet } from "lucide-react";
-import { askReason } from "@/lib/ask-reason";
 
 export const Route = createFileRoute("/_authenticated/daybook")({
   head: () => ({
@@ -43,16 +45,16 @@ function DayBookPage() {
   const [open, setOpen] = useState(false);
   const [countOpen, setCountOpen] = useState(false);
   const pc = usePrintCenter();
+  const tx = useTxActions();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["daybook", date], queryFn: () => getDayBook({ data: { date, tzOffsetMin: new Date(`${date}T12:00:00`).getTimezoneOffset() } }) });
   const diff = counted.trim() && data ? Number(counted) - data.closing : null;
   const rows = (data?.rows ?? []).filter((r) => !q.trim() || `${r.kind} ${r.method} ${r.note}`.toLowerCase().includes(q.toLowerCase()));
 
-  const cancel = async (id: string) => {
-    const reason = await askReason("Reason for cancelling this entry?");
-    if (reason == null) return;
-    try { await cancelCashEntry({ data: { id, reason } }); toast.success("Entry cancelled"); qc.invalidateQueries({ queryKey: ["daybook"] }); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
+  const rowTx = (r: NonNullable<typeof data>["rows"][number]): Tx => {
+    const t = unpackTx(r.tx)!;
+    if (t.kind !== "other") return t.kind === "payment" ? t : { ...t, cancelLabel: "Cancel bill" };
+    return voucherTx(t, { date, category: r.kind.replace(/^(Expense|Manual): /, ""), method: r.method, amount: r.amount, note: r.note, direction: r.dir });
   };
 
   const Stat = ({ label, value, strong, danger }: { label: string; value: number; strong?: boolean; danger?: boolean }) => (
@@ -62,6 +64,7 @@ function DayBookPage() {
   return (
     <AppShell title="Cash Day Book" subtitle="Daily cash accounting" active="/pos" wide>
       {pc.node}
+      {tx.node}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
         <div className="flex flex-wrap items-center gap-2">
@@ -120,10 +123,10 @@ function DayBookPage() {
                   <thead><tr className="text-left text-xs text-muted-foreground"><th>Time</th><th>Detail</th><th>Method</th><th>Note</th><th className="text-right">In</th><th className="text-right">Out</th><th /></tr></thead>
                   <tbody>
                     {rows.map((r, i) => (
-                      <tr key={i} className="border-t border-border">
+                      <tr key={i} className="border-t border-border hover:bg-accent/60" {...tx.rowProps(rowTx(r))}>
                         <td className="py-1.5 text-xs">{tm(r.time)}</td><td>{r.kind}</td><td>{r.method}</td><td className="text-xs">{r.note}</td>
                         <td className="text-right">{r.dir === "in" ? rs(r.amount) : ""}</td><td className="text-right">{r.dir === "out" ? rs(r.amount) : ""}</td>
-                        <td className="text-right">{r.manualId ? <Button size="icon" variant="ghost" onClick={() => cancel(r.manualId!)} aria-label="Cancel entry"><X /></Button> : null}</td>
+                        <td className="text-right">{tx.menu(rowTx(r))}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -135,12 +138,12 @@ function DayBookPage() {
               <p className="mb-2 text-sm font-bold text-foreground">Bills of the day</p>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="text-left text-xs text-muted-foreground"><th>Time</th><th>Type</th><th>No.</th><th>Party</th><th className="text-right">Total</th><th className="text-right">Paid</th><th className="text-right">Balance</th></tr></thead>
+                  <thead><tr className="text-left text-xs text-muted-foreground"><th>Time</th><th>Type</th><th>No.</th><th>Party</th><th className="text-right">Total</th><th className="text-right">Paid</th><th className="text-right">Balance</th><th className="w-8" /></tr></thead>
                   <tbody>
                     {data.docs.map((d, i) => (
-                      <tr key={i} className="border-t border-border">
+                      <tr key={i} className="border-t border-border hover:bg-accent/60" {...tx.rowProps(unpackTx(d.tx)!)}>
                         <td className="py-1.5 text-xs">{tm(d.time)}</td><td>{d.type}</td><td>{d.number}</td><td>{d.party}</td>
-                        <td className="text-right">{rs(d.total)}</td><td className="text-right">{rs(d.paid)}</td><td className={`text-right ${d.balance > 0 ? "text-destructive" : ""}`}>{rs(d.balance)}</td>
+                        <td className="text-right">{rs(d.total)}</td><td className="text-right">{rs(d.paid)}</td><td className={`text-right ${d.balance > 0 ? "text-destructive" : ""}`}>{rs(d.balance)}</td><td className="text-right">{tx.menu(unpackTx(d.tx)!)}</td>
                       </tr>
                     ))}
                   </tbody>

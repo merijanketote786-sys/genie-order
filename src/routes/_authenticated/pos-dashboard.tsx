@@ -6,6 +6,7 @@ import { usePosAccess } from "@/components/pos-access";
 import { useMySubscription } from "@/components/subscription";
 import { navAllowed } from "@/lib/plan-features";
 import { pf, planFeatureOn } from "@/lib/plan-gate";
+import { useTxActions } from "@/components/tx-actions";
 import { getPosDashboard, type PosDashRow } from "@/lib/pos-dashboard.functions";
 import { Button } from "@/components/ui/button";
 import {
@@ -80,6 +81,7 @@ function RankList({ rows, qtyLabel }: { rows: PosDashRow[]; qtyLabel: string }) 
 
 
 function PosDashboardPage() {
+  const tx = useTxActions();
   const { can, config } = usePosAccess();
   const [mfgOpen, setMfgOpen] = useState(false);
   const { data: mfg } = useMfgStatus();
@@ -196,6 +198,7 @@ function PosDashboardPage() {
           <ItemsDialog open={itemsOpen} onOpenChange={setItemsOpen} />
           {transferOpen ? <StockTransferDialog open={transferOpen} onOpenChange={setTransferOpen} /> : null}
           <AttendanceDialog open={attOpen} onOpenChange={setAttOpen} />
+          {tx.node}
           <PartiesDialog open={partiesOpen} onOpenChange={setPartiesOpen} />
           <PaymentInOutDialog open={payOpen} onOpenChange={setPayOpen} dir={payDir} onDirChange={setPayDir} />
           <GuardedPopup open={!!pop} title={pop?.title ?? ""} onClose={() => { setPop(null); q.refetch(); }}>
@@ -273,12 +276,13 @@ function PosDashboardPage() {
               {d.recent.length ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">No.</th><th>Type</th><th>Party</th><th>Status</th><th className="text-right">Total</th><th className="text-right">Time</th></tr></thead>
+                    <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1">No.</th><th>Type</th><th>Party</th><th>Status</th><th className="text-right">Total</th><th className="text-right">Time</th><th className="w-8" /></tr></thead>
                     <tbody>
                       {d.recent.map((r) => (
-                        <tr key={r.id} className="border-t border-border">
+                        <tr key={r.id} className="border-t border-border hover:bg-accent/60" {...tx.rowProps({ kind: "sale", id: r.id, number: r.number, docType: r.kind, status: r.status })}>
                           <td className="py-1.5 font-medium">{r.number}</td><td className="capitalize">{r.kind}</td><td className="truncate">{r.party}</td><td className="capitalize">{r.status}</td>
                           <td className="text-right font-semibold">{rs(r.total)}</td><td className="text-right text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString("en-PK", { dateStyle: "short", timeStyle: "short" })}</td>
+                          <td className="text-right">{tx.menu({ kind: "sale", id: r.id, number: r.number, docType: r.kind, status: r.status })}</td>
                         </tr>
                       ))}
                     </tbody>

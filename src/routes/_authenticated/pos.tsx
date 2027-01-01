@@ -63,6 +63,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { BarcodeScannerDialog } from "@/components/barcode-scanner";
+import { useTxActions } from "@/components/tx-actions";
 import { BillingItemList } from "@/components/billing-item-list";
 import { Minus, Plus, Printer, ScanBarcode, Trash2, MessageCircle, LayoutGrid, ReceiptText, Save, StickyNote, Pause, FileText, FolderOpen, RotateCcw, Download, Share2, X, UserPlus, Keyboard, Zap, Pencil, Send } from "lucide-react";
 
@@ -73,12 +74,14 @@ function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClo
   const { data, isLoading } = useQuery({ queryKey: ["pos-docs", kind], queryFn: () => listPosDocs({ data: { docType: kind } }) });
   const docs = (data?.docs ?? []) as PosDocRow[];
   const waiting = pendingDocs(useOutboxStatus().items, [kind]);
+  const tx = useTxActions({ onEdit: (t) => { const d = docs.find((x) => x.id === t.id); if (d) onOpen(d, false); } });
   const close = async (id: string) => {
     await closePosDoc({ data: { id } });
     qc.invalidateQueries({ queryKey: ["pos-docs"] });
   };
   return (
     <div className="rounded-xl border border-primary p-2.5">
+      {tx.node}
       <div className="mb-2 flex items-center justify-between">
         <p className="text-sm font-bold text-foreground">{kind === "held" ? "Held bills" : "Quotations"}</p>
         <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="Close"><X /></Button>
@@ -94,13 +97,14 @@ function DocsList({ kind, onClose, onOpen }: { kind: "held" | "quotation"; onClo
           </li>
         ))}
         {docs.map((d) => (
-          <li key={d.id} className="flex items-center gap-2 rounded-lg border border-border p-2 text-xs">
+          <li key={d.id} className="flex items-center gap-2 rounded-lg border border-border p-2 text-xs" {...(kind === "quotation" ? tx.rowProps({ kind: "sale", id: d.id, number: d.doc_number, docType: "quotation" }) : {})}>
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold text-foreground">{d.doc_number} · {d.customer_name || "Walk-in"}</p>
               <p className="text-muted-foreground">Rs {money(d.grand_total)} · {new Date(d.created_at).toLocaleString("en-PK")}</p>
             </div>
             <Button size="sm" onClick={() => onOpen(d, true)} data-pf={kind === "held" ? undefined : pf("billing", "Estimate conversion")}>{kind === "held" ? "Open" : "Create invoice"}</Button>
             <Button size="icon-sm" variant="ghost" onClick={() => close(d.id)} aria-label="Close"><Trash2 /></Button>
+            {kind === "quotation" ? tx.menu({ kind: "sale", id: d.id, number: d.doc_number, docType: "quotation" }) : null}
           </li>
         ))}
       </ul>
@@ -219,7 +223,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   const [customFieldValues, setCustomFieldValues] = useState<Record<number, string>>({});
   const [customFieldTotals, setCustomFieldTotals] = useState<Record<number, boolean>>({});
   const [customFieldOn, setCustomFieldOn] = useState<Record<number, boolean>>({});
-  const [editing, setEditing] = useState<{ id: string; number: string; docType?: string; /** balance before this bill, and whose it was */ prev?: { phone: string; amount?: number } } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; number: string; docType?: string; /** the day it was made; an edit keeps it */ createdAt?: string; /** balance before this bill, and whose it was */ prev?: { phone: string; amount?: number } } | null>(null);
   const [manualNumber, setManualNumber] = useState("");
   // Number ConfirmFlow already got for this unsaved bill; an estimate number switches to INV if saved as an invoice.
   const cfReserved = useRef<{ num: string; kind: "sale" | "quotation" } | null>(null);
@@ -703,6 +707,8 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
   });
 
   const ws = me?.workspace;
+  // A saved bill opened for editing keeps its own date; an estimate turned into an invoice is a new bill of today.
+  const billDate = (kind: "sale" | "quotation") => (editing?.createdAt && (editing.docType === "quotation") === (kind === "quotation") ? new Date(editing.createdAt) : new Date());
   const receipt = (invoiceNumber: string, title = "Invoice"): ReceiptInput => ({
     business: cfg.business.name || ws?.businessName || "HBPOS",
     terms: posCfg.terms || undefined,
@@ -711,7 +717,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
     address: cfg.business.address || ws?.businessAddress,
     invoiceNumber,
     title,
-    date: new Date().toLocaleString("en-PK"),
+    date: billDate(title === "Invoice" ? "sale" : "quotation").toLocaleString("en-PK"),
     customerName: customerName.trim() || undefined,
     customerPhone: customerPhone.trim() || undefined,
     customerAddress: customerAddress.trim() || undefined,
@@ -841,15 +847,17 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
         : out;
       if (isQueued(out)) toast.info(`Offline — ${out.number} saved on this device, will sync when internet returns`);
       docRef.current = newRef();
-      const final = { ...r, invoiceNumber: res.invoiceNumber };
+      // The server answers with the date an edited bill really has, so paper and record always agree.
+      const savedAt = "createdAt" in res && res.createdAt ? new Date(res.createdAt) : new Date();
+      const final = { ...r, invoiceNumber: res.invoiceNumber, date: savedAt.toLocaleString("en-PK") };
       let savedDoc: PrintDoc | undefined;
       if (kind === "held") {
         toast.success(`Bill held: ${res.invoiceNumber}`);
       } else {
         setLast(final);
-        const doc = receiptToDoc(final, { kind: kind === "quotation" ? "quotation" : "pos", id: res.id, date: new Date() });
+        const doc = receiptToDoc(final, { kind: kind === "quotation" ? "quotation" : "pos", id: res.id, date: savedAt });
         setLastDoc(doc);
-        setLastRow(res.id ? { id: res.id, doc_number: res.invoiceNumber, doc_type: kind, customer_name: r.customerName || null, customer_phone: r.customerPhone || null, grand_total: total, created_at: new Date().toISOString(), payload: JSON.stringify(posData.ui), status: "active" } : null);
+        setLastRow(res.id ? { id: res.id, doc_number: res.invoiceNumber, doc_type: kind, customer_name: r.customerName || null, customer_phone: r.customerPhone || null, grand_total: total, created_at: savedAt.toISOString(), payload: JSON.stringify(posData.ui), status: "active" } : null);
         if (!res.duplicate) {
           if (print) void pc.print(doc);
           if (kind === "sale" && cfg.sales.autoPdf) void pc.pdf(doc);
@@ -916,7 +924,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
       const docType = (d as PosDocRow & { doc_type?: string }).doc_type ?? (docsOpen === "quotation" ? "quotation" : "held");
       // Editing a saved invoice / return keeps its number (the database re-saves under it).
       setManualNumber(docType === "quotation" ? (asInvoice ? estimateInvoiceNumber(d.doc_number) : d.doc_number) : docType === "sale" || docType === "return" ? d.doc_number : "");
-      setEditing(asInvoice || docType === "quotation" ? { id: d.id, number: d.doc_number, docType, prev: { phone: (ui.customerPhone ?? d.customer_phone ?? "").replace(/\D/g, ""), amount: (ui as { previousBalance?: number }).previousBalance } } : null);
+      setEditing(asInvoice || docType === "quotation" ? { id: d.id, number: d.doc_number, docType, createdAt: docType === "held" ? undefined : d.created_at, prev: { phone: (ui.customerPhone ?? d.customer_phone ?? "").replace(/\D/g, ""), amount: (ui as { previousBalance?: number }).previousBalance } } : null);
       if (docType === "quotation") setEstimate(!asInvoice);
       setDocsOpen(null);
       toast.success(`${d.doc_number} opened — now Save`);
@@ -1040,7 +1048,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
                 placeholder="Invoice # (auto)"
                 title="Leave empty for automatic number, or type your own invoice number"
               />
-              <span className="border-l border-border pl-3">{new Date().toLocaleDateString("en-PK")}</span>
+              <span className="border-l border-border pl-3">{billDate(estimate ? "quotation" : "sale").toLocaleDateString("en-PK")}</span>
               <Button type="button" size="sm" variant="outline" className="hidden sm:inline-flex" onClick={() => setGuideOpen(true)} title="Keyboard shortcuts (F1)"><Keyboard /> Shortcuts (F1)</Button>
               {onlineShown ? <label data-pf={pf("billing", "Online sale / wholesale rates")} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 font-medium ${onlineRates ? "border-primary bg-primary/10 text-foreground" : "border-border"}`} title="On: online sale/wholesale rates. Off: regular rates.">
                 <Switch checked={onlineRates} onCheckedChange={setOnlineRates} aria-label="Online rates" />
@@ -1110,7 +1118,7 @@ function ItemCode({ item }: { item: { sku?: string | null; barcode?: string | nu
             <div className="mt-6 flex w-fit max-w-full gap-1 rounded-lg border-2 border-primary bg-muted p-1.5 shadow-sm" role="group" aria-label="Document type">
               <Button type="button" size="sm" variant={estimate ? "ghost" : "default"} aria-pressed={!estimate} onClick={() => setEstimate(false)} className="min-w-24 shadow-sm">Invoice</Button>
               <Button type="button" size="sm" variant={estimate ? "default" : "ghost"} aria-pressed={estimate} onClick={() => setEstimate(true)} className="min-w-24 shadow-sm" data-pf={pf("billing", "Estimate / quotation")}>Estimate</Button>
-              <Button type="button" size="sm" variant="ghost" disabled={!cart.length} onClick={() => pc.preview(toChallan(receiptToDoc(receipt(displayedNumber || editing?.number || "Draft"), { date: new Date() })), false)} className="min-w-24 shadow-sm" data-pf={pf("documents", "D-O")}>D-O</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={!cart.length} onClick={() => pc.preview(toChallan(receiptToDoc(receipt(displayedNumber || editing?.number || "Draft"), { date: billDate(estimate ? "quotation" : "sale") })), false)} className="min-w-24 shadow-sm" data-pf={pf("documents", "D-O")}>D-O</Button>
             </div>
             <p data-pf={pf("billing", "Estimate / quotation")} className="mt-1 hidden text-[11px] text-muted-foreground sm:block"><K>Alt+E</K> switch Invoice / Estimate</p>
             <BarcodeScannerDialog

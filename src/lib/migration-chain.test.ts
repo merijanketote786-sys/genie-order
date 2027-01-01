@@ -25,7 +25,7 @@ const base = () => [{ tag: "0000_a", when: 100 }, { tag: "0001_b", when: 200 }, 
 test("H5-1. the real chain is consistent: contiguous, ordered, every file journaled, no transaction-unsafe statement, dependencies point backwards", () => {
   assert.deepEqual(errors(real), []);
   assert.equal(real.journal.length, real.fileNames.length);
-  assert.equal(real.journal[real.journal.length - 1]!.tag, "0135_google_drive_auto_backup");
+  assert.equal(real.journal[real.journal.length - 1]!.tag, "0136_keep_date_on_edit");
   for (const [i, e] of real.journal.entries()) assert.equal(Number(e.tag.slice(0, 4)), i);
 });
 
@@ -310,16 +310,16 @@ test("H6-T5. the fresh-install schema is exactly what the generator builds from 
   const committed = readFileSync(dirOf("self-hosting/complete_schema.sql"), "utf8");
   assert.equal(committed.replace(/\r/g, ""), buildFreshInstall(root).replace(/\r/g, ""), "run: npx tsx tools/migrations/build-fresh-install.ts --write");
   const order = [...committed.matchAll(/-- >>> FILE: drizzle\/migrations\/(\d{4})_/g)].map((m) => +m[1]!);
-  assert.deepEqual(order, Array.from({ length: 136 }, (_, i) => i));                               // 0000..0135, in order, each exactly once
+  assert.deepEqual(order, Array.from({ length: 137 }, (_, i) => i));                               // 0000..0136, in order, each exactly once
   const at = (n: string) => committed.indexOf(`drizzle/migrations/${n}`);
   assert.ok(at("0133_owner_signup_demo_hardening") > at("0079_seed_demo_workspace"));              // the demo seed is neutralised in the same run
   assert.ok(at("0133_owner_signup_demo_hardening") > at("0033_own_workspace_admin_for_new_users"));
-  assert.match(committed, /up to 0135_google_drive_auto_backup/);
+  assert.match(committed, /up to 0136_keep_date_on_edit/);
   assert.ok(committed.trimEnd().endsWith("END $hbpos_run$;"));
 });
 
 // ------------------------------------------------------------------ ledger baseline tool + generator guard
-test("H7-L1. seed-ledger-baseline: 0000..0120 -> 121 rows from the journal; Drizzle would then run exactly 0121..0135; a second run is refused", async () => {
+test("H7-L1. seed-ledger-baseline: 0000..0120 -> 121 rows from the journal; Drizzle would then run exactly 0121..0136; a second run is refused", async () => {
   const { buildLedgerSeed } = await import("../../tools/migrations/seed-ledger-baseline");
   const root = new URL("../../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
   const sql = buildLedgerSeed(root, "0120");
@@ -332,7 +332,7 @@ test("H7-L1. seed-ledger-baseline: 0000..0120 -> 121 rows from the journal; Driz
   assert.ok(rows.every((r) => /^[0-9a-f]{64}$/.test(r.hash)));
   // what Drizzle's migrator would do next: it compares only the newest created_at with each journal "when"
   const newest = Number(rows[rows.length - 1]!.created_at);
-  assert.deepEqual(real.journal.filter((e) => e.when > newest).map((e) => e.tag.slice(0, 4)), ["0121","0122","0123","0124","0125","0126","0127","0128","0129","0130","0131","0132","0133","0134","0135"]);
+  assert.deepEqual(real.journal.filter((e) => e.when > newest).map((e) => e.tag.slice(0, 4)), ["0121","0122","0123","0124","0125","0126","0127","0128","0129","0130","0131","0132","0133","0134","0135","0136"]);
   await assert.rejects(db.exec(sql), /STOP: the ledger already has rows/);
   await db.exec("ROLLBACK");   // (psql would end the session here; the failed transaction writes nothing)
   assert.equal((await db.query<{ n: string }>("SELECT count(*)::text n FROM drizzle.__drizzle_migrations")).rows[0]!.n, "121");

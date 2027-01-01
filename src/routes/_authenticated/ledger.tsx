@@ -11,6 +11,8 @@ import { MessageCircle, Printer, Search, Wallet } from "lucide-react";
 import { useMemo, useState, useRef } from "react";
 import { toast } from "sonner";
 import { newRef } from "@/lib/pos-errors";
+import { useTxActions } from "@/components/tx-actions";
+import { ledgerTx } from "@/lib/tx-rules";
 import { usePrintCenter } from "@/components/print-center";
 import { usePosAccess } from "@/components/pos-access";
 
@@ -31,6 +33,7 @@ export const Route = createFileRoute("/_authenticated/ledger")({
 function LedgerPage() {
   const qc = useQueryClient();
   const pc = usePrintCenter();
+  const tx = useTxActions();
   const { cfg } = usePosAccess();
   const { data } = useQuery({ queryKey: ["cust-bal"], queryFn: () => listCustomerBalances() });
   const [q, setQ] = useState("");
@@ -91,6 +94,7 @@ function LedgerPage() {
   return (
     <AppShell title="Customer Ledger" subtitle="Credit and payments" active="/pos" wide>
       {pc.node}
+      {tx.node}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
         <div className="grid gap-3 lg:grid-cols-[1fr_1.4fr]">
@@ -144,13 +148,13 @@ function LedgerPage() {
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[34rem] text-sm">
-                    <thead><tr className="text-left text-xs text-muted-foreground"><th>Date</th><th>Detail</th><th>Ref</th><th className="text-right">Debit</th><th className="text-right">Credit</th><th className="text-right">Balance</th></tr></thead>
+                    <thead><tr className="text-left text-xs text-muted-foreground"><th>Date</th><th>Detail</th><th>Ref</th><th className="text-right">Debit</th><th className="text-right">Credit</th><th className="text-right">Balance</th><th className="w-8" /></tr></thead>
                     <tbody>
-                      <tr className="border-t border-border"><td colSpan={5} className="py-1.5">Opening balance</td><td className="text-right">{rs(led?.opening ?? 0)}</td></tr>
+                      <tr className="border-t border-border"><td colSpan={5} className="py-1.5">Opening balance</td><td className="text-right">{rs(led?.opening ?? 0)}</td><td /></tr>
                       {(led?.rows ?? []).map((r, i) => (
-                        <tr key={i} className="border-t border-border">
+                        <tr key={`${r.entity}-${r.id}-${i}`} className="border-t border-border hover:bg-accent/60" {...tx.rowProps(ledgerTx(r))}>
                           <td className="py-1.5 text-xs">{new Date(r.date).toLocaleDateString("en-PK")}</td><td>{r.kind}</td><td className="text-xs">{r.ref}</td>
-                          <td className="text-right">{r.debit ? rs(r.debit) : ""}</td><td className="text-right">{r.credit ? rs(r.credit) : ""}</td><td className="text-right font-semibold">{rs(r.balance)}</td>
+                          <td className="text-right">{r.debit ? rs(r.debit) : ""}</td><td className="text-right">{r.credit ? rs(r.credit) : ""}</td><td className="text-right font-semibold">{rs(r.balance)}</td><td className="text-right">{tx.menu(ledgerTx(r))}</td>
                         </tr>
                       ))}
                     </tbody>

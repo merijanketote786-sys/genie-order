@@ -5,11 +5,11 @@ import { ContactPickButton } from "@/components/contact-pick-button";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { AppShell } from "@/components/app-shell";
 import { usePinPrompt } from "@/components/pos-access";
-import { cancelWithPin } from "@/lib/pos-access.functions";
+import { useTxActions } from "@/components/tx-actions";
 import { PAY_OPTS, PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { ALL_DATES, DateRangeFilter, rangeToIso, type DateRange } from "@/components/date-range-filter";
 import { Button } from "@/components/ui/button";
-import { cancelDoc, getSaleForReturn, listProductsLite, listReturns, saveSalesReturn, saveUnlinkedSalesReturn, searchSales } from "@/lib/business.functions";
+import { getSaleForReturn, listProductsLite, listReturns, saveSalesReturn, saveUnlinkedSalesReturn, searchSales } from "@/lib/business.functions";
 import { LIST_FIRST, LIST_MAX, LIST_STEP } from "@/lib/fetch-all";
 import { isQueued, runOrQueue } from "@/lib/offline-sync";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,19 +43,7 @@ function ReturnsPage() {
   const qc = useQueryClient();
   const pc = usePrintCenter();
   const [pinNode, askPin] = usePinPrompt();
-  const cancelReturn = async (id: string) => {
-    if (!confirm("Cancel this return? Stock will be reduced again.")) return;
-    try { await cancelDoc({ data: { id, reason: "manual" } }); }
-    catch (e) {
-      const msg = e instanceof Error ? e.message : "";
-      if (!msg.includes("PIN")) return toast.error(msg || "Failed");
-      const pin = await askPin("Not allowed to cancel — enter manager PIN.");
-      if (!pin) return;
-      try { await cancelWithPin({ data: { id, reason: "manual", pin } }); } catch (er) { return toast.error(er instanceof Error ? er.message : "Failed"); }
-    }
-    toast.success("Return cancelled");
-    qc.invalidateQueries({ queryKey: ["ret-list"] });
-  };
+  const tx = useTxActions();
   const [q, setQ] = useState("");
   const [dq, setDq] = useState("");
   useEffect(() => { const t = setTimeout(() => setDq(q), 250); return () => clearTimeout(t); }, [q]);
@@ -191,6 +179,7 @@ function ReturnsPage() {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
         {pinNode}
+      {tx.node}
         {tab === "purchase" ? <div className="inline-flex rounded-full border-2 border-primary p-0.5" role="tablist" aria-label="Return type">
           <Button type="button" role="tab" aria-selected={false} variant="ghost" onClick={() => setTab("sale")} className="rounded-full px-4 py-1.5 text-sm font-bold text-muted-foreground">Sale Return</Button>
           <Button type="button" role="tab" aria-selected={true} className="rounded-full px-4 py-1.5 text-sm font-bold">Purchase Return</Button>
@@ -310,10 +299,10 @@ function ReturnsPage() {
               <thead><tr className="text-left text-xs text-muted-foreground"><th>No.</th><th>Customer</th><th>Amount</th><th>Refund</th><th>Note</th><th>Date</th><th /></tr></thead>
               <tbody>
                 {(hist?.returns ?? []).map((r) => (
-                  <tr key={r.id} className={`border-t border-border ${r.status === "cancelled" ? "opacity-50" : ""}`}>
+                  <tr key={r.id} className={`border-t border-border ${r.status === "cancelled" ? "opacity-50" : ""}`} {...tx.rowProps({ kind: "sale", id: r.id, number: r.doc_number, docType: "return", status: r.status })}>
                     <td className="py-1.5 font-semibold">{r.doc_number}</td><td>{r.customer_name}</td><td>{rs(r.grand_total)}</td><td>{r.paid_total ? rs(r.paid_total) : "Credit"}</td>
                     <td className="max-w-48 truncate text-xs">{r.notes}</td><td className="text-xs">{new Date(r.created_at).toLocaleString("en-PK")}</td>
-                    <td>{r.status === "cancelled" ? "Cancelled" : <Button size="sm" variant="ghost" onClick={() => void cancelReturn(r.id)}>Cancel</Button>}</td>
+                    <td className="whitespace-nowrap text-right text-xs">{r.status === "cancelled" ? "Cancelled " : null}{tx.menu({ kind: "sale", id: r.id, number: r.doc_number, docType: "return", status: r.status })}</td>
                   </tr>
                 ))}
               </tbody>

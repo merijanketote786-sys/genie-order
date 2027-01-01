@@ -115,7 +115,7 @@ export function PosTabs({ Page }: { Page: ComponentType<PageProps> }) {
       setPop(to);
       return true;
     },
-    openBill: () => { setPop(null); refreshBills(); addTabRef.current(true); },
+    openBill: () => { setPop(null); setDlg(null); refreshBills(); addTabRef.current(true); },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
   const closeWork = () => { setPop(null); setDlg(null); refreshBills(); };
