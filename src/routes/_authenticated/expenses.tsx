@@ -2,7 +2,7 @@ import { pf } from "@/lib/plan-gate";
 import { AppShell } from "@/components/app-shell";
 import { PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { Button } from "@/components/ui/button";
-import { EXPENSE_CATEGORIES, cancelExpense, listExpenses, moveExpenseStore, saveExpense } from "@/lib/ledger.functions";
+import { EXPENSE_CATEGORIES, listExpenses, moveExpenseStore, saveExpense } from "@/lib/ledger.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowRightLeft, Plus } from "lucide-react";
@@ -10,7 +10,9 @@ import { useEffect, useState, useRef } from "react";
 import { useActiveStore } from "@/components/store-switcher";
 import { toast } from "sonner";
 import { newRef } from "@/lib/pos-errors";
-import { usePrintCenter } from "@/components/print-center";
+import { useTxActions } from "@/components/tx-actions";
+import { voucherTx } from "@/lib/voucher-tx";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { usePosAccess } from "@/components/pos-access";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
@@ -33,7 +35,7 @@ const CUSTOM = "__custom__";
 
 function ExpensesPage() {
   const qc = useQueryClient();
-  const pc = usePrintCenter();
+  const tx = useTxActions();
   const { cfg } = usePosAccess();
   const { stores: allStores, store: activeStore, isAllStores } = useActiveStore();
   const stores = allStores.filter((s) => s.isActive);
@@ -51,6 +53,8 @@ function ExpensesPage() {
   const active = rows.filter((r) => r.status !== "cancelled");
   const byCat: Record<string, number> = {};
   for (const r of active) byCat[r.category] = (byCat[r.category] ?? 0) + r.amount;
+
+  const expTx = (r: (typeof rows)[number]) => voucherTx({ kind: "other", id: r.id, number: `expense ${r.category}`, docType: "expense" }, { date: r.date, category: r.category, method: r.method, amount: r.amount, note: r.description, store: storeName(r.storeId), status: r.status });
 
   const lockRef = useRef(false);
   const opRef = useRef(newRef());
@@ -83,7 +87,7 @@ function ExpensesPage() {
 
   return (
     <AppShell title="Expenses" subtitle="Business expenses" active="/pos" wide>
-      {pc.node}
+      {tx.node}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-8 pt-3">
         <PosSubnav />
         <section data-pf={pf("expenses", "Expense entry")} className="grid gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3 lg:grid-cols-7">
@@ -122,7 +126,7 @@ function ExpensesPage() {
               <thead><tr className="text-left text-xs text-muted-foreground"><th>Date</th><th>Store</th><th>Category</th><th>Detail</th><th>Method</th><th className="text-right">Amount</th><th /></tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} className={`border-t border-border ${r.status === "cancelled" ? "opacity-50 line-through" : ""}`}>
+                  <tr key={r.id} className={`border-t border-border ${r.status === "cancelled" ? "opacity-50 line-through" : ""}`} {...tx.rowProps(expTx(r))}>
                     <td className="py-1.5">{r.date}</td><td className="text-xs">{storeName(r.storeId)}</td><td>{r.category}</td><td className="text-xs">{r.description}</td><td>{r.method}</td><td className="text-right font-semibold">{rs(r.amount)}</td>
                     <td className="whitespace-nowrap text-right">
                       {moving?.id === r.id ? (
@@ -134,9 +138,7 @@ function ExpensesPage() {
                           <Button size="sm" variant="ghost" onClick={() => setMoving(null)}>Close</Button>
                         </span>
                       ) : (<>
-                      <Button size="sm" variant="ghost" onClick={() => pc.preview({ kind: "expense", id: r.id, title: "Expense Voucher", number: `EXP-${r.id.slice(0, 6).toUpperCase()}`, date: r.date, meta: [["Store", storeName(r.storeId)], ["Category", r.category], ["Method", r.method], ["Status", r.status]], notes: r.description || undefined, totals: [{ label: "Amount", value: r.amount, bold: true }] })}>Print</Button>
-                      {r.status !== "cancelled" && stores.length > 1 ? <Button data-pf={pf("expenses", "Store-wise expenses")} size="sm" variant="ghost" onClick={() => setMoving({ id: r.id, storeId: stores.find((s) => s.id !== r.storeId)?.id ?? "" })}><ArrowRightLeft className="size-4" /> Transfer</Button> : null}
-                      {r.status !== "cancelled" ? <Button size="sm" variant="ghost" onClick={async () => { if (!confirm("Cancel this expense?")) return; await cancelExpense({ data: { id: r.id } }); qc.invalidateQueries({ queryKey: ["expenses"] }); }}>Cancel</Button> : null}
+                        {tx.menu(expTx(r), r.status !== "cancelled" && stores.length > 1 ? <DropdownMenuItem data-pf={pf("expenses", "Store-wise expenses")} className="min-h-9" onSelect={() => setMoving({ id: r.id, storeId: stores.find((s) => s.id !== r.storeId)?.id ?? "" })}><ArrowRightLeft /> Transfer</DropdownMenuItem> : null)}
                       </>)}
                     </td>
                   </tr>

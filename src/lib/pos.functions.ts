@@ -1,6 +1,7 @@
 import { plainNote } from "@/lib/pos-saved-invoice";
 import { fetchAll, fetchAllIn, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 import { withStore } from "@/lib/pos-store.server";
+import { keepEditDate } from "./keep-edit-date";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -130,7 +131,9 @@ export const savePosDoc = createServerFn({ method: "POST" })
     const refused = res as { pin_rejected?: boolean; error?: string };
     if (refused.pin_rejected) throw new Error(refused.error || "Incorrect manager PIN");
     const r = res as { id: string; number: string; payment_status: string; duplicate?: boolean; change?: number };
-    return { ok: true, id: r.id, invoiceNumber: r.number, paymentStatus: r.payment_status, duplicate: !!r.duplicate, change: Number(r.change ?? 0) };
+    // An edited bill is saved again under its number; it keeps the day it was made, and the print shows that day.
+    const createdAt = data.convertFromId ? await keepEditDate(supabase, "sale", r.id, data.convertFromId) : undefined;
+    return { ok: true, id: r.id, invoiceNumber: r.number, paymentStatus: r.payment_status, duplicate: !!r.duplicate, change: Number(r.change ?? 0), createdAt };
   });
 
 /** Held bills / quotations ki list (sirf open wale). */

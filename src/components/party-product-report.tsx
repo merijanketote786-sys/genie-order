@@ -3,9 +3,11 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { ReportView } from "@/routes/_authenticated/reports";
+import { useCloseOnTxEdit } from "@/lib/tx-edit";
 import type { Party } from "@/components/party-browser";
 
 export function PartyProductReport({ party, onClose }: { party: Party; onClose: () => void }) {
+  useCloseOnTxEdit(onClose);
   const [direction, setDirection] = useState<"sale" | "purchase">(party.customerId ? "sale" : "purchase");
   const partyId = direction === "sale" ? party.customerId : party.supplierId;
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>

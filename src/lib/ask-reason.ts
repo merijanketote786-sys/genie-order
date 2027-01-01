@@ -5,9 +5,20 @@
 export function askReason(message: string, okLabel = "Confirm"): Promise<string | null> {
   return new Promise((resolve) => {
     const wrap = document.createElement("div");
-    wrap.className = "fixed inset-0 z-[90] grid place-items-center bg-foreground/40 p-4";
+    wrap.className = "fixed inset-0 pointer-events-auto z-[90] grid place-items-center bg-foreground/40 p-4";
     wrap.setAttribute("role", "dialog");
     wrap.setAttribute("aria-modal", "true");
+    // Also usable over an open popup: that popup must not close because of a click in here, nor take the focus back.
+    wrap.addEventListener("pointerdown", (e) => e.stopPropagation());
+    const inside = (t: EventTarget | null) => t instanceof Node && wrap.contains(t);
+    const keepFocus = (e: FocusEvent) => {
+      if (e.type === "focusin" ? !inside(e.target) : !inside(e.relatedTarget)) {
+        if (e.type === "focusin") { e.stopImmediatePropagation(); input.focus(); }
+        return;
+      }
+      e.stopImmediatePropagation();
+    };
+    for (const t of ["focusin", "focusout"] as const) window.addEventListener(t, keepFocus, true);
     const card = document.createElement("div");
     card.className = "w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-4 shadow-xl";
     const p = document.createElement("p");
@@ -30,7 +41,10 @@ export function askReason(message: string, okLabel = "Confirm"): Promise<string 
     row.append(cancel, ok);
     card.append(p, input, row);
     wrap.append(card);
-    const done = (v: string | null) => { wrap.remove(); resolve(v); };
+    const done = (v: string | null) => {
+      for (const t of ["focusin", "focusout"] as const) window.removeEventListener(t, keepFocus, true);
+      wrap.remove(); resolve(v);
+    };
     cancel.onclick = () => done(null);
     ok.onclick = () => done(input.value.trim());
     wrap.onclick = (e) => { if (e.target === wrap) done(null); };

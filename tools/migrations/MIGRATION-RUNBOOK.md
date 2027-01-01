@@ -7,11 +7,11 @@ the repository (who actually runs the migrations in production) it says so. Noth
 
 | Item | Role |
 |---|---|
-| `drizzle/migrations/NNNN_name.sql` in the order of `drizzle/migrations/meta/_journal.json` | **The one sequence.** 136 migrations, 0000-0135. |
+| `drizzle/migrations/NNNN_name.sql` in the order of `drizzle/migrations/meta/_journal.json` | **The one sequence.** 137 migrations, 0000-0136. |
 | `tools/migrations/migration-manifest.json` | Fingerprint (sha256, line-ending neutral) and journal stamp of every migration. Detects an edit made after a migration was recorded. |
 | `supabase/migrations/*` (22 files, 2026-09-13 to 2026-09-16) | **Frozen pre-Drizzle baseline** made by Lovable. Drizzle 0000 starts on 2026-09-17. Never re-run; never add files here. |
 | `self-hosting/complete_schema.sql` | One-time schema for a NEW empty project, **generated** by `tools/migrations/build-fresh-install.ts` from the sequence above, current through 0135 (section 11). It is not a migration and never hand-edited. |
-| `drizzle/migrations/meta/*_snapshot.json` | Stops at 0120. Migrations 0121-0135 are hand-written and have no snapshot. **Never run `drizzle-kit generate` in this repository**: it would diff `schema.ts` against the 0120 snapshot and write a migration that re-creates 0121+ objects. Write migrations by hand. |
+| `drizzle/migrations/meta/*_snapshot.json` | Stops at 0120. Migrations 0121-0136 are hand-written and have no snapshot. **Never run `drizzle-kit generate` in this repository**: it would diff `schema.ts` against the 0120 snapshot and write a migration that re-creates 0121+ objects. Write migrations by hand. |
 
 ## 2. How migrations are executed (verified in `drizzle-orm` 0.45.2 / `drizzle-kit` 0.31.10)
 
@@ -59,6 +59,7 @@ the repository (who actually runs the migrations in production) it says so. Noth
 | 0133 | owner / signup / demo hardening (H6/H7) | 0132 (own pre-check), 0055 (`signup_requests`) | `is_platform_owner`, `handle_new_user`, `grant_admin_for_owner_email` (retired), `current_workspace`; new: `platform_owners`, `is_platform_owner_user`, `bootstrap_platform_owner`, `demo_account_set_enabled`; disables the demo login |
 | 0134 | demo switch works on Supabase; daily demo reset no longer restores the known password | 0133 (own pre-check) | `demo_account_set_enabled`; patches `pos_reset_demo_workspace` in place |
 | 0135 | automatic Google Drive backups | 0046, 0071 (own pre-check) | new only: `pos_drive_backup`, `pos_drive_*`, `pos_backup_json` |
+| 0136 | an edited bill keeps its original date | 0016, 0092 | new only: `pos_keep_edit_date` |
 
 The audit prints the full replacement history of 16 security functions and every dependency it can read from the headers
 (`npx tsx tools/migrations/audit-migrations.ts`).
@@ -206,7 +207,7 @@ sources produce, so after adding a migration run `--write` in the same change.
 
 Fresh-install state after loading it: the demo login is seeded by 0079 and then disabled by 0133 in the same run, `platform_owners` is empty
 and no e-mail address has any privilege, so the first owner is created with the bootstrap in section 9. The file contains **all** migrations through
-0135, so apply nothing from `drizzle/migrations` on top of it. Loading it writes no `drizzle.__drizzle_migrations` row: before running
+0136, so apply nothing from `drizzle/migrations` on top of it. Loading it writes no `drizzle.__drizzle_migrations` row: before running
 `drizzle-kit migrate` for a later migration, decide how the ledger of that database is established (section 6, point 3); do not write ledger
 rows by hand. The snapshot has not been executed against any database by this repository (it needs a real Supabase project); run it on an
 empty staging project first and then `post-apply-verify.sql -v through=0133 ...`, which needs the ledger values to match, so for a snapshot
@@ -261,3 +262,8 @@ Server secrets: `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` (a Google
 `https://www.hbpos.click/api/public/google-drive/callback`, the Drive API switched on, and the app published: in Google's Testing mode a
 connection ends after 7 days). `COURIER_CREDENTIALS_KEY` encrypts the saved connections; if it is replaced without keeping the old one as
 `COURIER_CREDENTIALS_KEY_PREVIOUS`, every shop has to connect its Drive again.
+
+## 15. 0136 Edited bills keep their date
+
+0136 only adds the function `pos_keep_edit_date` and may be run on its own, also more than once. Until it is applied the app works as before: an
+edited invoice or purchase is dated on the day of the edit. Accounting journals are not moved: the correction stays on the day of the edit.

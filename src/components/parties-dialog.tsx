@@ -2,8 +2,10 @@
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PaymentDialogContent } from "@/components/payment-dialog-content";
 import { PartyBrowser } from "@/components/party-browser";
+import { useCloseOnTxEdit } from "@/lib/tx-edit";
 
 export function PartiesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  useCloseOnTxEdit(() => onOpenChange(false));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <PaymentDialogContent open={open} className="max-w-4xl">

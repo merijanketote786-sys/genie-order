@@ -5,12 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { listInventory, getItemHistory, adjustStock, type InvProduct, type ItemHistoryRow } from "@/lib/inventory.functions";
-import { getSaleForEdit } from "@/lib/pos.functions";
-import { getPurchaseItems } from "@/lib/business.functions";
-import { savedSaleToDoc, type SavedSaleRow } from "@/lib/pos-saved-invoice";
-import { usePrintCenter } from "@/components/print-center";
-import type { PrintDoc } from "@/lib/print/render";
-import { supabase } from "@/integrations/supabase/client";
+import { useTxActions, type Tx } from "@/components/tx-actions";
+import { useCloseOnTxEdit } from "@/lib/tx-edit";
 import { getAllStoresStock, getStoreStock, listStores } from "@/lib/stores.functions";
 import { ALL_STORES_ID, useSelectedStoreId } from "@/lib/pos-store-client";
 import { rs } from "@/components/pos-subnav";
@@ -23,6 +19,7 @@ type StoreOpt = { id: string; name: string; kind: string };
 /** Items list with stock + search; clicking an item opens its date-wise history. */
 export function ItemsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const pfOn = usePlanOn();
+  useCloseOnTxEdit(() => onOpenChange(false));
   const historyOn = pfOn("products", "Product history");
   const initialStore = useSelectedStoreId();
   const [term, setTerm] = useState("");
@@ -176,32 +173,11 @@ function AdjustStockDialog({ item, stores, defaultStore, onClose }: { item: InvP
   );
 }
 
-async function loadHistoryDoc(r: ItemHistoryRow): Promise<PrintDoc> {
-  if (r.source === "sale") {
-    const { sale } = await getSaleForEdit({ data: { id: r.refId! } });
-    return savedSaleToDoc(sale as unknown as SavedSaleRow);
-  }
-  const { data: p, error } = await supabase.from("purchases").select("id, doc_type, doc_number, supplier_name, supplier_bill_no, created_at, discount_total, freight, grand_total, paid_total, balance, notes").eq("id", r.refId!).maybeSingle();
-  if (error || !p) throw new Error("Document not found");
-  const it = await getPurchaseItems({ data: { id: p.id } });
-  const order = p.doc_type === "order";
-  return {
-    kind: "purchase", id: p.id, title: order ? "Purchase Order" : p.doc_type === "purchase" ? "Purchase Invoice" : "Purchase Return", number: p.doc_number, date: p.created_at,
-    party: p.supplier_name ? { label: "Party", name: p.supplier_name } : undefined,
-    lines: it.items.map((i) => ({ name: i.name, unit: i.unit, qty: i.qty, rate: i.rate, discount: i.discount, taxPct: i.taxPercent, total: i.lineTotal })),
-    meta: [...(r.store ? [["Store", r.store]] : []), ...(p.supplier_bill_no ? [["Supplier bill #", p.supplier_bill_no]] : [])],
-    totals: [...(Number(p.discount_total) ? [{ label: "Discount", value: -Number(p.discount_total) }] : []), ...(Number(p.freight) ? [{ label: "Bilty / transport", value: Number(p.freight) }] : []), { label: "Grand Total", value: Number(p.grand_total), bold: true }],
-    payments: !order && Number(p.paid_total) ? [{ method: "Paid", amount: Number(p.paid_total) }] : [], paid: order ? 0 : Number(p.paid_total), balance: order ? 0 : Number(p.balance), notes: p.notes ?? undefined,
-  } as PrintDoc;
-}
-
 function ItemHistoryDialog({ item, onClose, storeSel, setStoreSel, stores, stockOf }: { item: InvProduct | null; onClose: () => void; storeSel: string; setStoreSel: (v: string) => void; stores: StoreOpt[]; stockOf: (p: InvProduct) => number }) {
   const [adjOpen, setAdjOpen] = useState(false);
-  const pc = usePrintCenter();
-  const openRow = async (r: ItemHistoryRow) => {
-    if (!r.refId) return;
-    try { pc.preview(await loadHistoryDoc(r), true); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not open this document"); }
-  };
+  const tx = useTxActions();
+  useCloseOnTxEdit(onClose);
+  const rowTx = (r: ItemHistoryRow): Tx | null => r.refId && r.source ? { kind: r.source, id: r.refId, number: r.doc, docType: r.docType, status: r.status } : null;
   const q = useQuery({ queryKey: ["item-history", item?.id], queryFn: () => getItemHistory({ data: { productId: item!.id } }), enabled: !!item });
   const rows = q.data?.rows ?? [];
   const sum = (k: (r: (typeof rows)[number]) => boolean) => rows.filter((r) => k(r) && !r.label.includes("cancelled")).reduce((a, r) => a + r.qty, 0);
@@ -240,29 +216,30 @@ function ItemHistoryDialog({ item, onClose, storeSel, setStoreSel, stores, stock
         <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border">
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-card text-left text-xs text-muted-foreground">
-              <tr><th className="p-2">Date</th><th className="p-2">Type</th><th className="p-2">Doc #</th><th className="p-2">Party / note</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Rate</th><th className="p-2 text-right">Amount</th></tr>
+              <tr><th className="p-2">Date</th><th className="p-2">Type</th><th className="p-2">Doc #</th><th className="p-2">Party / note</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Rate</th><th className="p-2 text-right">Amount</th><th className="w-8" /></tr>
             </thead>
             <tbody>
-              {q.isLoading ? <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Loading history…</td></tr> : null}
-              {!q.isLoading && !rows.length ? <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">No history yet.</td></tr> : null}
-              {rows.map((r, i) => (
-                <tr key={i} className={`border-t border-border ${r.refId ? "cursor-pointer hover:bg-primary/10 focus:bg-primary/10 focus:outline-none" : ""}`}
-                  {...(r.refId ? { role: "button", tabIndex: 0, title: "Open full details", onClick: () => openRow(r), onKeyDown: (e: import("react").KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRow(r); } } } : {})}>
+              {q.isLoading ? <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">Loading history…</td></tr> : null}
+              {!q.isLoading && !rows.length ? <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">No history yet.</td></tr> : null}
+              {rows.map((r, i) => { const t = rowTx(r); return (
+                <tr key={i} className={`border-t border-border ${t ? "hover:bg-primary/10" : ""}`}
+                  {...(t ? tx.rowProps(t) : {})}>
                   <td className="whitespace-nowrap p-2 text-xs">{new Date(r.date).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" })}</td>
                   <td className="p-2">{r.label}{r.store ? <span className="block text-[11px] text-muted-foreground">{r.store}</span> : null}</td>
-                  <td className={`p-2 ${r.refId ? "font-semibold text-primary underline-offset-2 hover:underline" : ""}`}>{r.doc || "—"}</td>
+                  <td className={`p-2 ${t ? "font-semibold" : ""}`}>{r.doc || "—"}</td>
                   <td className="max-w-[200px] truncate p-2">{r.party || "—"}</td>
                   <td className="p-2 text-right font-semibold">{r.qty}</td>
                   <td className="p-2 text-right">{r.rate == null ? "—" : rs(r.rate)}</td>
                   <td className="p-2 text-right">{r.rate == null ? "—" : rs(r.rate * r.qty)}</td>
+                  <td className="p-1 text-right">{t ? tx.menu(t) : null}</td>
                 </tr>
-              ))}
+              ); })}
             </tbody>
           </table>
         </div>
+        {tx.node}
       </DialogContent>
       <AdjustStockDialog item={adjOpen ? item : null} stores={stores} defaultStore={storeSel} onClose={() => setAdjOpen(false)} />
-      {pc.node}
     </Dialog>
   );
 }

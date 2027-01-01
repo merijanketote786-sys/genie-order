@@ -26,6 +26,9 @@ import { codFromInvoice } from "@/lib/shipment-rules";
 import { canPushDoc, useConfirmFlowPush } from "@/components/confirmflow-push";
 import { WaTemplateButton } from "@/components/wa-template-button";
 import { usePosAccess } from "@/components/pos-access";
+import { usePlanOn } from "@/components/plan-gate";
+import { billingHandoff } from "@/lib/saved-docs";
+import { txRules } from "@/lib/tx-rules";
 import { AnchoredMenu } from "@/components/anchored-menu";
 import { savedSaleToDoc as saleToDoc, savedSaleToReceipt as saleToReceipt, type SavedSaleRow as SaleRow } from "@/lib/pos-saved-invoice";
 
@@ -88,7 +91,8 @@ function saleBook(s: SaleRow): BookSource {
 function PosInvoicesPage() {
   const pc = usePrintCenter();
   const cf = useConfirmFlowPush();
-  const { cfg } = usePosAccess();
+  const { cfg, can } = usePosAccess();
+  const pfOn = usePlanOn();
   const business = cfg.business.name || "HBPOS";
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -142,37 +146,7 @@ function PosInvoicesPage() {
   };
 
   const openInBilling = (s: SaleRow, navigateAway: boolean) => {
-    const cart = s.items.map((i, idx) => ({
-      key: `conv-${s.id}-${idx}`,
-      name: i.name,
-      unit: i.unit ?? "pcs",
-      rateType: "custom",
-      price: Number(i.rate),
-      qty: Number(i.qty),
-      discount: Number(i.discount),
-      taxPercent: Number(i.tax_percent),
-      sku: i.sku ?? undefined,
-      note: i.note ?? undefined,
-    }));
-    let saved: Record<string, unknown> = {};
-    try {
-      const raw = typeof s.payload === "string" ? JSON.parse(s.payload) : s.payload;
-      if (raw && typeof raw === "object") saved = ((raw as { ui?: unknown }).ui && typeof (raw as { ui?: unknown }).ui === "object" ? (raw as { ui: Record<string, unknown> }).ui : raw) as Record<string, unknown>;
-    } catch { /* ignore */ }
-    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
-    const pays = (s.payments ?? [])
-      .filter((p) => Number(p.amount) > 0)
-      .map((p) => ({ method: p.method, amount: String(Number(p.amount)) }));
-    const payload = JSON.stringify({
-      ...saved,
-      cart: Array.isArray(saved.cart) && (saved.cart as unknown[]).length ? saved.cart : cart,
-      notes: str(saved.notes) ?? s.notes ?? "",
-      customerName: str(saved.customerName) ?? s.customer_name ?? "",
-      customerPhone: str(saved.customerPhone) ?? s.customer_phone ?? "",
-      delivery: str(saved.delivery) ?? String(Number(s.delivery) || ""),
-      pays: pays.length ? pays : undefined,
-    });
-    sessionStorage.setItem("pos-open-doc", JSON.stringify({ id: s.id, doc_number: s.doc_number, doc_type: s.doc_type, customer_name: s.customer_name, customer_phone: s.customer_phone, grand_total: s.grand_total, created_at: s.created_at, payload, status: s.status, convert: navigateAway && s.doc_type === "quotation" }));
+    sessionStorage.setItem("pos-open-doc", billingHandoff(s, navigateAway));
     // Opened from Billing's "Other work": edit / convert in a new bill tab next to the open bills.
     if (side) side.openBill();
     else if (navigateAway) navigate({ to: "/pos" });
@@ -242,11 +216,13 @@ function PosInvoicesPage() {
           {sales.map((s) => {
             const doc = saleToDoc(s);
             const isReturn = s.doc_type === "return";
+            const canEdit = txRules({ kind: "sale", id: s.id, number: s.doc_number, docType: s.doc_type, status: s.status }, can, pfOn).edit;
             const isEstimate = s.doc_type === "quotation";
             const cfOk = cf.available && canPushDoc(s) && (cf.isConfirmFlow || s.doc_type === "sale");
             const pushBook = s.doc_type === "sale" ? saleBook(s) : undefined;
             return (
-              <div key={s.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
+              <div key={s.id} title={canEdit ? "Double-click to open and edit" : "Double-click to preview"} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3"
+                onDoubleClick={(e) => { if (!e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest("button, a, input, [role=menu], [role=dialog]")) return; if (canEdit) openInBilling(s, false); else pc.preview(doc, true); }}>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">{s.doc_number}</span>
@@ -292,7 +268,7 @@ function PosInvoicesPage() {
                         {item(s, <Download className="size-4" />, "PDF", () => pc.pdf(doc), false, pf("documents", "PDF download"))}
                         {item(s, <Share2 className="size-4" />, "Share", () => setShare(s), false, pf("documents", "WhatsApp bill sharing"))}
                         {s.doc_type === "sale" && Number(s.balance) > 0 ? item(s, <Wallet className="size-4" />, "Receive Payment", () => setReceive(s), false, pf("documents", "Invoice payment collection")) : null}
-                        {item(s, <Pencil className="size-4" />, "Edit", () => openInBilling(s, false), false, pf("documents", "Edit / cancel invoice"))}
+                        {canEdit ? item(s, <Pencil className="size-4" />, "Edit", () => openInBilling(s, false), false, pf("documents", "Edit / cancel invoice")) : null}
                         {isEstimate ? item(s, <FileInput className="size-4" />, "Convert to Invoice", () => openInBilling(s, true), false, pf("billing", "Estimate conversion")) : null}
                         {s.doc_type === "sale" ? item(s, <Truck className="size-4" />, "Create Shipment", () => setBook(saleBook(s)), false, pf("courier", "Shipment booking")) : null}
                         {cfOk ? item(s, <Send className="size-4" />, cf.label, () => cf.push({ saleId: s.id, label: s.doc_number, book: pushBook }), false, pf("courier", "ConfirmFlow order push")) : null}

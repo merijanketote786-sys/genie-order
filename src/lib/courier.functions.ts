@@ -328,7 +328,7 @@ export const listShipments = createServerFn({ method: "GET" })
   }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
-    const sale = data.payment !== "all" ? "pos_sales!pos_shipments_sale_fk!inner(payment_status, grand_total, balance)" : "pos_sales!pos_shipments_sale_fk(payment_status, grand_total, balance)";
+    const sale = data.payment !== "all" ? "pos_sales!pos_shipments_sale_fk!inner(id, doc_number, doc_type, status, payment_status, grand_total, balance)" : "pos_sales!pos_shipments_sale_fk(id, doc_number, doc_type, status, payment_status, grand_total, balance)";
     const applyFilters = (q: any, withStatus: boolean) => {
       q = q.eq("workspace_id", ws);
       if (data.saleId) q = q.eq("sale_id", data.saleId);

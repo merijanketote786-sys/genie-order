@@ -3,6 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
+import { keepEditDate } from "./keep-edit-date";
+import type { SavedPurchaseRow } from "./saved-docs";
 import { byCreated, byName, fetchAll, fetchNewest, LIST_FIRST, LIST_MAX } from "./fetch-all";
 import { getRequestHeader } from "@tanstack/react-start/server";
 
@@ -262,14 +264,28 @@ export const getPurchaseItems = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as Sb;
-    const [{ data: p }, { data: items }] = await Promise.all([
-      sb.from("purchases").select("id, doc_number, doc_type, status, supplier_id, supplier_name, supplier_bill_no, notes, discount_total, freight").eq("id", data.id).maybeSingle(),
+    const [{ data: p }, { data: items }, { data: pays }] = await Promise.all([
+      sb.from("purchases").select("id, doc_number, doc_type, status, supplier_id, supplier_name, supplier_bill_no, ref_purchase_id, notes, discount_total, freight, grand_total, paid_total, balance, created_at").eq("id", data.id).maybeSingle(),
       sb.from("purchase_items").select("product_id, name, unit, qty, rate, discount, tax_percent, line_total").eq("purchase_id", data.id),
+      sb.from("pos_payments").select("method").eq("purchase_id", data.id).eq("status", "completed").limit(1),
     ]);
-    return { purchase: p as { id: string; doc_number: string; doc_type: string; status: string; supplier_id: string | null; supplier_name: string | null; supplier_bill_no: string | null; notes: string | null; discount_total: number; freight: number } | null, items: ((items ?? []) as any[]).map((i: any): { productId: string | null; name: string; unit: string; qty: number; rate: number; discount: number; taxPercent: number; lineTotal: number } => ({ productId: i.product_id as string | null, name: i.name as string, unit: (i.unit ?? "") as string, qty: Number(i.qty), rate: Number(i.rate), discount: Number(i.discount), taxPercent: Number(i.tax_percent), lineTotal: Number(i.line_total) })) };
+    return { method: (pays?.[0]?.method ?? null) as string | null, purchase: p ? { ...p, discount_total: Number(p.discount_total), freight: Number(p.freight ?? 0), grand_total: Number(p.grand_total), paid_total: Number(p.paid_total), balance: Number(p.balance) } as SavedPurchaseRow : null, items: ((items ?? []) as any[]).map((i: any): { productId: string | null; name: string; unit: string; qty: number; rate: number; discount: number; taxPercent: number; lineTotal: number } => ({ productId: i.product_id as string | null, name: i.name as string, unit: (i.unit ?? "") as string, qty: Number(i.qty), rate: Number(i.rate), discount: Number(i.discount), taxPercent: Number(i.tax_percent), lineTotal: Number(i.line_total) })) };
   });
 
 /* ---------------------------- Sales returns ---------------------------- */
+
+/** One payment as a receipt / voucher, with the day it was made (for reprint, preview and share). */
+export const getPaymentReceipt = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as Sb;
+    const { data: p } = await sb.from("pos_payments").select("id, direction, kind, method, amount, note, created_at, customer_id, supplier_id").eq("id", data.id).maybeSingle();
+    if (!p) throw new Error("Payment not found");
+    const { data: party } = p.customer_id ? await sb.from("customers").select("name, phone").eq("id", p.customer_id).maybeSingle()
+      : p.supplier_id ? await sb.from("suppliers").select("name, phone").eq("id", p.supplier_id).maybeSingle() : { data: null };
+    return { id: p.id as string, direction: p.direction as "in" | "out", method: p.method as string, amount: Number(p.amount), note: (p.note ?? "") as string, createdAt: p.created_at as string, party: (party?.name ?? "") as string, phone: (party?.phone ?? "") as string };
+  });
 
 export const searchSales = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -416,6 +432,12 @@ export const cancelPurchase = createServerFn({ method: "POST" })
     if (error) throw new Error(friendlyDbError(error, "Failed to cancel purchase."));
     return { ok: true };
   });
+
+/** After a purchase edit (new entry saved, old one cancelled): the new entry takes the old one's date. Returns the date it now has. */
+export const keepPurchaseDate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), oldId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => ({ createdAt: (await keepEditDate(context.supabase, "purchase", data.id, data.oldId)) ?? null }));
 
 /** Kisi unpaid/partial sale invoice par seedha payment receive — atomic DB function. */
 export const receiveSalePayment = createServerFn({ method: "POST" })

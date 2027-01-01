@@ -6,7 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { PAY_OPTS, PosSubnav, posInput, rs } from "@/components/pos-subnav";
 import { ALL_DATES, DateRangeFilter, rangeToIso, type DateRange } from "@/components/date-range-filter";
 import { Button } from "@/components/ui/button";
-import { cancelPurchase, cancelPurchaseOrder, convertPurchaseOrder, ensurePurchaseParty, saveSupplier, getPurchaseItems, listProductsLite, listPurchases, listSuppliers, savePurchase, savePurchaseOrder } from "@/lib/business.functions";
+import { cancelPurchase, cancelPurchaseOrder, keepPurchaseDate, convertPurchaseOrder, ensurePurchaseParty, saveSupplier, getPurchaseItems, listProductsLite, listPurchases, listSuppliers, savePurchase, savePurchaseOrder } from "@/lib/business.functions";
 import { LIST_FIRST, LIST_MAX, LIST_STEP } from "@/lib/fetch-all";
 import { listCustomerBalances } from "@/lib/ledger.functions";
 import { isOnline, isQueued, runOrQueue } from "@/lib/offline-sync";
@@ -15,6 +15,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PackagePlus, Trash2, Undo2, Zap, MoreVertical, ReceiptText, Printer, Download, Share2, Pencil, Ban, ClipboardList, ArrowRightLeft } from "lucide-react";
 import { ShareDialog } from "@/components/share-dialog";
 import type { PrintDoc } from "@/lib/print/render";
+import { savedPurchaseToDoc } from "@/lib/saved-docs";
 import { UnitSelect } from "@/components/unit-select";
 import { createPosProduct } from "@/lib/inventory.functions";
 import { useEffect, useMemo, useState, useRef } from "react";
@@ -31,6 +32,8 @@ import { purchaseSaveError } from "@/lib/purchase-save-guard";
 import { filterPurchaseHistory } from "@/lib/purchase-history";
 import { BillingItemList } from "@/components/billing-item-list";
 import { AnchoredMenu } from "@/components/anchored-menu";
+import { usePosAccess } from "@/components/pos-access";
+import { txRules } from "@/lib/tx-rules";
 
 /** History menu actions and the plan switch each one belongs to. */
 const MENU_GATES: Record<string, string> = {
@@ -58,7 +61,7 @@ type Staged = { productId?: string; name: string; isNew: boolean };
 const num = (s: string) => Number(s.replace(/[^\d.]/g, "")) || 0;
 const GRID = "mgrid grid grid-cols-[36px_minmax(200px,2.4fr)_minmax(80px,0.8fr)_minmax(110px,1fr)_minmax(100px,1fr)_minmax(80px,0.8fr)_minmax(70px,0.7fr)_minmax(110px,1fr)_52px] items-center gap-2";
 
-export function PurchasesPage({ embedded, startDocType, initialLines, initialNotes }: { embedded?: boolean; startDocType?: "purchase" | "return" | "order"; initialLines?: Line[]; initialNotes?: string } = {}) {
+export function PurchasesPage({ embedded, startDocType, initialLines, initialNotes, editDocId, onSaved }: { /** Opens this saved document for editing and hides the history. */ editDocId?: string; onSaved?: (doc?: PrintDoc) => void; embedded?: boolean; startDocType?: "purchase" | "return" | "order"; initialLines?: Line[]; initialNotes?: string } = {}) {
   const qc = useQueryClient();
   const pc = usePrintCenter();
   const activeStore = useActiveStore();
@@ -107,13 +110,14 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   const [notes, setNotes] = useState(initialNotes ?? "");
   const [saving, setSaving] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
-  const [editId, setEditId] = useState<{ id: string; number: string } | undefined>();
+  const [editId, setEditId] = useState<{ id: string; number: string; date: string } | undefined>();
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null);
   const [share, setShare] = useState<{ title: string; doc: PrintDoc } | null>(null);
   const [busy, setBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const today = new Date().toLocaleDateString("en-PK");
+  /** Filled further down: an edited entry keeps its own date. */
+  const today = (editId ? new Date(editId.date) : new Date()).toLocaleDateString("en-PK");
 
   const products = prod?.products ?? [];
   const partyOptions = useMemo(() => {
@@ -139,6 +143,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   const isOrder = docType === "order";
   // Plan switches: a document type that is off cannot stay selected.
   const pfOn = usePlanOn();
+  const { can } = usePosAccess();
   const typeOn = { purchase: pfOn("purchases", "New purchase"), order: pfOn("purchases", "Purchase orders"), return: pfOn("purchases", "Purchase returns") };
   useEffect(() => {
     if (typeOn[docType]) return;
@@ -214,17 +219,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
   };
 
   type Hist = NonNullable<typeof hist>["purchases"][number];
-  const loadDoc = async (p: Hist): Promise<PrintDoc> => {
-    const r = await getPurchaseItems({ data: { id: p.id } });
-    return {
-      kind: "purchase", id: p.id, title: p.doc_type === "order" ? "Purchase Order" : p.doc_type === "purchase" ? "Purchase Invoice" : "Purchase Return", number: p.doc_number, date: p.created_at,
-       party: p.supplier_name ? { label: "Party", name: p.supplier_name } : undefined,
-      lines: r.items.map((i) => ({ name: i.name, unit: i.unit, qty: i.qty, rate: i.rate, discount: i.discount, taxPct: i.taxPercent, total: i.lineTotal })),
-      meta: p.supplier_bill_no ? [["Supplier bill #", p.supplier_bill_no]] : undefined,
-      totals: [...(p.discount_total ? [{ label: "Discount", value: -p.discount_total }] : []), ...(p.freight ? [{ label: "Bilty / transport", value: p.freight }] : []), { label: "Grand Total", value: p.grand_total, bold: true }],
-      payments: p.doc_type !== "order" && p.paid_total ? [{ method: "Paid", amount: p.paid_total }] : [], paid: p.doc_type === "order" ? 0 : p.paid_total, balance: p.doc_type === "order" ? 0 : p.balance, notes: p.notes ?? undefined,
-    } as PrintDoc;
-  };
+  const loadDoc = async (p: Hist): Promise<PrintDoc> => savedPurchaseToDoc(p, (await getPurchaseItems({ data: { id: p.id } })).items);
   const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { toast.error(e instanceof Error ? e.message : "Action failed"); } finally { setBusy(false); } };
   const refreshAll = () => ["purchases", "suppliers", "products", "products-lite"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const doShare = (p: Hist) => run(async () => {
@@ -235,11 +230,35 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
     const r = await getPurchaseItems({ data: { id: p.id } });
     setDocType(p.doc_type === "return" ? "return" : p.doc_type === "order" ? "order" : "purchase"); setSelectedParty(p.supplier_id ? { id: p.supplier_id, source: "supplier", name: p.supplier_name || "Party" } : null); setPartySearch(p.supplier_name ?? ""); setRefId(p.doc_type === "return" ? p.ref_purchase_id ?? undefined : undefined); setRefOrderId(undefined);
     setLines(r.items.map((i) => ({ productId: i.productId ?? undefined, name: i.name, unit: i.unit, qty: String(i.qty), rate: p.doc_type === "order" && !i.rate ? "" : String(i.rate), discount: i.discount ? String(i.discount) : "", tax: String(i.taxPercent), batch: "", expiry: "" })));
-    setDiscount(p.discount_total ? String(p.discount_total) : ""); setFreight(p.freight ? String(p.freight) : ""); setBillNo(p.supplier_bill_no ?? ""); setPaid(String(p.paid_total)); setNotes(p.notes ?? "");
-    setEditId({ id: p.id, number: p.doc_number });
+    setDiscount(p.discount_total ? String(p.discount_total) : ""); setFreight(p.freight ? String(p.freight) : ""); setBillNo(p.supplier_bill_no ?? ""); setPaid(String(p.paid_total)); if (r.method) setMethod(r.method); setNotes(p.notes ?? "");
+    setEditId({ id: p.id, number: p.doc_number, date: p.created_at });
     window.scrollTo({ top: 0, behavior: "smooth" });
     toast.message(`Editing ${p.doc_number} — saving will replace the old entry`);
   });
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (!editDocId || openedRef.current) return;
+    openedRef.current = true;
+    void run(async () => {
+      const { purchase: p } = await getPurchaseItems({ data: { id: editDocId } });
+      if (!p) throw new Error("Purchase not found");
+      if (p.status === "cancelled" || p.status === "converted") throw new Error(`${p.doc_number} is ${p.status} and cannot be edited`);
+      await doEdit(p as unknown as Hist);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editDocId]);
+  /** Replaces the old entry after an edit; the new one keeps the old one's date. Returns the date to print. */
+  const replaceOld = async (old: { id: string; number: string }, newId: string | undefined, newNumber: string, what: string, cancel: () => Promise<unknown>): Promise<Date> => {
+    try {
+      await cancel();
+      const kept = newId ? await keepPurchaseDate({ data: { id: newId, oldId: old.id } }) : null;
+      if (kept?.createdAt) return new Date(kept.createdAt);
+    } catch (ce) {
+      toast.error(`Saved as ${newNumber}. Please check ${what} ${old.number} in the list: cancel it if it is still there.`);
+      console.error("replace after edit failed", ce);
+    }
+    return new Date();
+  };
   const doCancel = async (p: Hist) => {
     const reason = await askReason(`Cancel ${p.doc_number}? Reason (optional):`);
     if (reason === null) return;
@@ -304,20 +323,13 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
         const out = await runOrQueue<Awaited<ReturnType<typeof savePurchaseOrder>>>("purchaseOrder", orderData as unknown as Record<string, unknown>, { label: "Purchase order" });
         const r = isQueued(out) ? { number: out.number, total: Math.round(total * 100) / 100 } : out;
         if (isQueued(out)) toast.info(`Offline — ${out.number} saved on this device, will sync when internet returns`);
-        if (editId) {
-          try {
-            await cancelPurchaseOrder({ data: { id: editId.id, reason: "Edited — replaced by a new order" } });
-          } catch (ce) {
-            toast.error(`New order saved as ${r.number}, but the old order ${editId.number} could not be cancelled — cancel it manually from the list.`);
-            console.error("cancel after order edit failed", ce);
-          }
-        }
+        const docDate = editId ? await replaceOld(editId, isQueued(out) ? undefined : out.id, r.number, "old order", () => cancelPurchaseOrder({ data: { id: editId.id, reason: "Edited — replaced by a new order" } })) : new Date();
         opRef.current = newRef();
         setEditId(undefined);
         toast.success(`Purchase order saved: ${r.number}${r.total ? ` — ${rs(r.total)}` : ""}`);
         const savedId = isQueued(out) ? undefined : (out as { id?: string }).id;
         const orderDoc = {
-          kind: "purchase", id: savedId, title: "Purchase Order", number: r.number, date: new Date(),
+          kind: "purchase", id: savedId, title: "Purchase Order", number: r.number, date: docDate,
           party: resolved?.name ? { label: "Party", name: resolved.name } : undefined,
           lines: valid.map((l) => ({ name: l.name, unit: l.unit, qty: num(l.qty), rate: num(l.rate), discount: num(l.discount), taxPct: num(l.tax), total: lineTotal(l) })),
           meta: billNo.trim() ? [["Supplier bill #", billNo.trim()]] : undefined,
@@ -326,9 +338,9 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
         } as PrintDoc;
         const savedHist = savedId ? ({
           id: savedId, doc_number: r.number, doc_type: "order", status: "open", supplier_id: resolved?.id ?? null, supplier_name: resolved?.name ?? "",
-          discount_total: num(discount), freight: num(freight), supplier_bill_no: billNo.trim() || null, notes: notes || null, paid_total: 0, balance: 0, grand_total: r.total, created_at: new Date().toISOString(), ref_purchase_id: null,
+          discount_total: num(discount), freight: num(freight), supplier_bill_no: billNo.trim() || null, notes: notes || null, paid_total: 0, balance: 0, grand_total: r.total, created_at: docDate.toISOString(), ref_purchase_id: null,
         } as unknown as Hist) : null;
-        pc.preview(orderDoc, false, savedHist ? [
+        if (onSaved) onSaved(orderDoc); else pc.preview(orderDoc, false, savedHist ? [
           { label: "Edit", icon: <Pencil className="size-4" />, onClick: () => doEdit(savedHist) },
           { label: "Cancel order", icon: <Ban className="size-4" />, danger: true, onClick: () => doCancel(savedHist) },
         ] : undefined);
@@ -350,26 +362,20 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
       const out = await runOrQueue<Awaited<ReturnType<typeof savePurchase>>>("purchase", purchaseData as unknown as Record<string, unknown>, { label: docType === "purchase" ? "Purchase" : "Purchase return" });
       const r = isQueued(out) ? { number: out.number, total: Math.round(total * 100) / 100 } : out;
       if (isQueued(out)) toast.info(`Offline — ${out.number} saved on this device, will sync when internet returns`);
-      if (editId) {
-        try {
-          await cancelPurchase({ data: { id: editId.id, reason: "Edited — replaced by a new entry" } });
-        } catch (ce) {
-          toast.error(`New entry saved as ${r.number}, but the old entry ${editId.number} could not be cancelled — cancel it manually from the list.`);
-          console.error("cancel after edit failed", ce);
-        }
-      }
+      const docDate = editId ? await replaceOld(editId, isQueued(out) ? undefined : out.id, r.number, "old entry", () => cancelPurchase({ data: { id: editId.id, reason: "Edited — replaced by a new entry" } })) : new Date();
       opRef.current = newRef();
       setEditId(undefined);
       toast.success(`${docType === "purchase" ? "Purchase" : "Purchase return"} saved: ${r.number} — ${rs(r.total)}`);
       const supName = selectedParty?.name ?? resolved?.name;
-      pc.afterSave({
-        kind: "purchase", title: docType === "purchase" ? "Purchase Invoice" : "Purchase Return", number: r.number, date: new Date(),
+      const printed: PrintDoc = {
+        kind: "purchase", title: docType === "purchase" ? "Purchase Invoice" : "Purchase Return", number: r.number, date: docDate,
          party: supName ? { label: "Party", name: supName } : undefined,
         lines: valid.map((l) => ({ name: l.name, unit: l.unit, qty: num(l.qty), rate: num(l.rate), discount: num(l.discount), taxPercent: num(l.tax), total: lineTotal(l) })),
         meta: billNo.trim() ? [["Supplier bill #", billNo.trim()]] : undefined,
         totals: [...(num(discount) ? [{ label: "Discount", value: -num(discount) }] : []), ...(num(freight) ? [{ label: "Bilty / transport", value: num(freight) }] : []), { label: "Grand Total", value: r.total, bold: true }],
         payments: paidNum ? [{ method, amount: paidNum }] : [], paid: paidNum, balance: Math.max(0, r.total - paidNum), notes: notes || undefined,
-      }, "purchase");
+      };
+      if (onSaved) onSaved(printed); else pc.afterSave(printed, "purchase");
       reset();
       ["purchases", "suppliers", "customer-balances", "products", "products-lite"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Purchase could not be saved. Please try again."); } finally { lockRef.current = false; setSaving(false); }
@@ -511,7 +517,7 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
           </div>
         </section>
 
-        <section data-pf={pf("purchases", "Purchase history")} className="rounded-xl border border-border bg-card p-3">
+        <section hidden={!!editDocId} data-pf={pf("purchases", "Purchase history")} className="rounded-xl border border-border bg-card p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-bold text-foreground">Purchase history</p>
             <DateRangeFilter value={range} onChange={(r) => { setRange(r); setLimit(LIST_FIRST); }} />
@@ -530,7 +536,8 @@ export function PurchasesPage({ embedded, startDocType, initialLines, initialNot
                <thead><tr className="text-left text-xs text-muted-foreground"><th>No.</th><th>Type</th><th>Party</th><th>Total</th><th>Paid</th><th>Balance</th><th>Date</th><th /></tr></thead>
               <tbody>
                 {histRows.map((p) => (
-                  <tr key={p.id} className="border-t border-border">
+                  <tr key={p.id} className="border-t border-border" title="Double-click to open and edit"
+                    onDoubleClick={(e) => { if (!e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest("button, [role=menu]")) return; if (txRules({ kind: "purchase", id: p.id, number: p.doc_number, docType: p.doc_type, status: p.status }, can, pfOn).edit) void doEdit(p); else void run(async () => pc.preview(await loadDoc(p), true)); }}>
                     <td className="py-1.5 font-semibold">{p.doc_number}</td><td>{p.doc_type === "order" ? (p.status === "converted" ? "Order → Purchase" : "Order") : p.doc_type === "purchase" ? "Purchase" : "Return"}</td><td>{p.supplier_name}</td>
                     <td>{rs(p.grand_total)}</td><td>{rs(p.paid_total)}</td><td>{rs(p.balance)}</td><td className="text-xs">{new Date(p.created_at).toLocaleString("en-PK")}</td>
                     <td className="relative text-right">

@@ -1,3 +1,4 @@
+import { packTx } from "./tx-rules";
 import type { ReportId, ReportResult, ReportRow } from "./report-catalog";
 
 // Database rows stay on the server; this pure calculator is also tested independently.
@@ -26,14 +27,18 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
   const saleMap = new Map(sales.map(d => [d.id, d]));
   const purchaseMap = new Map(purchases.map(d => [d.id, d]));
   const sign = (d: SourceRow) => d.doc_type === "return" ? -1 : 1;
-  const docRows = (ds: SourceRow[], side: string) => ds.map(d => ({ date: day(d.created_at), document: d.doc_number, type: d.doc_type === "return" ? `${side} return` : side, party: d.customer_name || d.supplier_name || "Walk-in", status: d.status, store: stores.get(movementStore.get(d.id)) ?? "Unassigned", amount: round(sign(d) * num(d.grand_total)), tax: round(sign(d) * num(d.tax_total)), discount: round(sign(d) * num(d.discount_total)), paid: round(sign(d) * num(d.paid_total)), balance: round(sign(d) * num(d.balance)), revenue: round(sign(d) * (num(d.grand_total) - num(d.tax_total))), cost: round(sign(d) * num(d.cost_total)), profit: round(sign(d) * (num(d.grand_total) - num(d.tax_total) - num(d.cost_total))) }));
+  // Hidden field: lets the screen offer edit, cancel, reprint, preview and share on a row. Never a column.
+  const docTx = (d: SourceRow) => packTx({ kind: "supplier_id" in d || "supplier_name" in d ? "purchase" : "sale", id: d.id, number: d.doc_number, docType: d.doc_type, status: d.status });
+  const payTx = (p: SourceRow) => packTx({ kind: "payment", id: p.id, number: "this payment", standalone: !p.sale_id && !p.purchase_id });
+  const otherTx = (e: SourceRow, docType: "expense" | "entry") => packTx({ kind: "other", id: e.id, number: docType === "expense" ? "this expense" : "this entry", docType });
+  const docRows = (ds: SourceRow[], side: string) => ds.map(d => ({ _tx: docTx(d), date: day(d.created_at), document: d.doc_number, type: d.doc_type === "return" ? `${side} return` : side, party: d.customer_name || d.supplier_name || "Walk-in", status: d.status, store: stores.get(movementStore.get(d.id)) ?? "Unassigned", amount: round(sign(d) * num(d.grand_total)), tax: round(sign(d) * num(d.tax_total)), discount: round(sign(d) * num(d.discount_total)), paid: round(sign(d) * num(d.paid_total)), balance: round(sign(d) * num(d.balance)), revenue: round(sign(d) * (num(d.grand_total) - num(d.tax_total))), cost: round(sign(d) * num(d.cost_total)), profit: round(sign(d) * (num(d.grand_total) - num(d.tax_total) - num(d.cost_total))) }));
   const lineRows = (items: SourceRow[], docs: Map<string, SourceRow>, side: string, parent: string) => items.filter(i => docs.has(i[parent]) && itemMatches(i)).map(i => {
     const d = docs.get(i[parent]) ?? {}; const sg = sign(d);
     const total = num(i.line_total) - num(i.tax_amount);
     const linesTotal = num(d.subtotal) || 1;
     const itemDiscounts = parent === "sale_id" ? items.filter(x=>x[parent] === d.id).reduce((n,x)=>n+num(x.discount),0) : 0;
     const allocation = Math.max(0,num(d.discount_total)-itemDiscounts) * total / linesTotal;
-    return { date: day(d.created_at), document: d.doc_number, type: d.doc_type === "return" ? `${side} return` : side, party: d.customer_name || d.supplier_name || "Walk-in", item: clean(i.name), category: products.get(i.product_id)?.category || "Uncategorized", unit: i.unit || "", qty: sg * num(i.qty), stockQty: sg * num(i.stock_qty ?? i.qty), rate: num(i.rate), amount: round(sg * num(i.line_total)), revenue: round(sg * (total - allocation)), cost: round(sg * num(i.cost)), profit: round(sg * (total - allocation - num(i.cost))), discount: round(sg * (num(i.discount) + allocation)), tax: round(sg * num(i.tax_amount)), taxRate: num(i.tax_percent), batch: i.batch || "", expiry: i.expiry || "" };
+    return { _tx: docTx(d), date: day(d.created_at), document: d.doc_number, type: d.doc_type === "return" ? `${side} return` : side, party: d.customer_name || d.supplier_name || "Walk-in", item: clean(i.name), category: products.get(i.product_id)?.category || "Uncategorized", unit: i.unit || "", qty: sg * num(i.qty), stockQty: sg * num(i.stock_qty ?? i.qty), rate: num(i.rate), amount: round(sg * num(i.line_total)), revenue: round(sg * (total - allocation)), cost: round(sg * num(i.cost)), profit: round(sg * (total - allocation - num(i.cost))), discount: round(sg * (num(i.discount) + allocation)), tax: round(sg * num(i.tax_amount)), taxRate: num(i.tax_percent), batch: i.batch || "", expiry: i.expiry || "" };
   });
   const saleLines = lineRows(s.saleItems, saleMap, "Sale", "sale_id");
   const purchaseLines = lineRows(s.purchaseItems, purchaseMap, "Purchase", "purchase_id");
@@ -51,11 +56,11 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
     return result(rows, id === "bill-profit" ? ["date","document","party","revenue","cost","profit"] : id === "discount" ? ["date","document","type","party","discount"] : ["date","document","type","party","store","amount","tax","paid","balance"], id === "bill-profit" ? ["revenue","cost","profit"] : id === "discount" ? ["discount"] : ["amount","tax","paid","balance"]);
   }
   if (["party-profit","item-profit","party-items","item-party","party-sales","category-sales","item-discount","tax-rates","item-detail"].includes(id)) {
-    const dims = id === "party-profit" ? ["party"] : id === "item-profit" || id === "item-discount" ? ["item","unit"] : id === "category-sales" ? ["category","type"] : id === "tax-rates" ? ["type","taxRate"] : id === "party-sales" ? ["party","type"] : id === "item-detail" ? ["date","document","type","party","item","unit"] : id === "item-party" ? ["item","unit","party","type"] : ["party","item","unit","type"];
+    const dims = id === "party-profit" ? ["party"] : id === "item-profit" || id === "item-discount" ? ["item","unit"] : id === "category-sales" ? ["category","type"] : id === "tax-rates" ? ["type","taxRate"] : id === "party-sales" ? ["party","type"] : id === "item-detail" ? ["_tx","date","document","type","party","item","unit"] : id === "item-party" ? ["item","unit","party","type"] : ["party","item","unit","type"];
     const values = id.includes("profit") ? ["revenue","cost","profit"] : id === "item-discount" ? ["discount"] : id === "tax-rates" ? ["revenue","tax"] : ["qty","amount"];
     if (id.includes("profit")) notes.push("Gross margin uses saved costs and proportional bill discounts; no current product-price substitution or operating-expense allocation.");
     if (values.includes("qty")) notes.push("Quantities are in each displayed item's saved unit; mixed units must not be added together.");
-    return result(group(id.includes("profit") || id === "item-discount" ? saleLines : lines, dims, values), [...dims,...values], values.filter(k => k !== "qty"));
+    return result(group(id.includes("profit") || id === "item-discount" ? saleLines : lines, dims, values), [...dims.filter(k => k !== "_tx"),...values], values.filter(k => k !== "qty"));
   }
   if (id === "party-top-sales" || id === "party-top-purchases") {
     const selling = id === "party-top-sales";
@@ -85,7 +90,7 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
       const salesmanId = String(d.salesman_id || d.created_by || "");
       const person = people.get(salesmanId);
       const rate = d.commission_pct != null ? num(d.commission_pct) : num(person?.pct);
-      return { salesmanId, salesman: String(person?.name || d.salesman_name || "Unassigned"), date: r.date, document: r.document, type: r.type, party: r.party, revenue: r.revenue, profit: r.profit, rate, commission: round(r.profit * rate / 100), bills: d.doc_type === "return" ? 0 : 1, returns: d.doc_type === "return" ? 1 : 0 };
+      return { salesmanId, salesman: String(person?.name || d.salesman_name || "Unassigned"), _tx: r._tx, date: r.date, document: r.document, type: r.type, party: r.party, revenue: r.revenue, profit: r.profit, rate, commission: round(r.profit * rate / 100), bills: d.doc_type === "return" ? 0 : 1, returns: d.doc_type === "return" ? 1 : 0 };
     }).filter(r => !f.salesman || r.salesmanId === f.salesman);
     notes.push("Commission = bill profit (sale excluding tax minus saved cost) x the salesman's percentage saved with the bill; bills saved before a percentage was set use today's percentage. Returns and loss-making bills reduce commission. Cancelled bills and estimates are excluded.");
     const labels: Record<string, string> = { revenue: "Sale (excl. tax)", rate: "Commission %", bills: "Bills", returns: "Returns", paid: "Paid", balance: "Balance to pay" };
@@ -105,26 +110,26 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
     return relabel(result(rows, ["salesman", "bills", "returns", "revenue", "profit", "rate", "commission", "paid", "balance"], ["revenue", "profit", "commission", "paid", "balance"]));
   }
   if (id === "tax") return result([...docRows(sales,"Sale"),...docRows(purchases,"Purchase")], ["date","document","type","party","revenue","tax","amount"], ["tax"]);
-  const expenseRows = s.expenses.filter(e => e.status === "completed" && inPeriod(e.expense_date) && (!f.storeId || e.store_id === f.storeId) && (!f.category || e.category === f.category) && (!f.method || e.method === f.method)).map(e => ({ date: e.expense_date, category: e.category, item: e.description || e.category, method: e.method, store: stores.get(e.store_id) || "Unassigned", amount: num(e.amount) }));
+  const expenseRows = s.expenses.filter(e => e.status === "completed" && inPeriod(e.expense_date) && (!f.storeId || e.store_id === f.storeId) && (!f.category || e.category === f.category) && (!f.method || e.method === f.method)).map(e => ({ _tx: otherTx(e, "expense"), date: e.expense_date, category: e.category, item: e.description || e.category, method: e.method, store: stores.get(e.store_id) || "Unassigned", amount: num(e.amount) }));
   if (id.startsWith("expense") || id === "expenses") { const dims = id === "expense-category" ? ["category"] : ["item","category"]; return id === "expenses" ? result(expenseRows,["date","category","item","store","method","amount"],["amount"]) : result(group(expenseRows,dims,["amount"]),[...dims,"amount"],["amount"]); }
   const cashAll = s.cash.filter(e => e.status === "completed" && beforeEnd(e.entry_date) && (!f.method || e.method === f.method));
   if (id.startsWith("income")) {
     notes.push("Other income includes only Day Book entries explicitly categorized Other income; capital, loans and internal transfers are excluded. Item is the saved description, not a stock item.");
-    const rows = cashAll.filter(e => e.category === "Other income" && e.direction === "in" && inPeriod(e.entry_date)).map(e => ({ date: e.entry_date, category: e.category, item: e.note || e.category, party: e.party || "", method: e.method, amount: num(e.amount) }));
+    const rows = cashAll.filter(e => e.category === "Other income" && e.direction === "in" && inPeriod(e.entry_date)).map(e => ({ _tx: otherTx(e, "entry"), date: e.entry_date, category: e.category, item: e.note || e.category, party: e.party || "", method: e.method, amount: num(e.amount) }));
     return id === "income" ? result(rows,["date","category","item","party","method","amount"],["amount"]) : result(group(rows,[id === "income-category" ? "category" : "item"],["amount"]),[id === "income-category" ? "category" : "item","amount"],["amount"]);
   }
   if (id === "loans") {
     notes.push("Recorded loan cash statement only: Loan received and Loan repaid Day Book entries. Interest, fees and repayment schedules are not separately tracked.");
     const entries = cashAll.filter(e => ["Loan received","Loan repaid"].includes(e.category) && (!f.party || e.party === f.party)).sort((a,b) => a.entry_date.localeCompare(b.entry_date) || a.created_at.localeCompare(b.created_at));
     const balances = new Map<string,number>(); const rows: ReportRow[] = []; const opened = new Set<string>();
-    for (const e of entries) { const party = e.party || "Unassigned lender"; if(inPeriod(e.entry_date) && !opened.has(party)) { rows.push({date:f.from,party,type:"Opening balance",received:0,repaid:0,balance:balances.get(party) ?? 0,note:""}); opened.add(party); } const delta = (e.category === "Loan received" ? 1 : -1) * num(e.amount); const balance = round((balances.get(party) ?? 0) + delta); balances.set(party,balance); if (inPeriod(e.entry_date)) rows.push({ date:e.entry_date,party,type:e.category,received:delta > 0 ? delta : 0,repaid:delta < 0 ? -delta : 0,balance,note:e.note || "" }); }
+    for (const e of entries) { const party = e.party || "Unassigned lender"; if(inPeriod(e.entry_date) && !opened.has(party)) { rows.push({date:f.from,party,type:"Opening balance",received:0,repaid:0,balance:balances.get(party) ?? 0,note:""}); opened.add(party); } const delta = (e.category === "Loan received" ? 1 : -1) * num(e.amount); const balance = round((balances.get(party) ?? 0) + delta); balances.set(party,balance); if (inPeriod(e.entry_date)) rows.push({ _tx:otherTx(e, "entry"),date:e.entry_date,party,type:e.category,received:delta > 0 ? delta : 0,repaid:delta < 0 ? -delta : 0,balance,note:e.note || "" }); }
     for(const [party,balance] of balances) if(!opened.has(party)) rows.push({date:f.from,party,type:"Opening balance",received:0,repaid:0,balance,note:""});
     return result(rows,["date","party","type","received","repaid","balance","note"],["received","repaid"]);
   }
   if (id === "orders" || id === "order-items") {
     notes.push("Sales estimates and purchase orders only; not counted as sales, purchases, stock or profit. Historical orders/estimates do not retain a store, so this report is firm-wide.");
     const orders = [...s.sales.filter(d => d.doc_type === "quotation"), ...s.purchases.filter(d => d.doc_type === "order")].filter(d => inPeriod(d.created_at) && partyMatches(d.customer_id ? `c:${d.customer_id}` : d.supplier_id ? `s:${d.supplier_id}` : ""));
-    if (id === "orders") return result(orders.map(d => ({date:day(d.created_at),document:d.doc_number,type:d.doc_type === "order" ? "Purchase order" : "Sales estimate",party:d.customer_name || d.supplier_name || "Walk-in",status:d.status,amount:num(d.grand_total)})),["date","document","type","party","status","amount"],["amount"]);
+    if (id === "orders") return result(orders.map(d => ({_tx:docTx(d),date:day(d.created_at),document:d.doc_number,type:d.doc_type === "order" ? "Purchase order" : "Sales estimate",party:d.customer_name || d.supplier_name || "Walk-in",status:d.status,amount:num(d.grand_total)})),["date","document","type","party","status","amount"],["amount"]);
     const sm = new Map(orders.filter(d => d.doc_type === "quotation").map(d => [d.id,d])); const pm = new Map(orders.filter(d => d.doc_type === "order").map(d => [d.id,d]));
     return result([...lineRows(s.saleItems,sm,"Sales estimate","sale_id"),...lineRows(s.purchaseItems,pm,"Purchase order","purchase_id")],["date","document","type","party","item","unit","qty","rate","amount"],["amount"]);
   }
@@ -155,18 +160,18 @@ export function buildReport(id: ReportId, s: ReportSources, f: ReportFilter): Re
     for (const p of parties) {
       let balance = f.storeId ? 0 : num(p.opening_balance);
       const docs = p.role === "Customer" ? salesAll.filter(d => d.customer_id === p.id) : purchasesAll.filter(d => d.supplier_id === p.id);
-      const events = [...docs.map(d => ({date:d.created_at,reference:d.doc_number,type:d.doc_type,charge:sign(d)*num(d.grand_total),payment:0})),...paymentAll.filter(x => p.role === "Customer" ? x.customer_id === p.id : x.supplier_id === p.id).map(x => ({date:x.created_at,reference:x.note || "",type:x.kind,charge:0,payment:(p.role === "Customer" ? x.direction === "in" : x.direction === "out") ? num(x.amount) : -num(x.amount)}))].sort((a,b) => a.date.localeCompare(b.date));
+      const events = [...docs.map(d => ({_tx:docTx(d),date:d.created_at,reference:d.doc_number,type:d.doc_type,charge:sign(d)*num(d.grand_total),payment:0})),...paymentAll.filter(x => p.role === "Customer" ? x.customer_id === p.id : x.supplier_id === p.id).map(x => ({_tx:payTx(x),date:x.created_at,reference:x.note || "",type:x.kind,charge:0,payment:(p.role === "Customer" ? x.direction === "in" : x.direction === "out") ? num(x.amount) : -num(x.amount)}))].sort((a,b) => a.date.localeCompare(b.date));
       let opening = balance; let charge = 0; let payment = 0;
-      for (const e of events) { balance = round(balance+e.charge-e.payment); if (day(e.date) < f.from) opening = balance; else { charge += e.charge; payment += e.payment; if (id === "party-statement") rows.push({date:day(e.date),party:p.name || p.phone || "Party",role:p.role,reference:e.reference,type:e.type,charge:e.charge,payment:e.payment,balance}); } }
+      for (const e of events) { balance = round(balance+e.charge-e.payment); if (day(e.date) < f.from) opening = balance; else { charge += e.charge; payment += e.payment; if (id === "party-statement") rows.push({_tx:e._tx,date:day(e.date),party:p.name || p.phone || "Party",role:p.role,reference:e.reference,type:e.type,charge:e.charge,payment:e.payment,balance}); } }
       if (id === "parties") rows.push({party:p.name || p.phone || "Party",phone:p.phone || "",role:p.role,opening,charge:round(charge),payment:round(payment),balance});
       else rows.push({date:f.from,party:p.name || p.phone || "Party",role:p.role,reference:"Opening balance",type:"Opening",charge:0,payment:0,balance:opening});
     }
     return result(id === "party-statement" ? rows.sort((a,b) => String(a.party).localeCompare(String(b.party)) || String(a.date).localeCompare(String(b.date)) || (a.type === "Opening" ? -1 : 1)) : rows,id === "parties" ? ["party","phone","role","opening","charge","payment","balance"] : ["date","party","role","reference","type","charge","payment","balance"]);
   }
   const flowRows: ReportRow[] = [
-    ...paymentAll.map(p => ({date:day(p.created_at),type:p.kind,party:p.note || "",method:p.method,received:p.direction === "in" ? num(p.amount) : 0,paid:p.direction === "out" ? num(p.amount) : 0,activity:"Operating"})),
-    ...s.expenses.filter(e => e.status === "completed" && beforeEnd(e.expense_date) && (!f.storeId || e.store_id === f.storeId) && (!f.method || e.method === f.method)).map(e => ({date:e.expense_date,type:`Expense: ${e.category}`,party:e.description || "",method:e.method,received:0,paid:num(e.amount),activity:"Operating"})),
-    ...(!f.storeId ? cashAll : []).filter(e => id !== "cashflow" || !["Cash from bank","Cash to bank"].includes(e.category)).map(e => ({date:e.entry_date,type:e.category,party:e.party || "",method:e.method,received:e.direction === "in" ? num(e.amount) : 0,paid:e.direction === "out" ? num(e.amount) : 0,activity:["Loan received","Loan repaid","Owner capital","Owner drawing"].includes(e.category) ? "Financing" : "Operating"})),
+    ...paymentAll.map(p => ({_tx:payTx(p),date:day(p.created_at),type:p.kind,party:p.note || "",method:p.method,received:p.direction === "in" ? num(p.amount) : 0,paid:p.direction === "out" ? num(p.amount) : 0,activity:"Operating"})),
+    ...s.expenses.filter(e => e.status === "completed" && beforeEnd(e.expense_date) && (!f.storeId || e.store_id === f.storeId) && (!f.method || e.method === f.method)).map(e => ({_tx:otherTx(e, "expense"),date:e.expense_date,type:`Expense: ${e.category}`,party:e.description || "",method:e.method,received:0,paid:num(e.amount),activity:"Operating"})),
+    ...(!f.storeId ? cashAll : []).filter(e => id !== "cashflow" || !["Cash from bank","Cash to bank"].includes(e.category)).map(e => ({_tx:otherTx(e, "entry"),date:e.entry_date,type:e.category,party:e.party || "",method:e.method,received:e.direction === "in" ? num(e.amount) : 0,paid:e.direction === "out" ? num(e.amount) : 0,activity:["Loan received","Loan repaid","Owner capital","Owner drawing"].includes(e.category) ? "Financing" : "Operating"})),
   ].sort((a,b) => String(a.date).localeCompare(String(b.date)));
   if (id === "cashflow" || id === "daybook" || id === "transactions") {
     notes.push("Cash movements use completed payments, expenses and manual entries, not invoice totals. Internal cash/bank transfers are excluded from combined cashflow. Unattributed standalone payments/manual entries are omitted under a concrete store.");

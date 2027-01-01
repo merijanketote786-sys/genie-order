@@ -4,22 +4,20 @@ import { ContactPickButton } from "@/components/contact-pick-button";
 // Combined parties browser: sales and purchase records shown together by phone.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { BarChart3, FileText, MoreVertical, Pencil, Scale, Trash2, UserPlus, Wallet, X } from "lucide-react";
+import { BarChart3, FileText, Pencil, Scale, UserPlus, Wallet } from "lucide-react";
 import { PartyProductReport } from "@/components/party-product-report";
 import { usePrintCenter } from "@/components/print-center";
 import { getCustomerLedger, getPartyStatementItems, listCustomerBalances, saveCustomerAccount } from "@/lib/ledger.functions";
-import { cancelDoc, deletePartyPayment, getPurchaseItems, getSupplierLedger, listSuppliers, partyPayment, saveSupplier } from "@/lib/business.functions";
-import { getSaleForEdit } from "@/lib/pos.functions";
+import { getSupplierLedger, listSuppliers, partyPayment, saveSupplier } from "@/lib/business.functions";
+import { ledgerTx } from "@/lib/tx-rules";
+import { useTxActions } from "@/components/tx-actions";
 import { saveParty } from "@/lib/records.functions";
 import { editPosPartyDetails, getPosPartyDetails } from "@/lib/pos-party.functions";
 import { usePosAccess } from "@/components/pos-access";
 import { rs } from "@/components/pos-subnav";
 import { newRef } from "@/lib/pos-errors";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PosPage } from "@/routes/_authenticated/pos";
 import { toast } from "sonner";
-import { askReason } from "@/lib/ask-reason";
 import { paymentReferenceNote } from "@/lib/payment-reference";
 
 export type Party = { key: string; name: string; phone: string; kind: string; balance: number; customerId?: string; supplierId?: string; address?: string };
@@ -242,83 +240,9 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   const ledgerOpening = r2(Number(cl.data?.opening ?? 0) - Number(sl.data?.opening ?? 0));
   const ledgerLoading = (sel?.customerId && cl.isLoading) || (sel?.supplierId && sl.isLoading);
 
-  // Transaction open / edit / delete
-  const [txBusy, setTxBusy] = useState(false);
-  const [editSale, setEditSale] = useState(false);
-
-  const refreshLedger = () =>
-    Promise.all(["customer-balances", "suppliers", "party-ledger-c", "party-ledger-s", "pos-dashboard", "pos-sales"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
-
-  const openEditSale = async (r: Row) => {
-    setTxBusy(true);
-    try {
-      const { sale: s } = await getSaleForEdit({ data: { id: r.id } });
-      const cart = s.items.map((i: any, idx: number) => ({ key: `conv-${s.id}-${idx}`, name: i.name, unit: i.unit ?? "pcs", rateType: "custom", price: Number(i.rate), qty: Number(i.qty), discount: Number(i.discount), taxPercent: Number(i.tax_percent), sku: i.sku ?? undefined, note: i.note ?? undefined }));
-      const payload = JSON.stringify({ cart, notes: s.notes ?? "", customerName: s.customer_name ?? "", customerPhone: s.customer_phone ?? "", delivery: String(Number(s.delivery) || "") });
-      sessionStorage.setItem("pos-open-doc", JSON.stringify({ id: s.id, doc_number: s.doc_number, doc_type: s.doc_type, customer_name: s.customer_name, customer_phone: s.customer_phone, grand_total: s.grand_total, created_at: s.created_at, payload, status: s.status }));
-      setEditSale(true);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Invoice could not be opened"); }
-    setTxBusy(false);
-  };
-
-  const previewPurchase = async (r: Row) => {
-    setTxBusy(true);
-    try {
-      const { purchase, items } = await getPurchaseItems({ data: { id: r.id } });
-      pc.preview({
-        kind: "pos", title: r.kind, number: purchase?.doc_number ?? r.ref, date: new Date(r.date),
-        party: { label: "Party", name: purchase?.supplier_name ?? sel?.name ?? "", phone: sel?.phone ?? "" },
-        lines: items.map((i) => ({ name: i.name, unit: i.unit || undefined, qty: i.qty, rate: i.rate, discount: i.discount, taxPct: i.taxPercent, total: r2(i.qty * i.rate - i.discount) })),
-        totals: [{ label: "Grand Total", value: r.debit || r.credit, bold: true }],
-      }, true);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not be opened"); }
-    setTxBusy(false);
-  };
-
-  const deleteSale = async (r: Row) => {
-    const reason = await askReason(`Cancel ${r.ref}? Reason (optional):`);
-    if (reason === null) return;
-    setTxBusy(true);
-    try { await cancelDoc({ data: { id: r.id, reason } }); toast.success(`${r.ref} cancelled`); await refreshLedger(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Cancel failed"); }
-    setTxBusy(false);
-  };
-
-  const deletePayment = async (r: Row) => {
-    if (!window.confirm(`Delete this payment of ${rs(r.debit || r.credit)}? This cannot be undone.`)) return;
-    setTxBusy(true);
-    try { await deletePartyPayment({ data: { id: r.id } }); toast.success("Payment deleted"); await refreshLedger(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Delete failed"); }
-    setTxBusy(false);
-  };
-
-  const openRow = (r: Row) => {
-    if (txBusy) return;
-    if (r.entity === "sale") void openEditSale(r);
-    else if (r.entity === "purchase") void previewPurchase(r);
-  };
-
-  const transactionActions = (r: Row) => {
-    if (!pfOn("parties", "Party transaction details")) return null;
-    if (r.entity !== "sale" && !(r.entity === "payment" && r.standalone)) return null;
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" size="icon-sm" variant="ghost" aria-label={`Actions for ${r.ref || r.kind}`} disabled={txBusy} onClick={(e) => e.stopPropagation()}>
-            <MoreVertical className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={4} collisionPadding={12} className="min-w-36">
-          {r.entity === "sale" ? (
-            <DropdownMenuItem onSelect={() => void openEditSale(r)}><Pencil /> Edit</DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void (r.entity === "sale" ? deleteSale(r) : deletePayment(r))}>
-            <Trash2 /> Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  };
+  // Edit, cancel, reprint, preview and share of each entry; a double click opens it.
+  const tx = useTxActions();
+  const txOn = pfOn("parties", "Party transaction details");
 
   const openStatement = async () => {
     const p = sel; if (!p) return;
@@ -374,21 +298,8 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
   return (
     <>
       {pc.node}
+      {tx.node}
       {productParty ? <PartyProductReport party={productParty} onClose={() => setProductParty(null)} /> : null}
-      {editSale ? (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-background">
-          <button
-            type="button"
-            aria-label="Close edit"
-            title="Close"
-            onClick={() => { setEditSale(false); void refreshLedger(); }}
-            className="fixed right-4 top-4 z-[60] rounded-full border border-border bg-card p-2 shadow-lg transition-transform hover:scale-110 hover:bg-accent"
-          >
-            <X className="size-5" />
-          </button>
-          <PosPage onSaved={() => { setEditSale(false); void refreshLedger(); }} />
-        </div>
-      ) : null}
       <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <section className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
@@ -513,16 +424,12 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
                 <div className="flex items-center justify-between border-b border-border pb-2 text-sm font-semibold"><span>Transactions</span><span className="text-xs text-muted-foreground">Opening {rs(ledgerOpening)}</span></div>
                 {ledgerLoading ? <p className="py-2 text-center text-xs text-muted-foreground">Loading ledger…</p> : null}
                 {ledgerRows.map((r, i) => (
-                  <div key={`${r.entity}-${r.id}-${i}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border-b border-border py-2">
+                  <div key={`${r.entity}-${r.id}-${i}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 border-b border-border py-2" {...(txOn ? tx.rowProps(ledgerTx(r)) : {})}>
                     <div className="min-w-0">
-                      {r.entity === "payment" ? (
-                        <p className="break-words text-sm font-semibold">{r.kind}</p>
-                      ) : (
-                        <Button type="button" variant="link" className="h-auto max-w-full justify-start whitespace-normal p-0 text-left text-sm" onClick={() => openRow(r)}>{r.kind}</Button>
-                      )}
+                      <p className="break-words text-sm font-semibold">{r.kind}</p>
                       <p className="break-all text-xs text-muted-foreground">{new Date(r.date).toLocaleDateString("en-PK")} · {r.ref}</p>
                     </div>
-                    {transactionActions(r)}
+                    {txOn ? tx.menu(ledgerTx(r)) : null}
                     <div className="col-span-2 grid grid-cols-3 gap-1 text-xs">
                       <div className="min-w-0"><span className="block text-muted-foreground">Debit</span><span className="break-all">{r.debit ? rs(r.debit) : "—"}</span></div>
                       <div className="min-w-0"><span className="block text-muted-foreground">Credit</span><span className="break-all">{r.credit ? rs(r.credit) : "—"}</span></div>
@@ -539,10 +446,10 @@ export function PartyBrowser({ enabled = true }: { enabled?: boolean }) {
                     <tr className="border-t border-border"><td colSpan={5} className="py-1.5">Opening balance</td><td className="text-right">{rs(ledgerOpening)}</td><td /></tr>
                     {ledgerLoading ? <tr className="border-t border-border"><td colSpan={7} className="py-2 text-center text-xs text-muted-foreground">Loading ledger…</td></tr> : null}
                     {ledgerRows.map((r, i) => (
-                      <tr key={`${r.entity}-${r.id}-${i}`} className={`border-t border-border ${r.entity !== "payment" ? "cursor-pointer hover:bg-accent/60" : ""}`} onClick={() => openRow(r)} title={r.entity === "sale" ? "Click to open / edit" : r.entity === "purchase" ? "Click to preview" : undefined}>
+                      <tr key={`${r.entity}-${r.id}-${i}`} className="border-t border-border hover:bg-accent/60" {...(txOn ? tx.rowProps(ledgerTx(r)) : {})}>
                         <td className="py-1.5 text-xs">{new Date(r.date).toLocaleDateString("en-PK")}</td><td>{r.kind}</td><td className="text-xs">{r.ref}</td>
                         <td className="text-right">{r.debit ? rs(r.debit) : ""}</td><td className="text-right">{r.credit ? rs(r.credit) : ""}</td><td className="text-right font-semibold">{rs(r.balance)}</td>
-                         <td className="text-right" onClick={(e) => e.stopPropagation()}>{transactionActions(r)}</td>
+                         <td className="text-right">{txOn ? tx.menu(ledgerTx(r)) : null}</td>
                       </tr>
                     ))}
                     {!ledgerLoading && !ledgerRows.length ? <tr className="border-t border-border"><td colSpan={7} className="py-2 text-center text-xs text-muted-foreground">No entries yet.</td></tr> : null}

@@ -1,4 +1,5 @@
 import { pf } from "@/lib/plan-gate";
+import { useTxActions, type Tx } from "@/components/tx-actions";
 import { AppShell } from "@/components/app-shell";
 import { csvSafe } from "@/lib/csv-safe";
 import { MoneyAccountsPanel } from "@/components/money-accounts";
@@ -442,6 +443,8 @@ function BalanceSheet({ bar }: { bar: Bar }) {
 /* --------------------------------- AR / AP -------------------------------- */
 function Aging({ kind, bar }: { kind: "ar" | "ap"; bar: Bar }) {
   const { data: d } = useQuery({ queryKey: ["acc-aging", kind], queryFn: () => (kind === "ar" ? getReceivables : getPayables)({ data: { today: today() } }) });
+  const tx = useTxActions();
+  const docTx = (r: { id?: string; ref: string }): Tx | null => (r.id ? { kind: kind === "ar" ? "sale" : "purchase", id: r.id, number: r.ref, docType: kind === "ar" ? "sale" : "purchase" } : null);
   const party = kind === "ar" ? "Customer" : "Supplier";
   const doc = kind === "ar" ? "Invoice" : "Bill";
   const report: Report | null = useMemo(() => d ? {
@@ -453,7 +456,7 @@ function Aging({ kind, bar }: { kind: "ar" | "ap"; bar: Bar }) {
   } : null, [d, kind, party, doc]);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Due date = {doc.toLowerCase()} date + {d?.creditDays ?? 30} days (change in Accounting Settings). Payments are applied to the oldest {doc.toLowerCase()}s first.</p>{bar(report)}</div>
+      {tx.node}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Due date = {doc.toLowerCase()} date + {d?.creditDays ?? 30} days (change in Accounting Settings). Payments are applied to the oldest {doc.toLowerCase()}s first.</p>{bar(report)}</div>
       {d && <>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
           <Stat label="Current" value={d.aging.current} /><Stat label="1–30 days" value={d.aging.d30} /><Stat label="31–60 days" value={d.aging.d60} />
@@ -462,8 +465,8 @@ function Aging({ kind, bar }: { kind: "ar" | "ap"; bar: Bar }) {
         <Card>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[800px] text-sm">
-              <thead><tr><Th>{party}</Th><Th>{doc}</Th><Th>Date</Th><Th>Due date</Th><Th r>Amount</Th><Th r>Paid</Th><Th r>Outstanding</Th><Th r>Days overdue</Th></tr></thead>
-              <tbody>{d.rows.map((r, i) => <tr key={i} className="border-t border-border"><Td>{r.partyName}</Td><Td>{r.ref}</Td><Td>{r.date}</Td><Td>{r.due}</Td><Td r>{rs(r.amount)}</Td><Td r>{n(r.paid)}</Td><Td r b>{rs(r.outstanding)}</Td><Td r>{r.days || ""}</Td></tr>)}</tbody>
+              <thead><tr><Th>{party}</Th><Th>{doc}</Th><Th>Date</Th><Th>Due date</Th><Th r>Amount</Th><Th r>Paid</Th><Th r>Outstanding</Th><Th r>Days overdue</Th><Th /></tr></thead>
+              <tbody>{d.rows.map((r, i) => <tr key={i} className="border-t border-border" {...(docTx(r) ? tx.rowProps(docTx(r)!) : {})}><Td>{r.partyName}</Td><Td>{r.ref}</Td><Td>{r.date}</Td><Td>{r.due}</Td><Td r>{rs(r.amount)}</Td><Td r>{n(r.paid)}</Td><Td r b>{rs(r.outstanding)}</Td><Td r>{r.days || ""}</Td><Td r>{docTx(r) ? tx.menu(docTx(r)!) : null}</Td></tr>)}</tbody>
             </table>
             {!d.rows.length && <p className="p-3 text-sm text-muted-foreground">Nothing outstanding.</p>}
           </div>
