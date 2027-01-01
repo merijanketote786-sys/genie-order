@@ -4,18 +4,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { friendlyDbError } from "./pos-errors";
 import { byCreated, byName, fetchAll, fetchAllIn } from "./fetch-all";
+import { customerDue, payloadCharges, planAdjust, supplierDues } from "./party-balance";
 
 type Sb = any;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /* --------------------------- Customer balances --------------------------- */
-
-/** Invoice ke custom charges (shipping waghera) ka total — statement/balance mein shamil nahi hote. */
-function payloadCharges(payload: unknown): number {
-  const fields = (payload as { customFields?: { addToTotal?: boolean; value?: string }[] } | null)?.customFields;
-  if (!Array.isArray(fields)) return 0;
-  return fields.reduce((s, f) => { if (!f?.addToTotal) return s; const v = Number(String(f.value ?? "").replace(/,/g, "").trim()); return Number.isFinite(v) && v > 0 ? s + v : s; }, 0);
-}
 
 async function customerFlows(sb: Sb, customerId?: string) {
   const saleQ = () => { const s = sb.from("pos_sales").select("id, customer_id, doc_type, doc_number, grand_total, payload, created_at").in("doc_type", ["sale", "return"]).neq("status", "cancelled").not("customer_id", "is", null); return customerId ? s.eq("customer_id", customerId) : s; };
@@ -82,6 +76,42 @@ export const saveCustomerAccount = createServerFn({ method: "POST" })
     const { error } = await (context.supabase as Sb).from("customers").update({ opening_balance: data.openingBalance, credit_limit: data.creditLimit }).eq("id", data.id);
     if (error) throw new Error(/permission/i.test(error.message) ? error.message : "Failed to save");
     return { ok: true };
+  });
+
+/**
+ * Sets a party's balance to the figure the admin typed (+ = to receive, - = to pay), up or down.
+ * Bills and payments stay as they are: the difference goes into the opening balance of one of the party's records.
+ */
+export const adjustPartyBalance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ customerId: z.string().uuid().optional(), supplierId: z.string().uuid().optional(), target: z.number().finite().min(-1e9).max(1e9), expected: z.number().finite() }).refine((d) => Boolean(d.customerId || d.supplierId)).parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as Sb;
+    const opening = async (table: "customers" | "suppliers", id?: string) => {
+      if (!id) return 0;
+      const { data: row, error } = await sb.from(table).select("opening_balance").eq("id", id).maybeSingle();
+      if (error || !row) throw new Error("Party not found");
+      return Number(row.opening_balance ?? 0);
+    };
+    const [co, so, flows, purs, pays] = await Promise.all([
+      opening("customers", data.customerId),
+      opening("suppliers", data.supplierId),
+      data.customerId ? customerFlows(sb, data.customerId) : { sales: [], pays: [] },
+      data.supplierId ? fetchAll(() => sb.from("purchases").select("id, supplier_id, doc_type, grand_total, paid_total").eq("supplier_id", data.supplierId).neq("status", "cancelled").neq("doc_type", "order")) : [],
+      data.supplierId ? fetchAll(() => sb.from("pos_payments").select("id, supplier_id, amount, kind, purchase_id").eq("supplier_id", data.supplierId).in("kind", ["supplier_payment", "purchase_refund"]).eq("status", "completed")) : [],
+    ]);
+    const current = r2(co + customerDue(flows) - so - (supplierDues(purs, pays).get(data.supplierId ?? "") ?? 0));
+    // A bill or payment saved meanwhile would silently end up inside the adjustment.
+    if (Math.abs(current - data.expected) > 0.009) throw new Error("This party's balance has changed since you opened it. Check the new balance and save again.");
+    const plan = planAdjust({ hasCustomer: !!data.customerId, hasSupplier: !!data.supplierId, current, target: data.target });
+    if (!plan.delta) return { ok: true, balance: current };
+    const customer = plan.side === "customer";
+    const old = customer ? co : so;
+    // Only if the opening balance is still the one read above, so two people adjusting together cannot add up.
+    const { data: saved, error } = await sb.from(customer ? "customers" : "suppliers").update({ opening_balance: r2(old + plan.delta) }).eq("id", customer ? data.customerId : data.supplierId).eq("opening_balance", old).select("id");
+    if (error) throw new Error(/permission/i.test(error.message) ? error.message : friendlyDbError(error, "Could not save the balance."));
+    if (!saved?.length) throw new Error("The balance was not saved. Open the party again and retry.");
+    return { ok: true, balance: r2(data.target) };
   });
 
 /* -------------------------------- Expenses -------------------------------- */
