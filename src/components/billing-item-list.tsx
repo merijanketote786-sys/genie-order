@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { createPortal } from "react-dom";
 
 /** Keep suggestions outside the invoice flow and its horizontal scroll container. */
-export function BillingItemList({ anchor, highlighted, children, wide = false }: { anchor: RefObject<HTMLInputElement | null>; highlighted: number; children: ReactNode; wide?: boolean }) {
+export function BillingItemList({ anchor, highlighted, children, wide = false, id, header, footer }: { anchor: RefObject<HTMLInputElement | null>; highlighted: number; children: ReactNode; wide?: boolean; id?: string; /** Fixed lines above and below the scrolling options. */ header?: ReactNode; footer?: ReactNode }) {
+  const framed = !!(header || footer);
   const list = useRef<HTMLUListElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   useEffect(() => {
     const place = () => {
       const input = anchor.current;
       if (!input) return;
-      const rect = input.getBoundingClientRect();
+      const rect = (input.closest("[data-search-box]") ?? input).getBoundingClientRect();
       const viewport = window.visualViewport;
       const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
       const width = Math.min(wide ? 760 : 450, window.innerWidth - 24);
@@ -19,7 +20,7 @@ export function BillingItemList({ anchor, highlighted, children, wide = false }:
       if (below < 120 && rect.top > 80) {
         input.scrollIntoView({ block: "center", inline: "nearest" });
       }
-      const maxHeight = Math.max(48, Math.min(320, below));
+      const maxHeight = Math.max(48, Math.min(framed ? 440 : 320, below));
       setPosition({ left, width, maxHeight, top });
     };
     place();
@@ -31,7 +32,7 @@ export function BillingItemList({ anchor, highlighted, children, wide = false }:
       window.removeEventListener("scroll", place, true);
       window.visualViewport?.removeEventListener("resize", place);
     };
-  }, [anchor, wide]);
+  }, [anchor, wide, framed]);
   useEffect(() => {
     const panel = list.current;
     const selected = panel?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -40,5 +41,11 @@ export function BillingItemList({ anchor, highlighted, children, wide = false }:
     else if (selected.offsetTop + selected.offsetHeight > panel.scrollTop + panel.clientHeight) panel.scrollTop = selected.offsetTop + selected.offsetHeight - panel.clientHeight;
   }, [highlighted, children, position?.maxHeight]);
   if (!position) return null;
-  return createPortal(<ul ref={list} role="listbox" style={position} className="fixed z-50 overflow-y-auto overscroll-contain rounded-sm border border-border bg-popover p-1 text-popover-foreground shadow-lg">{children}</ul>, document.body);
+  if (framed) return createPortal(
+    <div style={position} onMouseDown={(e) => e.preventDefault()} className="fixed z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl ring-1 ring-primary/20">
+      {header}
+      <ul ref={list} id={id} role="listbox" className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">{children}</ul>
+      {footer}
+    </div>, document.body);
+  return createPortal(<ul ref={list} id={id} role="listbox" style={position} className="fixed z-50 overflow-y-auto overscroll-contain rounded-sm border border-border bg-popover p-1 text-popover-foreground shadow-lg">{children}</ul>, document.body);
 }

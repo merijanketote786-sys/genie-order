@@ -37,8 +37,7 @@ export function parseCustomerText(text: string): PastedCustomer {
   return out;
 }
 
-export function CustomerPasteBox({ onApply }: { onApply: (c: PastedCustomer) => void }) {
-  const [open, setOpen] = useState(false);
+export function CustomerPasteBox({ onApply, open, onOpenChange: setOpen }: { onApply: (c: PastedCustomer) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [text, setText] = useState("");
   const apply = () => {
     const c = parseCustomerText(text);
@@ -48,15 +47,7 @@ export function CustomerPasteBox({ onApply }: { onApply: (c: PastedCustomer) => 
     setOpen(false);
     toast.success("Customer details filled");
   };
-  if (!open) {
-    return (
-      <div className="mt-3">
-        <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
-          <ClipboardPaste /> Paste customer details
-        </Button>
-      </div>
-    );
-  }
+  if (!open) return null;
   return (
     <div className="mt-3 rounded-lg border border-border bg-muted/40 p-2">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -67,6 +58,7 @@ export function CustomerPasteBox({ onApply }: { onApply: (c: PastedCustomer) => 
         </div>
       </div>
       <textarea
+        autoFocus
         aria-label="Paste customer details"
         className="min-h-[5.5rem] w-full rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         value={text}

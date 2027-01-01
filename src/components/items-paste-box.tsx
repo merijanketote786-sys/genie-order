@@ -34,6 +34,8 @@ export function parseItemsText(text: string): PastedItem[] {
 }
 
 type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   /** Items already in inventory — added straight to the bill. */
   onApply: (items: PastedItem[]) => Promise<void> | void;
   /** True when the name already exists in inventory. */
@@ -48,8 +50,7 @@ type Props = {
   searchInventory: (term: string) => string[];
 };
 
-export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickSimilar, searchInventory }: Props) {
-  const [open, setOpen] = useState(false);
+export function ItemsPasteBox({ open, onOpenChange: setOpen, onApply, isKnown, onCreate, findSimilar, onPickSimilar, searchInventory }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [unknowns, setUnknowns] = useState<PastedItem[]>([]);
@@ -73,6 +74,7 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
         toast.message(`${fresh.length} item(s) not in inventory — choose what to do`);
       } else {
         setText("");
+        setOpen(false);
       }
     } finally {
       setBusy(false);
@@ -115,12 +117,8 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
 
   return (
     <>
-      {!open ? (
-        <div className="px-2 py-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><ListPlus /> Paste items</Button>
-        </div>
-      ) : (
-        <div className="m-2 rounded-lg border border-border bg-muted/40 p-2">
+      {!open ? null : (
+        <div className="mx-3 mb-3 rounded-lg border border-border bg-muted/40 p-2">
           <div className="mb-1 flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-foreground">Paste items (one per line)</p>
             <div className="flex gap-3">
@@ -129,6 +127,7 @@ export function ItemsPasteBox({ onApply, isKnown, onCreate, findSimilar, onPickS
             </div>
           </div>
           <textarea
+            autoFocus
             aria-label="Paste items"
             className="min-h-[6rem] w-full rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
             value={text}
