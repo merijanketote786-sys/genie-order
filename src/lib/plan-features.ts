@@ -53,7 +53,7 @@ export const NAV_GATES: Record<string, [string, string][]> = {
   "/pos-guide": [["app", "POS Guide"]],
   "/quick-pos": [["billing", "Quick POS screen"]],
   "/courier-calculator": [["courier", "Courier rate calculator"], ["courier", "Delivery GST / COD withholding calculator"]],
-  "/shipments": [["courier", "Shipment booking"], ["courier", "Manual shipment orders"], ["courier", "Shipment tracking"], ["courier", "Shipment activity history"], ["courier", "PostEx dashboard"], ["courier", "PostEx airway bills"], ["courier", "PostEx pickup / cancellation"], ["courier", "ConfirmFlow order push"], ["courier", "Customer order confirmation"], ["courier", "Courier accounts"], ["courier", "Default shipping method"], ["courier", "Custom courier API configuration"]],
+  "/shipments": [["courier", "Shipment booking"], ["courier", "Manual shipment orders"], ["courier", "Shipment tracking"], ["courier", "Shipment activity history"], ["courier", "PostEx dashboard"], ["courier", "PostEx airway bills"], ["courier", "PostEx pickup / cancellation"], ["courier", "ConfirmFlow order push"], ["courier", "Customer order confirmation"], ["courier", "Courier accounts"], ["courier", "Default shipping method"], ["courier", "Custom courier API configuration"], ["courier", "Delivery follow-up"], ["courier", "Courier returns"], ["courier", "COD payouts"]],
   "attendance-mark": [["attendance", "Attendance marking"]],
   "/item-manufacturing": [["manufacturing", "Item manufacturing recipes"], ["manufacturing", "Raw materials / quantities"], ["manufacturing", "Manufacturing expenses"], ["manufacturing", "Recipe quantity / amount totals"]],
   manufacture: [["manufacturing", "Production"], ["manufacturing", "Finished-goods cost"]],

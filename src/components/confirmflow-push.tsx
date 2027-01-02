@@ -33,8 +33,8 @@ export type DraftPush = {
   total: number; delivery: number; paid: number; note?: string;
   lines: { name: string; qty: number; rate?: number; sku?: string; unit?: string }[];
 };
-type Target = { saleId: string; label: string; /** Needed when the shipping method is another courier. */ book?: BookSource } | { shipmentId: string; label: string } | { draft: DraftPush; label: string; book?: BookSource; /** Receives the number reserved for an unsaved bill so it saves with the same number. */ onNumber?: (n: string) => void };
-type Needs = { missing: string[]; name: string; phone: string; city: string; address: string };
+export type Target = { saleId: string; label: string; /** Needed when the shipping method is another courier. */ book?: BookSource } | { shipmentId: string; label: string } | { draft: DraftPush; label: string; book?: BookSource; /** Receives the number reserved for an unsaved bill so it saves with the same number. */ onNumber?: (n: string) => void };
+export type Needs = { missing: string[]; name: string; phone: string; city: string; address: string };
 
 const FIELD_LABEL: Record<string, string> = { name: "Customer name", phone: "Phone", city: "City", address: "Address" };
 
@@ -98,12 +98,12 @@ export function useConfirmFlowPush(business = "") {
   return { available, isConfirmFlow, method, methodAccountId: methodAcc?.id ?? null, label, busy, push: (t: Target) => void run(t), pushAsync: (t: Target) => run(t), previewActions, node };
 }
 
-function MissingDialog({ label, ask, busy, onClose, onSubmit }: { label: string; ask: { target: Target; needs: Needs }; busy: boolean; onClose: () => void; onSubmit: (v: Partial<Needs>) => Promise<void> }) {
+export function MissingDialog({ label, ask, busy, onClose, onSubmit }: { label: string; ask: { target: { label: string }; needs: Needs }; busy: boolean; onClose: () => void; onSubmit: (v: Partial<Needs>) => Promise<void> }) {
   const [v, setV] = useState({ name: ask.needs.name, phone: ask.needs.phone, city: ask.needs.city, address: ask.needs.address });
   const fields = ["name", "phone", "city", "address"] as const;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="w-[min(28rem,calc(100%-2rem))]">
         <DialogHeader>
           <DialogTitle>Push {ask.target.label} to ConfirmFlow</DialogTitle>
           <DialogDescription>ConfirmFlow needs these customer details. Missing: {ask.needs.missing.map((m) => FIELD_LABEL[m] ?? m).join(", ")}.</DialogDescription>

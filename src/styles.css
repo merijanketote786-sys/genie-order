@@ -102,6 +102,9 @@
   --chart-3: #E9C46A;
   --chart-4: #B9C2CC;
   --chart-5: #8A9BB0;
+  /* The two lines of the Shipments trend charts (checked for colour-blind readers on --card, light and dark). */
+  --trend-a: #2F6FA8;
+  --trend-b: #B97F1E;
   --sidebar: #243B53;
   --sidebar-foreground: #F4F7FA;
   --sidebar-muted: #A9B8C9;
@@ -134,6 +137,8 @@
   --surface: #172433;
   --surface-2: #1C2B3C;
   --card: #172433;
+  --trend-a: #5B9BD5;
+  --trend-b: #C98F2B;
   --card-foreground: #E6ECF2;
   --popover: #1C2B3C;
   --popover-foreground: #E6ECF2;

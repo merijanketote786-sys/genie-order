@@ -4,26 +4,16 @@ import { z } from "zod";
 import { fetchAll } from "./fetch-all";
 import { capabilitiesFor, splitCredentials, validateCustomConfig, type CustomCourierConfig } from "./courier-config";
 import { checkOutboundUrl } from "./outbound-guard";
+import { COURIER_FIELDS } from "./courier-ui";
 import { credentialSummary } from "./courier-vault";
 import { POSTEX_BUCKETS, POSTEX_BUCKET_KEYS, postexDashboard } from "./postex-dashboard";
+import { CRM_VIEW_KEYS, CRM_VIEWS, OPEN_STATUSES } from "./courier-crm";
 import { BOOKING_FILTERS, DELIVERY_FILTERS, PAYMENT_FILTERS, duplicateShipmentError, shipmentFieldErrors, statusesFor, summarize } from "./shipment-rules";
 
 type Ctx = { supabase: any; userId: string };
 
-async function guard(ctx: Ctx, perm: "view_pos" | "create_sale" | "admin") {
-  const sb = ctx.supabase;
-  const ok = perm === "admin"
-    ? (await sb.rpc("pos_is_admin")).data
-    : (await sb.rpc("pos_can", { _perm: perm })).data;
-  if (!ok) throw new Error("You do not have permission for courier booking");
-  const { admin } = await import("./courier-core.server");
-  const a = await admin();
-  // Firm = the signed-in user's current workspace (same source as the database's current_workspace()).
-  const { data } = await a.from("profiles").select("workspace_id").eq("id", ctx.userId).maybeSingle();
-  const ws = data?.workspace_id as string | undefined;
-  if (!ws) throw new Error("No firm is selected for this account");
-  return { a, ws };
-}
+type Perm = "view_pos" | "create_sale" | "admin";
+const guard = async (ctx: Ctx, perm: Perm) => (await import("./courier-guard.server")).guard(ctx, perm);
 
 function newToken() {
   const b = new Uint8Array(24);
@@ -33,7 +23,7 @@ function newToken() {
 
 /* ---------- Courier accounts (admin) ---------- */
 
-const COURIERS = ["postex", "trax", "leopards", "manual", "confirmflow", "custom"] as const;
+const COURIERS = ["postex", "trax", "leopards", "tcs", "mnp", "manual", "confirmflow", "custom"] as const;
 
 async function audit(a: any, ws: string, userId: string, action: string, id: string | null, details: Record<string, unknown>) {
   // Field names and flags only — never credential values.
@@ -46,7 +36,7 @@ function toSafeAccount(r: any, secretRow: { field_names: string[] } | null, isAd
   const config = r.courier === "custom" ? (r.config as CustomCourierConfig) : null;
   return {
     id: r.id as string, courier: r.courier as string, label: r.label as string, isActive: r.is_active as boolean, isDefault: r.is_default as boolean,
-    settings: (r.settings ?? {}) as Record<string, boolean | string>,
+    settings: (r.settings ?? {}) as Record<string, boolean | string | string[]>,
     capabilities: capabilitiesFor(r.courier, config),
     ...(isAdmin ? {
       credentialSettings: summary.settings, secretFields: summary.secretFields, credentialsStatus: r.credentials_status as string,
@@ -144,9 +134,9 @@ export const saveCourierAccount = createServerFn({ method: "POST" })
     }
     if (data.isDefault) await a.from("pos_courier_accounts").update({ is_default: false }).eq("workspace_id", ws);
     const row = {
-      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, settings: data.settings, config,
+      workspace_id: ws, courier: data.courier, label: data.label, credentials: plain, settings: { ...(prev?.settings ?? {}), ...data.settings }, config,
       is_active: data.isActive, is_default: data.isDefault, updated_at: new Date().toISOString(),
-      webhook_token: prev?.webhook_token ?? (data.courier === "confirmflow" ? newToken() : null),
+      webhook_token: prev?.webhook_token ?? (data.courier === "confirmflow" || (data.courier === "custom" && (config as CustomCourierConfig).webhook.enabled) ? newToken() : null),
     };
     const { data: saved, error } = data.id
       ? await a.from("pos_courier_accounts").update(row).eq("id", data.id).eq("workspace_id", ws).select("*").single()
@@ -179,6 +169,8 @@ export const deleteCourierAccount = createServerFn({ method: "POST" })
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: prev } = await a.from("pos_courier_accounts").select("id, courier, label").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
     if (!prev) throw new Error("Account not found");
+    const { count } = await a.from("pos_shipments").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("account_id", data.id).in("status", OPEN_STATUSES);
+    if (count) throw new Error(`${count} parcel${count > 1 ? "s are" : " is"} still on the way with this account. Switch it off instead, and delete it when they are finished.`);
     const { error } = await a.from("pos_courier_accounts").delete().eq("id", data.id).eq("workspace_id", ws);
     if (error) throw new Error("Could not delete the courier account");
     await audit(a, ws, context.userId, "courier_account_deleted", data.id, { courier: prev.courier, label: prev.label });
@@ -196,8 +188,7 @@ export const rotateWebhookToken = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Admin-only security check of every courier account in the firm: names and flags only, never values. */
-/** Admin: list the courier's registered pickup addresses (PostEx) so the right code can be picked. */
+/** Admin: the pickup addresses registered with the courier, so the right code can be picked. */
 export const fetchCourierAddresses = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
@@ -205,13 +196,10 @@ export const fetchCourierAddresses = createServerFn({ method: "POST" })
     const { a, ws } = await guard(context as Ctx, "admin");
     const { data: acc } = await a.from("pos_courier_accounts").select("*").eq("id", data.id).eq("workspace_id", ws).maybeSingle();
     if (!acc) throw new Error("Account not found");
-    if (acc.courier !== "postex") throw new Error("Address lookup is available for PostEx only");
-    const { credentialsFor } = await import("./courier-secrets.server");
-    const { postexAddresses } = await import("./courier-booking.server");
-    const creds = await credentialsFor(a, acc);
-    if (!creds["token"]) throw new Error("Save the PostEx API token first");
-    const addresses = await postexAddresses(creds);
-    return { addresses };
+    const { openAccount } = await import("./courier-core.server");
+    const { adapter, ctx } = await openAccount(a, acc);
+    if (!adapter.pickups) throw new Error("This courier has no address list");
+    return { addresses: await adapter.pickups(ctx) };
   });
 
 export const fetchPostexOptions = createServerFn({ method: "POST" })
@@ -242,6 +230,7 @@ export const downloadPostexLabels = createServerFn({ method: "POST" })
     return { pdf: await postexAirwayBills(await credentialsFor(a, acc), rows.map((r: any) => String(r.tracking_number))) };
   });
 
+/** Admin-only security check of every courier account in the firm: names and flags only, never values. */
 export const verifyCourierCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -292,8 +281,11 @@ export const testCourierConnection = createServerFn({ method: "POST" })
         result = creds["apiKey"] ? await testConfirmFlowKey(creds["apiKey"]) : { ok: false, message: "Save the ConfirmFlow Order API key first" };
       } else {
       const ctx = { creds: await credentialsFor(a, acc), config: acc.courier === "custom" ? (acc.config as CustomCourierConfig) : null };
-      const problems = adapter.validateCredentials(ctx);
-      result = problems.length ? { ok: false, message: problems[0]! } : adapter.capabilities(ctx.config).testConnection === "available" ? await adapter.testConnection(ctx) : { ok: true, message: "All required credentials are saved. This courier has no test endpoint, so the keys were not checked with the courier." };
+      // Only the keys are needed to connect; pickup codes and the like can be chosen after the connection works.
+      const missing = acc.courier === "custom" ? adapter.validateCredentials(ctx) : (COURIER_FIELDS[acc.courier] ?? []).filter((f) => f.secret && !ctx.creds[f.key]).map((f) => `Save the ${f.label} first`);
+      const still = acc.courier === "custom" ? [] : adapter.validateCredentials(ctx);
+      result = missing.length ? { ok: false, message: missing[0]! } : adapter.capabilities(ctx.config).testConnection === "available" ? await adapter.testConnection(ctx) : { ok: true, message: "All required credentials are saved. This courier has no test endpoint, so the keys were not checked with the courier." };
+      if (result.ok && still.length) result = { ok: true, message: `${result.message}. Still needed for booking: ${still.map((x) => x.replace(/^Missing: /, "")).join(", ")}` };
       }
     } catch (e) {
       result = { ok: false, message: e instanceof Error ? e.message.slice(0, 200) : "Test failed" };
@@ -313,7 +305,10 @@ export const listShipments = createServerFn({ method: "GET" })
     search: z.string().max(80).optional(),
     saleId: z.string().uuid().optional(),
     courier: z.string().max(30).optional(),
-    excludePostex: z.boolean().default(false),
+    accountId: z.string().uuid().optional(),
+    /** "crm" leaves ConfirmFlow orders out: they have their own area. */
+    area: z.enum(["all", "crm"]).default("all"),
+    view: z.enum(CRM_VIEW_KEYS).optional(),
     booking: z.enum(BOOKING_FILTERS).default("all"),
     delivery: z.enum(DELIVERY_FILTERS).default("all"),
     payment: z.enum(PAYMENT_FILTERS).default("all"),
@@ -333,7 +328,8 @@ export const listShipments = createServerFn({ method: "GET" })
       q = q.eq("workspace_id", ws);
       if (data.saleId) q = q.eq("sale_id", data.saleId);
       if (data.courier && data.courier !== "all") q = q.eq("courier", data.courier);
-      if (data.excludePostex) q = q.neq("courier", "postex");
+      if (data.accountId) q = q.eq("account_id", data.accountId);
+      if (data.area === "crm") q = q.neq("courier", "confirmflow");
       if (data.from) q = q.gte("created_at", `${data.from}T00:00:00+05:00`);
       if (data.to) q = q.lte("created_at", `${data.to}T23:59:59.999+05:00`);
       if (data.search) {
@@ -343,6 +339,8 @@ export const listShipments = createServerFn({ method: "GET" })
       if (withStatus) {
         const st = statusesFor(data.booking, data.delivery);
         if (st) q = st.length ? q.in("status", st) : q.eq("status", "__none__");
+        const inView = data.view ? CRM_VIEWS[data.view] : null;
+        if (inView) q = q.in("status", inView);
         if (data.pending) q = q.eq("confirmation", "pending");
         if (data.bucket) {
           const b = POSTEX_BUCKETS.find((x) => x.key === data.bucket)!;
@@ -364,6 +362,7 @@ export const listShipments = createServerFn({ method: "GET" })
       shipments: (r.data ?? []) as any[],
       total: r.count ?? 0,
       summary: summarize(sm.map((x) => ({ status: String(x.status) }))),
+      byStatus: sm.reduce<Record<string, number>>((m, x) => { const k = String(x.status); m[k] = (m[k] ?? 0) + 1; return m; }, {}),
     };
   });
 
@@ -460,7 +459,7 @@ export const createShipment = createServerFn({ method: "POST" })
           await a.from("pos_shipments").update({ status: "awaiting_confirmflow", last_error: bookError }).eq("id", row.id);
         }
       } catch (e) { bookError = e instanceof Error ? e.message : String(e); await a.from("pos_shipments").update({ last_error: bookError }).eq("id", row.id); }
-    } else if (!data.requireConfirmation && acc.courier !== "manual" && acc.courier !== "custom") {
+    } else if (!data.requireConfirmation && core.canBookByApi(acc)) {
       try { await core.bookRow(a, row.id, "user"); } catch (e) { bookError = e instanceof Error ? e.message : String(e); }
     }
     return { shipment: await fresh(row.id), bookError, duplicate: false };
@@ -519,12 +518,13 @@ async function ownRow(a: any, ws: string, id: string) {
 }
 
 export const bookShipmentNow = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth]).validator(idInput)
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ id: z.string().uuid(), /** After an unclear answer: the user looked and the parcel is not on the courier's portal. */ checkedPortal: z.boolean().default(false) }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "create_sale");
     await ownRow(a, ws, data.id);
     const { bookRow } = await import("./courier-core.server");
-    return { shipment: await bookRow(a, data.id, "user") };
+    return { shipment: await bookRow(a, data.id, "user", { checkedPortal: data.checkedPortal }) };
   });
 
 export const trackShipmentNow = createServerFn({ method: "POST" })
@@ -536,20 +536,18 @@ export const trackShipmentNow = createServerFn({ method: "POST" })
     return await trackRow(a, data.id);
   });
 
-export const refreshAllTracking = createServerFn({ method: "POST" })
+/** Parcels on the way that can be tracked, longest unchecked first. The screen then refreshes them one by one. */
+export const trackableShipments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ courier: z.enum(["all", "postex", "trax", "leopards", "other"]).default("all") }).parse(d ?? {}))
-  .handler(async ({ context, data }) => {
+  .handler(async ({ context }) => {
     const { a, ws } = await guard(context as Ctx, "view_pos");
-    let query = a.from("pos_shipments").select("id, courier").eq("workspace_id", ws).not("tracking_number", "is", null)
-      .not("status", "in", "(delivered,returned,cancelled)").in("courier", ["postex", "trax", "leopards"]).limit(40);
-    if (data.courier === "other") query = query.neq("courier", "postex");
-    else if (data.courier !== "all") query = query.eq("courier", data.courier);
-    const { data: rows } = await query;
-    const { trackRow } = await import("./courier-core.server");
-    let ok = 0, failed = 0;
-    for (const r of rows ?? []) { try { await trackRow(a, r.id); ok++; } catch { failed++; } }
-    return { ok, failed };
+    const { data: accs } = await a.from("pos_courier_accounts").select("id, courier, config").eq("workspace_id", ws);
+    const ids = ((accs ?? []) as any[]).filter((x) => capabilitiesFor(x.courier, x.courier === "custom" ? x.config : null).track === "available").map((x) => x.id);
+    if (!ids.length) return { ids: [] as string[] };
+    const { data: rows, error } = await a.from("pos_shipments").select("id").eq("workspace_id", ws).in("account_id", ids).in("status", OPEN_STATUSES).not("tracking_number", "is", null)
+      .order("last_tracked_at", { ascending: true, nullsFirst: true }).limit(300);
+    if (error) throw new Error("Could not load the parcels");
+    return { ids: ((rows ?? []) as { id: string }[]).map((r) => r.id) };
   });
 
 export const updateShipment = createServerFn({ method: "POST" })
@@ -558,7 +556,7 @@ export const updateShipment = createServerFn({ method: "POST" })
     id: z.string().uuid(),
     action: z.enum(["confirm", "cancel", "set_tracking", "set_status"]),
     tracking: z.string().trim().max(60).optional(),
-    status: z.enum(["booked", "in_transit", "out_for_delivery", "delivered", "returned", "attempted", "cancelled"]).optional(),
+    status: z.enum(["booked", "in_transit", "out_for_delivery", "delivered", "returning", "returned", "attempted", "cancelled"]).optional(),
   }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await guard(context as Ctx, "create_sale");
@@ -568,9 +566,14 @@ export const updateShipment = createServerFn({ method: "POST" })
       await core.applyConfirmation(a, s, data.action === "confirm" ? "confirmed" : "cancelled", "staff");
     } else if (data.action === "set_tracking") {
       if (!data.tracking) throw new Error("Enter a tracking number");
-      await a.from("pos_shipments").update({ tracking_number: data.tracking, status: "booked", booked_at: new Date().toISOString(), last_error: null, history: core.pushHistory(s.history, { status: "booked", note: `Tracking ${data.tracking}`, by: "staff" }), updated_at: new Date().toISOString() }).eq("id", s.id);
+      if (s.status === "cancelled") throw new Error("This shipment is cancelled");
+      const { data: twin } = await a.from("pos_shipments").select("doc_number").eq("workspace_id", ws).eq("tracking_number", data.tracking).neq("id", s.id).neq("status", "cancelled").limit(1).maybeSingle();
+      if (twin) throw new Error(`This tracking number is already on ${twin.doc_number}`);
+      await a.from("pos_shipments").update({ tracking_number: data.tracking, booking_uncertain: false, booking_started_at: null, status: "booked", booked_at: new Date().toISOString(), last_error: null, history: core.pushHistory(s.history, { status: "booked", note: `Tracking ${data.tracking}`, by: "staff" }), updated_at: new Date().toISOString() }).eq("id", s.id);
       await core.logEvent(a, s, { status: "booked", note: `Tracking ${data.tracking} (entered by staff)`, by: "staff", actorId: context.userId });
     } else if (data.status) {
+      if (s.settlement_id) throw new Error("This parcel is in a courier payout. Remove the payout first.");
+      if (!s.tracking_number && s.courier !== "manual") throw new Error("Book the parcel or enter its tracking number first");
       await a.from("pos_shipments").update({ status: data.status, history: core.pushHistory(s.history, { status: data.status, by: "staff" }), updated_at: new Date().toISOString() }).eq("id", s.id);
       await core.logEvent(a, s, { status: data.status, by: "staff", actorId: context.userId });
     }

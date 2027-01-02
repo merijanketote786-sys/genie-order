@@ -48,8 +48,10 @@ import { Route as DIdRouteImport } from './routes/d.$id'
 import { Route as IclockCdataRouteImport } from './routes/iclock/cdata'
 import { Route as IclockDevicecmdRouteImport } from './routes/iclock/devicecmd'
 import { Route as IclockGetrequestRouteImport } from './routes/iclock/getrequest'
+import { Route as TrackTokenRouteImport } from './routes/track.$token'
 import { Route as ApiPublicAttendanceRouteImport } from './routes/api/public/attendance'
 import { Route as ApiPublicConfirmflowTokenRouteImport } from './routes/api/public/confirmflow/$token'
+import { Route as ApiPublicCourierTokenRouteImport } from './routes/api/public/courier.$token'
 import { Route as ApiPublicGoogleDriveCallbackRouteImport } from './routes/api/public/google-drive/callback'
 import { Route as TTokenIclockCdataRouteImport } from './routes/t/$token/iclock/cdata'
 import { Route as TTokenIclockDevicecmdRouteImport } from './routes/t/$token/iclock/devicecmd'
@@ -256,6 +258,11 @@ const IclockGetrequestRoute = IclockGetrequestRouteImport.update({
   path: '/iclock/getrequest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TrackTokenRoute = TrackTokenRouteImport.update({
+  id: '/track/$token',
+  path: '/track/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAttendanceRoute = ApiPublicAttendanceRouteImport.update({
   id: '/api/public/attendance',
   path: '/api/public/attendance',
@@ -267,6 +274,11 @@ const ApiPublicConfirmflowTokenRoute =
     path: '/api/public/confirmflow/$token',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCourierTokenRoute = ApiPublicCourierTokenRouteImport.update({
+  id: '/api/public/courier/$token',
+  path: '/api/public/courier/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicGoogleDriveCallbackRoute =
   ApiPublicGoogleDriveCallbackRouteImport.update({
     id: '/api/public/google-drive/callback',
@@ -328,8 +340,10 @@ export interface FileRoutesByFullPath {
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
+  '/track/$token': typeof TrackTokenRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
+  '/api/public/courier/$token': typeof ApiPublicCourierTokenRoute
   '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
   '/t/$token/iclock/devicecmd': typeof TTokenIclockDevicecmdRoute
@@ -374,8 +388,10 @@ export interface FileRoutesByTo {
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
+  '/track/$token': typeof TrackTokenRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
+  '/api/public/courier/$token': typeof ApiPublicCourierTokenRoute
   '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
   '/t/$token/iclock/devicecmd': typeof TTokenIclockDevicecmdRoute
@@ -422,8 +438,10 @@ export interface FileRoutesById {
   '/iclock/cdata': typeof IclockCdataRoute
   '/iclock/devicecmd': typeof IclockDevicecmdRoute
   '/iclock/getrequest': typeof IclockGetrequestRoute
+  '/track/$token': typeof TrackTokenRoute
   '/api/public/attendance': typeof ApiPublicAttendanceRoute
   '/api/public/confirmflow/$token': typeof ApiPublicConfirmflowTokenRoute
+  '/api/public/courier/$token': typeof ApiPublicCourierTokenRoute
   '/api/public/google-drive/callback': typeof ApiPublicGoogleDriveCallbackRoute
   '/t/$token/iclock/cdata': typeof TTokenIclockCdataRoute
   '/t/$token/iclock/devicecmd': typeof TTokenIclockDevicecmdRoute
@@ -470,8 +488,10 @@ export interface FileRouteTypes {
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
+    | '/track/$token'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
+    | '/api/public/courier/$token'
     | '/api/public/google-drive/callback'
     | '/t/$token/iclock/cdata'
     | '/t/$token/iclock/devicecmd'
@@ -516,8 +536,10 @@ export interface FileRouteTypes {
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
+    | '/track/$token'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
+    | '/api/public/courier/$token'
     | '/api/public/google-drive/callback'
     | '/t/$token/iclock/cdata'
     | '/t/$token/iclock/devicecmd'
@@ -563,8 +585,10 @@ export interface FileRouteTypes {
     | '/iclock/cdata'
     | '/iclock/devicecmd'
     | '/iclock/getrequest'
+    | '/track/$token'
     | '/api/public/attendance'
     | '/api/public/confirmflow/$token'
+    | '/api/public/courier/$token'
     | '/api/public/google-drive/callback'
     | '/t/$token/iclock/cdata'
     | '/t/$token/iclock/devicecmd'
@@ -583,8 +607,10 @@ export interface RootRouteChildren {
   IclockCdataRoute: typeof IclockCdataRoute
   IclockDevicecmdRoute: typeof IclockDevicecmdRoute
   IclockGetrequestRoute: typeof IclockGetrequestRoute
+  TrackTokenRoute: typeof TrackTokenRoute
   ApiPublicAttendanceRoute: typeof ApiPublicAttendanceRoute
   ApiPublicConfirmflowTokenRoute: typeof ApiPublicConfirmflowTokenRoute
+  ApiPublicCourierTokenRoute: typeof ApiPublicCourierTokenRoute
   ApiPublicGoogleDriveCallbackRoute: typeof ApiPublicGoogleDriveCallbackRoute
   TTokenIclockCdataRoute: typeof TTokenIclockCdataRoute
   TTokenIclockDevicecmdRoute: typeof TTokenIclockDevicecmdRoute
@@ -866,6 +892,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IclockGetrequestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/track/$token': {
+      id: '/track/$token'
+      path: '/track/$token'
+      fullPath: '/track/$token'
+      preLoaderRoute: typeof TrackTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/attendance': {
       id: '/api/public/attendance'
       path: '/api/public/attendance'
@@ -878,6 +911,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/confirmflow/$token'
       fullPath: '/api/public/confirmflow/$token'
       preLoaderRoute: typeof ApiPublicConfirmflowTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/courier/$token': {
+      id: '/api/public/courier/$token'
+      path: '/api/public/courier/$token'
+      fullPath: '/api/public/courier/$token'
+      preLoaderRoute: typeof ApiPublicCourierTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/google-drive/callback': {
@@ -988,8 +1028,10 @@ const rootRouteChildren: RootRouteChildren = {
   IclockCdataRoute: IclockCdataRoute,
   IclockDevicecmdRoute: IclockDevicecmdRoute,
   IclockGetrequestRoute: IclockGetrequestRoute,
+  TrackTokenRoute: TrackTokenRoute,
   ApiPublicAttendanceRoute: ApiPublicAttendanceRoute,
   ApiPublicConfirmflowTokenRoute: ApiPublicConfirmflowTokenRoute,
+  ApiPublicCourierTokenRoute: ApiPublicCourierTokenRoute,
   ApiPublicGoogleDriveCallbackRoute: ApiPublicGoogleDriveCallbackRoute,
   TTokenIclockCdataRoute: TTokenIclockCdataRoute,
   TTokenIclockDevicecmdRoute: TTokenIclockDevicecmdRoute,

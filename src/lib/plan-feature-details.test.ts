@@ -41,10 +41,10 @@ describe("complete POS feature inventory", () => {
       assert.deepEqual(toggleDetail(off, key, true), []);
     }
   });
-  test("detail keys are unique across all 220 features", () => {
+  test("detail keys are unique across all 223 features", () => {
     const keys = ALL_FEATURE_SECTIONS.flatMap((s) => s.features.map((f) => detailKey(s.key, f)));
-    assert.equal(keys.length, 220);
-    assert.equal(new Set(keys).size, 220);
+    assert.equal(keys.length, 223);
+    assert.equal(new Set(keys).size, 223);
   });
   test("enabling PostEx dashboard in a disabled courier group leaves other courier details off", () => {
     const courier = OPTIONAL_FEATURE_SECTIONS.find((s) => s.key === "courier");
