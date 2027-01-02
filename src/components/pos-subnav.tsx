@@ -56,7 +56,7 @@ const KEYWORDS: Record<string, string> = {
   "/expenses": "expense kharcha spending",
   "/attendance": "attendance labour salary staff",
   "/daybook": "day book daily cash in hand closing",
-  "/shipments": "courier booking shipment postex trax leopards tcs confirmflow tracking cod parcel confirm order",
+  "/shipments": "courier crm booking shipment postex trax leopards tcs mnp m&p confirmflow tracking cod parcel payout return label confirm order",
   "/courier-calculator": "courier rate calculator delivery charges cod gst withholding tax",
   "/inventory": "inventory stock bulk update products items csv adjust",
   "/fixed-assets": "fixed assets machinery furniture computers laptops vehicles equipment register",

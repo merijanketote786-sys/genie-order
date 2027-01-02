@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { DETAIL_KEYS } from "./plan-feature-catalog";
 
-test("feature save accepts all 220 independent switches and reads them back", async () => {
+test("feature save accepts all 223 independent switches and reads them back", async () => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -23,7 +23,7 @@ test("feature save accepts all 220 independent switches and reads them back", as
     const saved = await db.query<{ features_off: string[]; business_type: string }>("SELECT features_off, business_type FROM public.workspace_subscriptions WHERE workspace_id = $1::uuid", [id]);
     const row = saved.rows[0];
     assert.ok(row);
-    assert.equal(row.features_off.length, 220);
+    assert.equal(row.features_off.length, 223);
     assert.deepEqual([...row.features_off].sort(), [...DETAIL_KEYS].sort());
     assert.equal(row.business_type, "custom");
     await db.query("SELECT public.sub_set_features($1::uuid, 'custom', '[]'::jsonb)", [id]);

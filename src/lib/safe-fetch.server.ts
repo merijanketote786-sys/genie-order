@@ -8,7 +8,8 @@ import { checkHeaders, checkOutboundUrl, isBlockedIp } from "./outbound-guard";
 import { redactSecrets } from "./courier-crypto";
 
 export class OutboundError extends Error {
-  constructor(message: string, readonly status?: number) { super(message); this.name = "OutboundError"; }
+  /** sent = the request had already left, so the other side may have acted on it. */
+  constructor(message: string, readonly status?: number, readonly sent = false) { super(message); this.name = "OutboundError"; }
 }
 
 export interface SafeFetchOptions {
@@ -86,10 +87,12 @@ export async function safeFetch(url: string, o: SafeFetchOptions = {}): Promise<
   if (o.body && o.body.length > 256_000) throw new OutboundError("Request body is too large");
   const doFetch = o.fetcher ?? fetch;
   let current = url;
+  let sent = false;
   const redirects = o.maxRedirects ?? 3;
   try {
     for (let hop = 0; hop <= redirects; hop++) {
       const target = await assertPublicDestination(current, o);
+      sent = true;
       const res = await doFetch(target.toString(), {
         method: hop === 0 ? method : "GET", headers: hop === 0 ? headers : {}, body: hop === 0 && method !== "GET" ? o.body : undefined,
         redirect: "manual", signal: AbortSignal.timeout(o.timeoutMs ?? 15000),
@@ -111,13 +114,18 @@ export async function safeFetch(url: string, o: SafeFetchOptions = {}): Promise<
     }
     throw new OutboundError("Too many redirects");
   } catch (e) {
-    if (e instanceof OutboundError) throw new OutboundError(redactSecrets(e.message, o.secrets ?? []), e.status);
+    if (e instanceof OutboundError) throw new OutboundError(redactSecrets(e.message, o.secrets ?? []), e.status, sent);
     const msg = e instanceof Error && e.name === "TimeoutError" ? "The courier did not respond in time" : "Could not reach the courier";
-    throw new OutboundError(msg);
+    throw new OutboundError(msg, undefined, sent);
   }
 }
 
 /** Short, redacted description of a non-OK response, safe for the UI and logs. */
 export function describeFailure(r: SafeResponse, secrets: (string | undefined | null)[] = []) {
-  return redactSecrets(`Courier responded ${r.status}: ${r.text.replace(/\s+/g, " ").slice(0, 200)}`, secrets);
+  // The courier's own sentence when it sends one; the raw answer only when there is nothing better.
+  const j = r.json as Record<string, unknown> | null;
+  const said = j && typeof j === "object" ? [j["statusMessage"], j["message"], j["error"], j["Message"], j["ReturnMessage"]].find((x): x is string => typeof x === "string" && x.trim().length > 1) : undefined;
+  const why = said ?? (/<html|<!doctype/i.test(r.text) ? "" : r.text);
+  const hint = r.status === 401 || r.status === 403 ? " (check the keys)" : r.status === 429 ? " (too many requests, try again in a minute)" : "";
+  return redactSecrets(`Courier responded ${r.status}${hint}${why.trim() ? `: ${why.replace(/\s+/g, " ").trim().slice(0, 200)}` : ""}`, secrets);
 }

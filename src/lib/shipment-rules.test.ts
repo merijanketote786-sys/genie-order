@@ -31,9 +31,9 @@ test("summary cards count each status group", () => {
   assert.deepEqual(s, { total: 8, booked: 1, inTransit: 2, delivered: 1, returned: 1, cancelled: 1, failed: 1 });
 });
 
-test("Trax and Leopards need a destination city ID; PostEx does not", () => {
+test("a city ID is not asked for (it is looked up); COD limits of a courier are checked before booking", () => {
   const f = { name: "Ali", phone: "03001234567", address: "Street 1", city: "Lahore", weightKg: 0.5, pieces: 1, cod: 100 };
-  assert.deepEqual(shipmentFieldErrors("postex", f), []);
-  assert.deepEqual(shipmentFieldErrors("trax", f), ["This courier needs the destination city ID"]);
-  assert.deepEqual(shipmentFieldErrors("leopards", { ...f, cityCode: "12" }), []);
+  for (const c of ["postex", "trax", "leopards", "tcs", "mnp", "manual"]) assert.deepEqual(shipmentFieldErrors(c, f), []);
+  assert.match(shipmentFieldErrors("mnp", { ...f, cod: 100_000 })[0]!, /99,999/);
+  assert.match(shipmentFieldErrors("tcs", { ...f, cod: 250_001 })[0]!, /250,000/);
 });

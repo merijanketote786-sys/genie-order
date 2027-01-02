@@ -37,9 +37,9 @@ export function dbStore(a: Admin, userId: string | null = null): VaultStore {
 export async function credentialsFor(a: Admin, acc: VaultAccount): Promise<Record<string, string>> {
   if (acc.credentials_status === "needs_migration") await migratePlaintext(dbStore(a), serverKeyring(), acc);
   const { data: fresh } = await a.from("pos_courier_accounts").select("credentials, credentials_status").eq("id", acc.id).eq("workspace_id", acc.workspace_id).maybeSingle();
-  if (fresh?.credentials_status === "error") throw new Error("This courier's saved keys could not be secured. Re-enter them in Courier Settings.");
+  if (fresh?.credentials_status === "error") throw new Error("This courier's saved keys could not be secured. Enter them again in Shipments (Couriers, or ConfirmFlow → Setup).");
   const plain = Object.fromEntries(Object.entries(fresh?.credentials ?? {}).filter(([, v]) => typeof v === "string")) as Record<string, string>;
-  const secrets = await readSecrets(dbStore(a), serverKeyring(), acc).catch(() => { throw new Error("Saved courier keys could not be unlocked. Re-enter them in Courier Settings."); });
+  const secrets = await readSecrets(dbStore(a), serverKeyring(), acc).catch(() => { throw new Error("Saved courier keys could not be unlocked. Enter them again in Shipments (Couriers, or ConfirmFlow → Setup)."); });
   return { ...plain, ...secrets };
 }
 

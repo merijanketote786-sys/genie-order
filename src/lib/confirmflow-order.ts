@@ -156,7 +156,7 @@ export function classifyConfirmFlowReply(status: number, body: unknown): { outco
   if (status === 409) return { outcome: "conflict", orderId, cfStatus, message: `This order is already in ConfirmFlow with different details. Edit it in the ConfirmFlow portal.${text ? ` (${text})` : ""}` };
   if (status === 429) return { outcome: "retry", orderId, cfStatus, message: "ConfirmFlow limit reached (60 orders per minute). Wait one minute and press Push again." };
   if (status >= 500) return { outcome: "retry", orderId, cfStatus, message: "ConfirmFlow had a problem. Press Push again in a moment — the order will not be duplicated." };
-  if (status === 401) return { outcome: "failed", orderId, cfStatus, message: "ConfirmFlow did not accept the API key. Generate a new Order API key in ConfirmFlow and save it in Courier Settings." };
+  if (status === 401) return { outcome: "failed", orderId, cfStatus, message: "ConfirmFlow did not accept the API key. Generate a new Order API key in ConfirmFlow and save it in Shipments → ConfirmFlow → Setup." };
   if (status === 403) return { outcome: "failed", orderId, cfStatus, message: "This API key belongs to a different ConfirmFlow store." };
   if (status === 422) return { outcome: "failed", orderId, cfStatus, message: `ConfirmFlow rejected the order details${text ? `: ${text}` : "."}` };
   return { outcome: "failed", orderId, cfStatus, message: `ConfirmFlow responded ${status}${text ? `: ${text}` : ""}` };

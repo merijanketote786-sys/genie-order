@@ -27,6 +27,7 @@ export const RESPONSE_PATH = /^[A-Za-z_$][\w$-]*(\.[\w$-]+|\[\d{1,3}\])*$/;
 const pathSchema = z.string().trim().max(200).regex(RESPONSE_PATH, "Use a dot path like data.tracking_number");
 const ENDPOINT_PATH = /^\/[A-Za-z0-9\-._~!$&'()*+,;=:@%/{}]*(\?[A-Za-z0-9\-._~!$&'()*+,;=:@%/{}?]*)?$/;
 const PATH_VARS = new Set(["tracking", "reference"]);
+const NEEDS_TRACKING = ["track", "cancel", "label"] as const;
 
 const endpointSchema = z.object({
   enabled: z.boolean(),
@@ -56,6 +57,9 @@ export const customConfigSchema = z.object({
     signatureHeader: z.string().trim().max(64).regex(/^[A-Za-z0-9-]*$/).optional(),
     encoding: z.enum(["hex", "base64"]).default("hex"),
     prefix: z.string().max(20).optional(),
+    /** Where the courier puts these in its webhook message. */
+    trackingPath: z.union([z.literal(""), pathSchema]).optional(),
+    statusPath: z.union([z.literal(""), pathSchema]).optional(),
   }).default({ enabled: false, encoding: "hex" }),
 });
 export type CustomCourierConfig = z.infer<typeof customConfigSchema>;
@@ -91,7 +95,14 @@ export function validateCustomConfig(input: unknown): { config: CustomCourierCon
   }
   if ((c.endpoints.book?.enabled) && !c.endpoints.book.response.trackingNumber) errors.push("book: map where the tracking number is in the response");
   if ((c.endpoints.track?.enabled) && !c.endpoints.track.response.status) errors.push("track: map where the status is in the response");
+  if (c.endpoints.label?.enabled && !c.endpoints.label.response.labelUrl) errors.push("label: map where the label link is in the response");
+  if (c.endpoints.rates?.enabled && !c.endpoints.rates.response.rate) errors.push("rates: map where the rate is in the response");
+  for (const op of NEEDS_TRACKING) {
+    const e = c.endpoints[op];
+    if (e?.enabled && !e.path.includes("{tracking}") && !/shipment\.tracking/.test(e.bodyTemplate + Object.values(e.headers).join(" "))) errors.push(`${op}: put {tracking} in the path, or {{shipment.tracking}} in the body, so the courier knows which parcel`);
+  }
   if (c.webhook.enabled && !c.webhook.signatureHeader) errors.push("webhook: enter the signature header name");
+  if (c.webhook.enabled && (!c.webhook.trackingPath || !c.webhook.statusPath)) errors.push("webhook: enter where the tracking number and the status are in the message");
   return { config: errors.length ? null : c, errors };
 }
 
@@ -174,16 +185,19 @@ export type Capabilities = Record<"testConnection" | "rates" | "book" | "track" 
 
 const NONE: Capabilities = { testConnection: "unavailable", rates: "unavailable", book: "unavailable", track: "unavailable", cancel: "unavailable", label: "unavailable", webhook: "unavailable" };
 
-/** Built-in adapters only list operations that are actually implemented. "pending" = configured, runs from Phase D. */
+/** Built-in adapters only list operations that are actually implemented. */
 export function capabilitiesFor(courier: string, config?: CustomCourierConfig | null): Capabilities {
   switch (courier) {
     case "postex": return { ...NONE, testConnection: "available", book: "available", track: "available", cancel: "available", label: "available" };
-    case "trax": case "leopards": return { ...NONE, book: "available", track: "available" };
+    case "trax": return { ...NONE, testConnection: "available", book: "available", track: "available", cancel: "available", label: "available" };
+    case "leopards": return { ...NONE, testConnection: "available", book: "available", track: "available", cancel: "available", rates: "available" };
+    case "tcs": return { ...NONE, testConnection: "available", book: "available", track: "available", cancel: "available", label: "available" };
+    case "mnp": return { ...NONE, testConnection: "available", book: "available", track: "available", cancel: "available" };
     case "confirmflow": return { ...NONE, testConnection: "available", book: "available", webhook: "available" };
     case "custom": {
       const e = config?.endpoints ?? {};
-      const st = (op: Operation): CapabilityState => (e[op]?.enabled ? "pending" : "unavailable");
-      return { testConnection: e.test?.enabled ? "available" : "unavailable", rates: st("rates"), book: st("book"), track: st("track"), cancel: st("cancel"), label: st("label"), webhook: config?.webhook.enabled ? "pending" : "unavailable" };
+      const st = (op: Operation): CapabilityState => (e[op]?.enabled ? "available" : "unavailable");
+      return { testConnection: e.test?.enabled ? "available" : "unavailable", rates: st("rates"), book: st("book"), track: st("track"), cancel: st("cancel"), label: st("label"), webhook: config?.webhook.enabled ? "available" : "unavailable" };
     }
     default: return NONE;
   }

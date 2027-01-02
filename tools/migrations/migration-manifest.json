@@ -685,6 +685,11 @@
       "tag": "0136_keep_date_on_edit",
       "when": 1798040000000,
       "sha256": "45a39c1c374836dfec15d6779d8dbf1a51cde84e85ed2a5d8cfe9a23303e82de"
+    },
+    {
+      "tag": "0137_courier_crm",
+      "when": 1798050000000,
+      "sha256": "96054c304b9fc2775065166de5720bd46be0230886f3ae631955a8fdbc437047"
     }
   ]
 }

@@ -155,13 +155,16 @@ test("capabilities never claim unsupported features", () => {
   const p = capabilitiesFor("postex");
   assert.equal(p.cancel, "available"); assert.equal(p.label, "available"); assert.equal(p.testConnection, "available"); assert.equal(p.rates, "unavailable"); assert.equal(p.book, "available");
   const c = capabilitiesFor("custom", validConfig());
-  assert.equal(c.book, "pending"); assert.equal(c.testConnection, "available"); assert.equal(c.cancel, "unavailable");
+  assert.equal(c.book, "available"); assert.equal(c.testConnection, "available"); assert.equal(c.cancel, "unavailable");
   assert.equal(capabilitiesFor("manual").book, "unavailable");
 });
 
-test("custom couriers do not book in this phase; unsupported operations throw", async () => {
-  const ad = adapterFor("custom");
-  await assert.rejects(ad.createShipment({ creds: {}, config: validConfig() }, {} as never), UnsupportedOperation);
+test("custom couriers book only through an enabled operation with its keys; unsupported operations throw", async () => {
+  const ad = adapterFor("custom"), cfg = validConfig();
+  const off = { ...cfg, endpoints: { ...cfg.endpoints, book: { ...cfg.endpoints.book!, enabled: false } } };
+  await assert.rejects(ad.createShipment({ creds: { apiKey: SECRET }, config: off }, {} as never), UnsupportedOperation);
+  await assert.rejects(ad.cancelShipment({ creds: { apiKey: SECRET }, config: cfg }, "CN1"), UnsupportedOperation);
+  await assert.rejects(ad.createShipment({ creds: {}, config: cfg }, {} as never), /Missing/);
   await assert.rejects(adapterFor("postex").cancelShipment({ creds: {}, config: null }, "CN1"), /missing "token"/);
 });
 

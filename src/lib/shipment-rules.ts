@@ -7,7 +7,7 @@ export type BookingFilter = (typeof BOOKING_FILTERS)[number];
 export type DeliveryFilter = (typeof DELIVERY_FILTERS)[number];
 
 export const NOT_BOOKED_STATUSES = ["draft", "awaiting_confirmation", "confirmed", "sent_to_confirmflow", "awaiting_confirmflow"];
-export const IN_TRANSIT_STATUSES = ["booked", "in_transit", "out_for_delivery", "attempted"];
+export const IN_TRANSIT_STATUSES = ["booked", "in_transit", "out_for_delivery", "attempted", "returning"];
 /** Statuses that free the invoice for a new (non-additional) shipment. */
 export const CLOSED_STATUSES = ["cancelled", "returned"];
 
@@ -34,7 +34,7 @@ export function summarize(rows: { status: string }[]): ShipmentSummary {
   const m: ShipmentSummary = { total: rows.length, booked: 0, inTransit: 0, delivered: 0, returned: 0, cancelled: 0, failed: 0 };
   for (const r of rows) {
     if (r.status === "booked") m.booked++;
-    else if (["in_transit", "out_for_delivery", "attempted"].includes(r.status)) m.inTransit++;
+    else if (["in_transit", "out_for_delivery", "attempted", "returning"].includes(r.status)) m.inTransit++;
     else if (r.status === "delivered") m.delivered++;
     else if (r.status === "returned") m.returned++;
     else if (r.status === "cancelled") m.cancelled++;
@@ -67,6 +67,7 @@ export function shipmentFieldErrors(courier: string, f: { name: string; phone: s
   if (!(f.weightKg > 0)) e.push("Weight must be more than 0");
   if (!(f.pieces >= 1)) e.push("Pieces must be at least 1");
   if (!(f.cod >= 0)) e.push("COD cannot be negative");
-  if ((courier === "trax" || courier === "leopards") && !(f.cityCode ?? "").trim()) e.push("This courier needs the destination city ID");
+  if (courier === "mnp" && f.cod > 99_999) e.push("M&P takes COD up to Rs 99,999 per parcel");
+  if (courier === "tcs" && f.cod > 250_000) e.push("TCS takes COD up to Rs 250,000 per parcel");
   return e;
 }
