@@ -7,6 +7,9 @@ import { z } from "zod";
 import * as paging from "./fetch-all";
 import * as txRules from "./tx-rules";
 import * as partyBalance from "./party-balance";
+import * as board from "./dashboard-board";
+import * as businessDay from "./business-day";
+import * as lowStock from "./low-stock";
 
 const { fetchAll, fetchAllIn, fetchNewest } = paging;
 type R = Record<string, any>;
@@ -16,7 +19,7 @@ function api(tables: Record<string, R[]>, { cap = 1000, onRequest }: { cap?: num
   let requests = 0;
   const at = (r: R, path: string) => path.split(".").reduce((v: any, k) => v?.[k], r);
   return {
-    rpc: async (fn: string) => ({ data: fn === "pos_list_stores" ? { stores: tables["pos_stores"] } : fn === "acc_balances" ? [] : true, error: null }),
+    rpc: async (fn: string) => ({ data: fn === "pos_list_stores" ? { stores: tables["pos_stores"] } : fn === "acc_balances" ? [] : fn === "pos_my_access" ? { perms: ["view_profit", "view_balances", "view_reports"] } : true, error: null }),
     from(table: string) {
       let rows = tables[table] ?? [];
       const orders: [string, boolean][] = [];
@@ -58,6 +61,9 @@ function handlers(file: string): Record<string, (a: unknown) => Promise<any>> {
     if (id === "./fetch-all") return paging;
     if (id === "./tx-rules") return txRules;
     if (id === "./party-balance") return partyBalance;
+    if (id === "./dashboard-board") return board;
+    if (id === "./business-day") return businessDay;
+    if (id === "./low-stock") return lowStock;
     if (id === "./shift-calc") return { shiftSummary: (_f: number, pays: R[]) => ({ n: pays.length }) };
     return { requireSupabaseAuth: {}, withStore: (q: unknown) => q, friendlyDbError: (_e: unknown, m: string) => m, cleanTags: (t: string) => t, plainNote };
   };
@@ -195,9 +201,9 @@ test("report totals, dashboard dues and stock value count every row", async () =
   const r = (await call("./inventory.functions.ts", "getReport", { pos_sales: sales, pos_sale_items, purchases, products }, DAY)).summary;
   assert.equal(r.bills, N); assert.equal(r.grossSales, N * 10); assert.equal(r.cost, N * 3); assert.equal(r.purchases, N * 5); assert.equal(r.stockValue, N * 3);
   const recent = sales.map((s, i) => ({ ...s, cost_total: 0, created_at: new Date(Date.now() - i * 1000).toISOString() }));
-  const d = await call("./pos-dashboard.functions.ts", "getPosDashboard", { pos_sales: recent, purchases, products });
-  assert.equal(d.receivable, N * 10); assert.equal(d.payable, N * 5); assert.equal(d.unpaidBills, N); assert.equal(d.month.bills, N); assert.equal(d.stock.products, N);
-  assert.equal(d.recent[0].number, "INV-0");
+  const d = await call("./pos-dashboard.functions.ts", "getPosDashboard", { pos_sales: recent, products: products.map((p) => ({ ...p, created_at: when(0) })) }, { range: "7d" });
+  assert.equal(d.cur.bills, N); assert.equal(d.cur.sales, N * 10); assert.equal(d.stock.products, N);
+  assert.equal(d.activity[0].number, "INV-0");
 });
 
 test("cash and bank balances and the shift count every line", async () => {

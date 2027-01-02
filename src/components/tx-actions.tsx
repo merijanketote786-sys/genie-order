@@ -158,5 +158,5 @@ export function useTxActions({ onEdit, onChanged }: { onEdit?: (t: Tx) => void; 
     </Layer>
   ) : null;
 
-  return { menu, rowProps, node };
+  return { menu, rowProps, node, preview };
 }
