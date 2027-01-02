@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useCrm } from "./crm-context";
 import { accountName, card, Chips, downloadCsv, Empty, errText, Failed, field, fmtDay, Loading, StatusPill } from "./parts";
 
-type Parcel = { id: string; doc_number: string; tracking_number: string; status: string; courier_status: string | null; cod_amount: number | string; city: string; consignee_name: string; delivered_at: string | null; returned_at: string | null; settlement_id: string | null };
+type Parcel = { id: string; doc_number: string; tracking_number: string | null; status: string; courier_status: string | null; cod_amount: number | string; city: string; consignee_name: string; delivered_at: string | null; returned_at: string | null; settlement_id: string | null };
 type Line = { cod: string; charge: string; tax: string };
 const num = (v: string) => { const n = Number(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 const bad = (v: string) => v.trim() !== "" && !(Number(v.replace(/,/g, "")) >= 0);
@@ -58,6 +58,7 @@ function NewPayout({ accountId, courier, name, onSaved }: { accountId: string; c
   const net = form.net.trim() === "" ? totals.net : Number(form.net.replace(/,/g, ""));
   const diff = Math.round((net - totals.net) * 100) / 100;
   const due = parcels.filter((p) => p.status === "delivered").reduce((s, p) => s + Number(p.cod_amount), 0);
+  const delivered = parcels.filter((p) => p.status === "delivered").length;
   const shown = onlyPicked ? picked : parcels;
   const all = parcels.length > 0 && picked.length === parcels.length;
   const set = (id: string, patch: Partial<Line>) => setLines((m) => { const n = new Map(m); const p = parcels.find((x) => x.id === id)!; n.set(id, { ...(n.get(id) ?? lineOf(p)), ...patch }); return n; });
@@ -95,7 +96,7 @@ function NewPayout({ accountId, courier, name, onSaved }: { accountId: string; c
         setBusy(`Asking ${name}… ${i} of ${ids.length}`);
         for (const r of await check({ data: { accountId, ids: ids.slice(i, i + 5) } })) if (r.info?.paid) { paid++; next.set(r.id, { cod: String(r.info.cod ?? lineOf(parcels.find((p) => p.id === r.id)!).cod), charge: String(r.info.charges ?? 0), tax: String(r.info.tax ?? 0) }); }
       }
-      if (paid) { setLines(next); setOnlyPicked(true); toast.success(`${name} shows ${paid} parcels as paid. Check them, then save.`); } else toast.info(`${name} shows no new payment for these parcels`);
+      if (paid) { setLines(next); setOnlyPicked(true); toast.success(`${name} shows ${paid} parcel${paid === 1 ? "" : "s"} as paid. Check them, then save.`); } else toast.info(`${name} shows no new payment for these parcels`);
     } catch (e) { toast.error(errText(e)); } finally { setBusy(""); }
   }
 
@@ -114,7 +115,7 @@ function NewPayout({ accountId, courier, name, onSaved }: { accountId: string; c
     <div className="grid items-start gap-3 @5xl:grid-cols-[1fr_20rem]">
       <div className="min-w-0 space-y-3">
         <section className={card}>
-          <p className="text-sm"><b>{name}</b> still has to pay <b className="tabular-nums">{rs(due)}</b> for {parcels.filter((p) => p.status === "delivered").length} delivered parcels.</p>
+          <p className="text-sm"><b>{name}</b> still has to pay <b className="tabular-nums">{rs(due)}</b> for {delivered} delivered parcel{delivered === 1 ? "" : "s"}.</p>
           <p className="mt-1 text-xs text-muted-foreground">Upload the payment sheet from the courier, ask the courier, or tick the parcels yourself.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" disabled={!!busy} asChild><label className="cursor-pointer"><FileSpreadsheet className="size-4" /> Upload payment sheet<input type="file" className="sr-only" accept=".xlsx,.xls,.csv" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readSheet(f); }} /></label></Button>
@@ -139,7 +140,7 @@ function NewPayout({ accountId, courier, name, onSaved }: { accountId: string; c
             <ul className="max-h-[32rem] overflow-y-auto">{shown.slice(0, 500).map((p) => { const l = lines.get(p.id); const short = l && p.status === "delivered" ? Number(p.cod_amount) - num(l.cod) : 0; return (
               <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2 text-sm last:border-0">
                 <input type="checkbox" className="size-4" aria-label={`Choose ${p.doc_number}`} checked={!!l} onChange={() => toggle(p)} />
-                <div className="min-w-0 flex-1 basis-40"><div className="flex flex-wrap items-center gap-1.5"><button type="button" className="cursor-pointer font-semibold hover:underline" onClick={() => crm.open(p.id)}>{p.doc_number}</button><StatusPill r={p} /></div><div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.tracking_number} · {p.consignee_name} · {fmtDay(p.delivered_at ?? p.returned_at)}</div>{short > 0.01 ? <div className="text-xs text-destructive">{rs(short)} less than the COD</div> : null}</div>
+                <div className="min-w-0 flex-1 basis-40"><div className="flex flex-wrap items-center gap-1.5"><button type="button" className="cursor-pointer font-semibold hover:underline" onClick={() => crm.open(p.id)}>{p.doc_number}</button><StatusPill r={p} /></div><div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.tracking_number ?? "no tracking"} · {p.consignee_name} · {fmtDay(p.delivered_at ?? p.returned_at)}</div>{short > 0.01 ? <div className="text-xs text-destructive">{rs(short)} less than the COD</div> : null}</div>
                 {l ? <div className="flex gap-1.5">{([["cod", "COD"], ["charge", "Charges"], ["tax", "Tax"]] as const).map(([k, t]) => <label key={k} className="text-[11px] text-muted-foreground">{t}<input className={cn(small, "block", bad(l[k]) && "border-destructive")} inputMode="decimal" value={l[k]} onChange={(e) => set(p.id, { [k]: e.target.value })} /></label>)}</div> : <b className="tabular-nums">{rs(p.status === "delivered" ? Number(p.cod_amount) : 0)}</b>}
               </li>); })}</ul>
             {shown.length > 500 ? <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">The first 500 are shown. All {shown.length} are counted.</p> : null}
@@ -182,9 +183,9 @@ function OldPayouts() {
           <DialogContent className="max-h-[90dvh] w-[min(42rem,calc(100%-2rem))] overflow-y-auto">
             <DialogHeader><DialogTitle>{name(open)} payout, {fmtDay(open.received_on)}</DialogTitle><DialogDescription>{[open.reference, open.method, open.note].filter(Boolean).join(" · ") || "No reference"}</DialogDescription></DialogHeader>
             <div className="grid grid-cols-2 gap-x-4 text-sm sm:grid-cols-4">{([["COD", open.cod_total], ["Charges", open.charge_total], ["Tax", open.tax_total], ["Received", open.net_received]] as const).map(([k, v]) => <div key={k}><div className="text-xs text-muted-foreground">{k}</div><b className="tabular-nums">{rs(Number(v))}</b></div>)}</div>
-            {det.isError ? <Failed error={det.error} retry={() => void det.refetch()} /> : !det.data ? <Loading /> : <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border text-sm">{rows.map((r) => <li key={r.id} className="flex items-center gap-3 px-3 py-1.5"><span className="min-w-0 flex-1"><b>{r.doc_number}</b> <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.tracking_number} · {r.consignee_name}</span></span><span className="text-right text-xs tabular-nums text-muted-foreground">{rs(Number(r.cod_received ?? 0))}<br />− {rs(Number(r.courier_charge ?? 0) + Number(r.courier_tax ?? 0))}</span></li>)}</ul>}
+            {det.isError ? <Failed error={det.error} retry={() => void det.refetch()} /> : !det.data ? <Loading /> : <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border text-sm">{rows.map((r) => <li key={r.id} className="flex items-center gap-3 px-3 py-1.5"><span className="min-w-0 flex-1"><b>{r.doc_number}</b> <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.tracking_number ?? "no tracking"} · {r.consignee_name}</span></span><span className="text-right text-xs tabular-nums text-muted-foreground">{rs(Number(r.cod_received ?? 0))}<br />− {rs(Number(r.courier_charge ?? 0) + Number(r.courier_tax ?? 0))}</span></li>)}</ul>}
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled={!rows.length} onClick={() => downloadCsv("payout", ["Order", "Tracking", "Customer", "Status", "COD", "COD received", "Charges", "Tax"], rows.map((r) => [r.doc_number, r.tracking_number, r.consignee_name, r.status, Number(r.cod_amount), Number(r.cod_received ?? 0), Number(r.courier_charge ?? 0), Number(r.courier_tax ?? 0)]))}><FileSpreadsheet className="size-4" /> Excel file</Button>
+              <Button variant="outline" disabled={!rows.length} onClick={() => downloadCsv("payout", ["Order", "Tracking", "Customer", "Status", "COD", "COD received", "Charges", "Tax"], rows.map((r) => [r.doc_number, r.tracking_number ?? "", r.consignee_name, r.status, Number(r.cod_amount), Number(r.cod_received ?? 0), Number(r.courier_charge ?? 0), Number(r.courier_tax ?? 0)]))}><FileSpreadsheet className="size-4" /> Excel file</Button>
               {crm.isAdmin ? <Button variant="outline" className="text-destructive" disabled={busy} onClick={() => { if (!window.confirm("Remove this payout? Its parcels become unpaid again.")) return; setBusy(true); del({ data: { id: open.id } }).then((r) => { toast.success(`Payout removed. ${r.parcels} parcels are unpaid again.`); setOpen(null); crm.refresh(); }).catch((e) => toast.error(errText(e))).finally(() => setBusy(false)); }}><Trash2 className="size-4" /> Remove payout</Button> : null}
             </div>
           </DialogContent>

@@ -210,7 +210,7 @@ export const listPayoutParcels = createServerFn({ method: "GET" })
   .validator((d: unknown) => z.object({ accountId: uuid }).parse(d))
   .handler(async ({ data, context }) => {
     const { a, ws } = await (await server()).guard(context as Ctx, "view_pos");
-    const rows = await fetchAll<any>(() => a.from("pos_shipments").select("id, doc_number, tracking_number, status, courier_status, cod_amount, city, consignee_name, delivered_at, returned_at, settlement_id").eq("workspace_id", ws).eq("account_id", data.accountId).not("tracking_number", "is", null).is("settlement_id", null).in("status", ["delivered", "returned"]));
+    const rows = await fetchAll<any>(() => a.from("pos_shipments").select("id, doc_number, tracking_number, status, courier_status, cod_amount, city, consignee_name, delivered_at, returned_at, settlement_id").eq("workspace_id", ws).eq("account_id", data.accountId).is("settlement_id", null).in("status", ["delivered", "returned"]));
     return rows.sort((x, y) => ((x.delivered_at ?? x.returned_at ?? "") < (y.delivered_at ?? y.returned_at ?? "") ? -1 : 1));
   });
 

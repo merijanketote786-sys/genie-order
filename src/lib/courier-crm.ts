@@ -196,10 +196,10 @@ export function readPayoutSheet(rows: unknown[][]): { lines: PayoutLine[]; colum
 }
 const round = (v: number) => Math.round(v * 100) / 100;
 
-export interface UnpaidParcel { id: string; tracking_number: string; status: string; cod_amount: number | string; settlement_id: string | null }
+export interface UnpaidParcel { id: string; tracking_number: string | null; status: string; cod_amount: number | string; settlement_id: string | null }
 /** Pairs sheet lines with our parcels and says plainly what does not fit. */
 export function matchPayout(lines: PayoutLine[], parcels: UnpaidParcel[]) {
-  const by = new Map(parcels.map((p) => [trackingKey(p.tracking_number), p]));
+  const by = new Map(parcels.filter((p) => p.tracking_number).map((p) => [trackingKey(p.tracking_number!), p]));
   const matched: { parcel: UnpaidParcel; cod: number; charge: number; tax: number; short: number }[] = [];
   const unknown: PayoutLine[] = [], already: PayoutLine[] = [];
   for (const l of lines) {
