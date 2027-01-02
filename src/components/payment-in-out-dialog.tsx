@@ -17,7 +17,7 @@ type Party = { key: string; name: string; phone: string; kind: string; balance: 
 const tail = (p: string) => p.replace(/\D/g, "").slice(-10);
 const inputCls = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary";
 
-export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, closeOnSave = true }: { open: boolean; onOpenChange: (v: boolean) => void; dir: "in" | "out"; onDirChange: (d: "in" | "out") => void; /** false when closing would unmount this component (and its receipt preview). */ closeOnSave?: boolean }) {
+export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, closeOnSave = true, customerId }: { open: boolean; onOpenChange: (v: boolean) => void; dir: "in" | "out"; onDirChange: (d: "in" | "out") => void; /** false when closing would unmount this component (and its receipt preview). */ closeOnSave?: boolean; /** Opens with this customer already chosen. */ customerId?: string }) {
   const qc = useQueryClient();
   const pc = usePrintCenter();
   const { cfg } = usePosAccess();
@@ -61,6 +61,13 @@ export function PaymentInOutDialog({ open, onOpenChange, dir, onDirChange, close
   useEffect(() => { listRef.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" }); }, [hi]);
 
   const pick = (p: Party) => { setSel(p); setQ(""); };
+  // Choose the asked-for customer once per opening, so "Change" still works afterwards.
+  const preset = useRef<string | null>(null);
+  const wanted = open && customerId && c.isFetchedAfterMount && !s.isLoading ? [...map.values()].find((p) => p.customerId === customerId) : undefined;
+  useEffect(() => {
+    if (!open) { preset.current = null; return; }
+    if (wanted && preset.current !== customerId) { preset.current = customerId!; setSel(wanted); }
+  }, [open, customerId, wanted]);
 
   const save = async () => {
     const a = Number(amount);

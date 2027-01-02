@@ -6,6 +6,9 @@ import { z } from "zod";
 import * as fetchAll from "./fetch-all";
 import * as txRules from "./tx-rules";
 import * as partyBalance from "./party-balance";
+import * as board from "./dashboard-board";
+import * as businessDay from "./business-day";
+import * as lowStock from "./low-stock";
 
 // Execute the actual server handlers against a filtered in-memory Data API,
 // keeping regression coverage on queries and results rather than source text.
@@ -23,6 +26,9 @@ function handlers(file: string) {
     if (id === "./fetch-all") return fetchAll;
     if (id === "./tx-rules") return txRules;
     if (id === "./party-balance") return partyBalance;
+    if (id === "./dashboard-board") return board;
+    if (id === "./business-day") return businessDay;
+    if (id === "./low-stock") return lowStock;
     if (id.includes("product-search")) return { cleanTags: (text: string) => text };
     throw new Error(`Unexpected import ${id}`);
   };
@@ -38,9 +44,10 @@ const purchases = [
   { doc_type: "return", status: "completed", grand_total: 20, supplier_id: "s", doc_number: "RET-1", created_at: date, paid_total: 0, balance: 0 },
   { doc_type: "purchase", status: "cancelled", grand_total: 500, supplier_id: "s", created_at: date },
 ];
+let perms = ["view_profit", "view_reports"];
 function sb() {
   return {
-    rpc: async () => ({ data: true }),
+    rpc: async (fn: string) => ({ data: fn === "pos_my_access" ? { perms } : true }),
     from(table: string) {
       let rows: any[] = table === "purchases" ? [...purchases] : table === "suppliers" ? [{ id: "s", name: "Supplier", opening_balance: 0, created_at: date }] : [];
       const q: any = {
@@ -60,10 +67,17 @@ function sb() {
 }
 const args = { context: { supabase: sb() }, data: { from: date.slice(0, 10), to: date.slice(0, 10), date: date.slice(0, 10), today: date.slice(0, 10), tzOffsetMin: 0 } };
 test("dashboard counts converted purchase once, excludes both order statuses, and subtracts returns", async () => {
-  const result = await handlers("./pos-dashboard.functions.ts").getPosDashboard?.(args);
-  assert.equal(result.month.purchases, 80);
-  assert.equal(result.today.purchases, 80);
-  assert.equal(result.series.reduce((sum: number, r: any) => sum + r.purchases, 0), 80);
+  const result = await handlers("./pos-dashboard.functions.ts").getPosDashboard?.({ ...args, data: { range: "today" } });
+  assert.equal(result.cur.purchases, 80);
+  assert.equal(result.points.reduce((sum: number, r: any) => sum + r.purchases, 0), 80);
+});
+test("dashboard sends no purchases, profit or stock value to staff without the permission", async () => {
+  perms = ["view_pos"];
+  const result = await handlers("./pos-dashboard.functions.ts").getPosDashboard?.({ ...args, data: { range: "today" } });
+  perms = ["view_profit", "view_reports"];
+  assert.equal(result.cur.purchases, 0); assert.equal(result.cur.profit, 0); assert.equal(result.stock.value, 0);
+  assert.deepEqual(result.see, { profit: false, balances: false, purchases: false, expenses: false, money: false });
+  assert.equal(result.activity.length, 0);
 });
 test("reports exclude orders from purchases and purchase returns", async () => {
   const result = await handlers("./inventory.functions.ts").getReport?.(args);
